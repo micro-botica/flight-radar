@@ -88,12 +88,20 @@ void weatherScreenCreate(lv_obj_t* screen) {
   titleLabel = createLabel(screen, theme::kFontCallsign, theme::kMuted);
   lv_obj_align(titleLabel, LV_ALIGN_CENTER, 0, theme::kWeatherTitleY);
 
-  bigIcon = iconWeatherCreate(screen, theme::kWeatherIconSize, WeatherIcon::Cloudy);
-  lv_obj_align(bigIcon, LV_ALIGN_CENTER, theme::kWeatherIconX, theme::kWeatherMainY);
+  // Icon and temperature sit side by side in a row that is centered as a
+  // whole, so the pair stays in the middle whether it reads "9°" or "-12°".
+  lv_obj_t* main = lv_obj_create(screen);
+  lv_obj_remove_style_all(main);
+  lv_obj_set_size(main, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(main, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(main, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(main, theme::kWeatherMainGap, 0);
+  lv_obj_clear_flag(main, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(main, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_align(main, LV_ALIGN_CENTER, 0, theme::kWeatherMainY);
 
-  temperatureLabel = createLabel(screen, theme::kFontTemperature, theme::kTextWhite);
-  lv_obj_align(temperatureLabel, LV_ALIGN_CENTER, theme::kWeatherTemperatureX,
-               theme::kWeatherMainY);
+  bigIcon = iconWeatherCreate(main, theme::kWeatherIconSize, WeatherIcon::Cloudy);
+  temperatureLabel = createLabel(main, theme::kFontTemperature, theme::kTextWhite);
 
   descriptionLabel = createLabel(screen, theme::kFontValue, theme::kText2);
   lv_obj_align(descriptionLabel, LV_ALIGN_CENTER, 0, theme::kWeatherDescriptionY);
