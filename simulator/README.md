@@ -1,0 +1,45 @@
+# Simulator
+
+Runs the firmware UI from `firmware/src/ui` on a PC or in the browser, without the board. It uses the same LVGL version, `lv_conf.h`, theme and fonts as the firmware.
+
+## Browser preview
+
+Every pull request gets a preview link in a comment, built by `.github/workflows/preview.yml`:
+
+- `main`: https://micro-botica.github.io/flight-radar/
+- a pull request: https://micro-botica.github.io/flight-radar/pr-NUMBER/
+
+Drag with the mouse to swipe. The preview is removed when the pull request is closed.
+
+## Run it on your own computer
+
+You need CMake, a C/C++ compiler and SDL2. LVGL is downloaded automatically.
+
+**Windows (MSYS2, UCRT64 shell):**
+
+```
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL2
+cmake -S simulator -B simulator/build -G Ninja
+cmake --build simulator/build
+simulator/build/simulator.exe
+```
+
+**macOS:** `brew install cmake sdl2`, then the two `cmake` commands and `simulator/build/simulator`.
+
+**Linux:** install `cmake` and `libsdl2-dev`, then the same commands.
+
+In CLion: open the `simulator` folder as a CMake project and run the `simulator` target.
+
+## Rules for UI code
+
+- Code in `firmware/src/ui` must not include `Arduino.h` or use Arduino types such as `String`, otherwise it cannot run here.
+- Screens get their data as plain structs (for example `Aircraft` from `model/aircraft.h`), so the simulator can feed them mock data.
+- A new UI file is added to `UI_SOURCES` in `simulator/CMakeLists.txt`.
+
+## Screenshot without a screen
+
+On Linux the native build can save one frame and exit, useful for checks in CI or by Claude:
+
+```
+SDL_VIDEODRIVER=offscreen SIM_SCREENSHOT=shot.bmp SIM_FRAMES=40 simulator/build/simulator
+```

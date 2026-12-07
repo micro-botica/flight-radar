@@ -17,3 +17,6 @@ Thumbs.db
 
 # Secrets (development only, copy from secrets.example.h)
 firmware/include/secrets.h
+
+# Simulator build output
+simulator/build/

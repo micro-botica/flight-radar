@@ -19,6 +19,7 @@ A live aircraft radar on a round 2.1 inch touchscreen. Over Wi-Fi the display fe
 </table>
 
 These are designs; the firmware is still in development.
+The [live preview](https://micro-botica.github.io/flight-radar/) runs the current firmware UI in your browser (see [simulator](simulator/README.md)).
 All screens are in [docs/design/schermen](docs/design/schermen/README.md).
 
 ## Features
@@ -73,7 +74,7 @@ flight-radar/
 │   │   ├── ui/          # LVGL screens, navigation, radar, touch, theme.h and fonts/
 │   │   └── model/       # Aircraft model and geo calculations
 │   └── include/         # e.g. secrets.example.h
-├── simulator/           # LVGL on the PC with mock data
+├── simulator/           # The firmware UI on a PC or in the browser (preview per PR)
 ├── enclosure/           # 3D print files for the enclosure
 └── docs/
     ├── decisions.md     # why we made which choices

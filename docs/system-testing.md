@@ -124,6 +124,16 @@ The navigation rules are covered by native tests (`navigation_logic.h`). `ui/nav
 | Status layer | Call `navShowStatus(true)` from `main.cpp` temporarily | A full-screen layer covers screen and dots, and swipes and dot taps do nothing. `navShowStatus(false)` brings the screen back. |
 | Swipe reliability | Swipe quickly and from different spots | Gestures are recognised reliably and do not trigger on taps |
 
+## Browser preview (issue #19)
+
+The simulator builds and runs natively on Linux (SDL2, screenshot checked). The browser build runs in GitHub Actions.
+
+| Check | How | Expected |
+|---|---|---|
+| Preview opens | Open the preview link in the PR comment | The radar placeholder and page dots appear in a round frame |
+| Swiping works | Drag left, right, up and down with the mouse, and on a phone with a finger | Screens change like on the device, dots follow |
+| Matches the board | Compare the preview with the board once it arrives | Same colors, fonts and layout |
+
 ## Display and touch
 
 No open checks yet. Add a section when a display or touch issue needs the board.

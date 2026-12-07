@@ -1,3 +1,7 @@
+## In gewone taal
+
+<!-- In het Nederlands, zonder code of jargon: wat kun je nu zien of doen, hoe werkt het in grote lijnen, en waar moet je op letten in de preview of op het bord? -->
+
 ## Summary
 
 <!-- What changed and why. -->

@@ -1,0 +1,51 @@
+# Flight Radar simulator: the firmware UI on a PC (SDL2) or in the browser
+# (Emscripten). See simulator/README.md.
+
+cmake_minimum_required(VERSION 3.16)
+project(flight_radar_sim C CXX)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(FIRMWARE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
+
+# LVGL, same version as the firmware (lib_deps in firmware/platformio.ini).
+include(FetchContent)
+FetchContent_Declare(lvgl
+  GIT_REPOSITORY https://github.com/lvgl/lvgl.git
+  GIT_TAG v8.4.0
+  GIT_SHALLOW TRUE)
+FetchContent_GetProperties(lvgl)
+if(NOT lvgl_POPULATED)
+  FetchContent_Populate(lvgl)
+endif()
+
+file(GLOB_RECURSE LVGL_SOURCES ${lvgl_SOURCE_DIR}/src/*.c)
+file(GLOB FONT_SOURCES ${FIRMWARE_DIR}/src/ui/fonts/*.c)
+
+# UI files that run in the simulator. They must not use Arduino.
+set(UI_SOURCES
+  ${FIRMWARE_DIR}/src/ui/navigation.cpp)
+
+add_executable(simulator main.cpp ${UI_SOURCES} ${FONT_SOURCES} ${LVGL_SOURCES})
+
+target_include_directories(simulator PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}      # lv_conf.h for the simulator
+  ${FIRMWARE_DIR}/src
+  ${lvgl_SOURCE_DIR}
+  ${lvgl_SOURCE_DIR}/..)
+target_compile_definitions(simulator PRIVATE LV_CONF_INCLUDE_SIMPLE LV_LVGL_H_INCLUDE_SIMPLE)
+
+if(EMSCRIPTEN)
+  set(SDL_FLAGS "-sUSE_SDL=2")
+  target_compile_options(simulator PRIVATE ${SDL_FLAGS})
+  target_link_options(simulator PRIVATE ${SDL_FLAGS}
+    -sALLOW_MEMORY_GROWTH=1
+    -sINITIAL_MEMORY=33554432
+    --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html)
+  set_target_properties(simulator PROPERTIES OUTPUT_NAME index SUFFIX ".html")
+else()
+  find_package(SDL2 REQUIRED)
+  target_link_libraries(simulator PRIVATE SDL2::SDL2)
+endif()
