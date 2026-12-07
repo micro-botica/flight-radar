@@ -2,6 +2,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <math.h>
+
+#include <string>
+
+#include "../src/data/aircraft_parser.h"
 #include "../src/data/geocoder_core.h"
 #include "../src/data/time_core.h"
 #include "../src/data/weather_core.h"
@@ -548,6 +553,141 @@ static void testRadarRingLabelLayout() {
   CHECK(!radarCallsignBlocked({200, 160, 260, 178}, labels, 0));  // No labels
 }
 
+// Shortened adsb.lol answer around Zaandam (52.4386, 4.8133). The first
+// aircraft is real data from the live-data branch; the others cover the
+// edge cases: on the ground, no position, missing fields.
+static const char kAdsbLol[] = R"({
+  "ac": [
+    {"hex": "485778", "type": "adsb_icao", "flight": "KLM930  ", "r": "PH-EXR",
+     "t": "E75L", "alt_baro": 12650, "alt_geom": 13375, "gs": 338.1,
+     "track": 152.9, "true_heading": 158.69, "baro_rate": -1088,
+     "geom_rate": -1088, "lat": 52.727646, "lon": 3.797073, "nav_modes":
+     ["autopilot", "vnav"], "mlat": [], "seen": 0.0, "dst": 40.867, "dir": 295.5},
+    {"hex": "484c5a", "flight": "KLM1038 ", "r": "PH-EXA", "t": "E190",
+     "alt_baro": "ground", "true_heading": 89.6, "lat": 52.3086, "lon": 4.7639,
+     "ownOp": "KLM Cityhopper"},
+    {"hex": "~2a3b4c", "flight": "", "alt_baro": 2300, "gs": 95},
+    {"hex": "3c6dd2", "flight": "DLH4AB", "alt_baro": 37000, "gs": 451.2,
+     "geom_rate": 64, "track": -0.4, "lat": 52.45, "lon": 4.82}
+  ],
+  "now": 1765100000000, "total": 4
+})";
+
+static void testAircraftParser() {
+  puts("parses adsb.lol JSON into a sorted list of Aircraft");
+  static AircraftList list;  // static: too big for a comfortable stack frame
+  CHECK(aircraftparser::parse(kAdsbLol, sizeof(kAdsbLol) - 1, 52.4386f, 4.8133f, list) ==
+        aircraftparser::Result::Ok);
+  CHECK(list.count == 4);
+  CHECK(list.total == 4);
+  if (list.count != 4) return;
+
+  // Nearest first, the aircraft without a position last.
+  const Aircraft& near = list.items[0];
+  const Aircraft& ground = list.items[1];
+  const Aircraft& klm = list.items[2];
+  const Aircraft& noPos = list.items[3];
+  CHECK(strcmp(near.callsign, "DLH4AB") == 0);
+  CHECK(strcmp(ground.callsign, "KLM1038") == 0);
+  CHECK(strcmp(klm.callsign, "KLM930") == 0);  // Trailing spaces removed
+  CHECK(!noPos.hasPosition);
+
+  // All fields of a complete aircraft.
+  CHECK(strcmp(klm.icao, "485778") == 0);
+  CHECK(strcmp(klm.registration, "PH-EXR") == 0);
+  CHECK(strcmp(klm.type, "E75L") == 0);
+  CHECK(klm.airline[0] == '\0');  // No ownOp in the answer
+  CHECK(klm.altitudeFt == 12650);
+  CHECK(klm.groundSpeedKt == 338);
+  CHECK(klm.trackDeg == 153);
+  CHECK(klm.verticalRateFpm == -1088);
+  CHECK(klm.trend == VerticalTrend::Descending);
+  CHECK(klm.hasPosition && !klm.onGround);
+  CHECK(fabsf(klm.distanceKm - 40.867f * 1.852f) < 1.0f);  // dst is in nautical miles
+  CHECK(klm.bearingDeg >= 294 && klm.bearingDeg <= 297);   // dir is 295.5
+
+  // On the ground: no altitude, nose direction as track, operator name.
+  CHECK(ground.onGround);
+  CHECK(ground.altitudeFt == 0);
+  CHECK(ground.groundSpeedKt == 0);
+  CHECK(ground.trackDeg == 90);
+  CHECK(strcmp(ground.airline, "KLM Cityhopper") == 0);
+  CHECK(strcmp(ground.icao, "484C5A") == 0);  // Upper case
+
+  // No position: '~' dropped from the address, empty callsign.
+  CHECK(strcmp(noPos.icao, "2A3B4C") == 0);
+  CHECK(noPos.callsign[0] == '\0');
+  CHECK(noPos.registration[0] == '\0');
+  CHECK(noPos.altitudeFt == 2300);
+  CHECK(noPos.distanceKm == 0.0f);
+
+  // geom_rate when baro_rate is missing, small rate counts as level,
+  // a track just below 0 wraps to 0.
+  CHECK(near.verticalRateFpm == 64);
+  CHECK(near.trend == VerticalTrend::Level);
+  CHECK(near.trackDeg == 0);
+  CHECK(near.distanceKm < 2.0f);
+}
+
+static void testAircraftParserSourcesAndErrors() {
+  puts("aircraft parser: adsb.fi list name, empty list and errors");
+  static AircraftList list;
+  const char fi[] =
+      R"({"aircraft":[{"hex":"4ca7b3","flight":"RYR72HA ","t":"B38M",)"
+      R"("desc":"BOEING 737 MAX 8","alt_baro":37000,"lat":52.5,"lon":4.9}]})";
+  CHECK(aircraftparser::parse(fi, sizeof(fi) - 1, 52.4386f, 4.8133f, list) ==
+        aircraftparser::Result::Ok);
+  CHECK(list.count == 1);
+  CHECK(strcmp(list.items[0].callsign, "RYR72HA") == 0);
+  CHECK(strcmp(list.items[0].type, "B38M") == 0);
+
+  const char empty[] = R"({"ac":[],"total":0})";
+  CHECK(aircraftparser::parse(empty, sizeof(empty) - 1, 52.0f, 4.0f, list) ==
+        aircraftparser::Result::Ok);
+  CHECK(list.count == 0);
+
+  const char noList[] = R"({"msg":"No error","now":1765100000000})";
+  CHECK(aircraftparser::parse(noList, sizeof(noList) - 1, 52.0f, 4.0f, list) ==
+        aircraftparser::Result::NoList);
+  CHECK(list.count == 0);
+
+  const char broken[] = R"({"ac":[{"hex":"485778",)";
+  CHECK(aircraftparser::parse(broken, sizeof(broken) - 1, 52.0f, 4.0f, list) ==
+        aircraftparser::Result::BadJson);
+  CHECK(list.count == 0);
+  CHECK(aircraftparser::parse("", 0, 52.0f, 4.0f, list) == aircraftparser::Result::BadJson);
+}
+
+static void testAircraftParserKeepsNearest() {
+  puts("aircraft parser keeps the nearest aircraft when the list is full");
+  // kMaxAircraft + 6 aircraft, each 0.01 degree further north than the last,
+  // in reverse order so the nearest come last in the answer.
+  std::string json = "{\"ac\":[";
+  const int n = static_cast<int>(kMaxAircraft) + 6;
+  for (int i = n - 1; i >= 0; i--) {
+    char item[96];
+    snprintf(item, sizeof(item), "{\"hex\":\"%06x\",\"lat\":%.4f,\"lon\":4.0}%s", i,
+             52.0 + 0.01 * (i + 1), i > 0 ? "," : "");
+    json += item;
+  }
+  json += "]}";
+  static AircraftList list;
+  CHECK(aircraftparser::parse(json.c_str(), json.size(), 52.0f, 4.0f, list) ==
+        aircraftparser::Result::Ok);
+  CHECK(list.total == static_cast<size_t>(n));
+  CHECK(list.count == kMaxAircraft);
+  CHECK(strcmp(list.items[0].icao, "000000") == 0);
+  bool sorted = true;
+  for (size_t i = 1; i < list.count; i++) {
+    if (list.items[i].distanceKm < list.items[i - 1].distanceKm) sorted = false;
+  }
+  CHECK(sorted);
+  // The farthest kept one is number kMaxAircraft - 1; the 6 beyond it are dropped.
+  char want[8];
+  snprintf(want, sizeof(want), "%06X", static_cast<unsigned>(kMaxAircraft - 1));
+  CHECK(strcmp(list.items[kMaxAircraft - 1].icao, want) == 0);
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -571,6 +711,9 @@ int main() {
   testWeather();
   testRadarRings();
   testRadarRingLabelLayout();
+  testAircraftParser();
+  testAircraftParserSourcesAndErrors();
+  testAircraftParserKeepsNearest();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

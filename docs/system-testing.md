@@ -186,6 +186,17 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
 | Pause in the UI | Swipe during a weather fetch | The fetch blocks the loop for about 1 to 2 s (TLS). Note how long. If it is noticeable, move the fetch to its own task. |
 
+## Aircraft JSON parser (issue #12)
+
+The parser for the adsb.lol and adsb.fi answers is covered by native tests: a real adsb.lol aircraft, an aircraft on the ground, one without a position, missing fields, the adsb.fi list name, an empty list, broken JSON and an answer with more aircraft than fit in the list. The tests and the parser compile without errors (checked with the board compiler); the firmware builds with `pio run`. The tests have not been run: there is no PC compiler on the development machine and CI only builds them. The parser is not used on the board yet. That follows with the fetch in #11, and the board checks below go into its board test task then.
+
+| Check | How | Expected |
+|---|---|---|
+| Native tests | `pio run -d firmware -e native`, then run `firmware/.pio/build/native/program` | Ends with `all tests passed` |
+| Real answer on the board | After #11: fetch around a profile and log the parsed list | Count matches the `total` in the answer (up to 64), nearest aircraft first, callsigns without spaces |
+| Memory | Log free heap before and after 100 parses | Free heap stays the same: no leak |
+| Busy sky | Use a range of 80 km around Schiphol at a busy hour | Parsing takes well under a second and the list holds the 64 nearest aircraft |
+
 ## Browser preview (issue #19)
 
 The simulator builds and runs natively on Linux (SDL2, screenshot checked). The browser build runs in GitHub Actions.

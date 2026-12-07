@@ -39,3 +39,6 @@ jobs:
 
       - name: Build firmware
         run: pio run -d firmware
+
+      - name: Run native tests
+        run: firmware/.pio/build/native/program
