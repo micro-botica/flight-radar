@@ -12,11 +12,11 @@
 #include <cstring>
 #include <ctime>
 
+#include "data/aircraft_motion.h"
+#include "data/fake_aircraft_source.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
 #include "ui/navigation.h"
-#include "data/aircraft_motion.h"
-#include "data/fake_aircraft_source.h"
 #include "ui/radar_screen.h"
 #include "ui/theme.h"
 
@@ -242,12 +242,13 @@ void loopOnce() {
 extern "C" uint32_t sim_tick_ms(void) { return SDL_GetTicks(); }
 
 #ifdef __EMSCRIPTEN__
-// Called by shell.html with the text of a live-data file (adsb.lol answer)
-// and the location it was fetched for. Returns 1 when it could be read; then
-// the radar shows these aircraft around that location. Returns 0 otherwise,
-// and the radar keeps what it showed.
+// Called by shell.html with the text of a live-data file (adsb.lol answer),
+// the location it was fetched for and how old the file is in seconds. Returns
+// 1 when it could be read; then the radar shows these aircraft around that
+// location, already moved on by the age of the file (at most kMaxAdvanceS).
+// Returns 0 otherwise, and the radar keeps what it showed.
 extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, float lat,
-                                                  float lon) {
+                                                  float lon, float ageSeconds) {
   static AircraftList parsed;
   if (json == nullptr || length <= 0 ||
       aircraftparser::parse(json, static_cast<size_t>(length), lat, lon, parsed) !=
@@ -260,8 +261,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, 
   liveLat = lat;
   liveLon = lon;
   live = true;
-  liveStartMs = SDL_GetTicks();
-  lastMoveMs = liveStartMs - kMoveStepMs;  // Show at once
+  // The positions are from the moment the file was fetched: start the clock
+  // there, so a file of a few minutes old does not show aircraft that far
+  // behind. The cap in updateAircraft() limits the drift for very old files.
+  float age = ageSeconds > 0.0f ? ageSeconds : 0.0f;
+  if (age > kMaxAdvanceS) age = kMaxAdvanceS;
+  const uint32_t now = SDL_GetTicks();
+  liveStartMs = now - static_cast<uint32_t>(age * 1000.0f);
+  lastMoveMs = now - kMoveStepMs;  // Show at once
   return 1;
 }
 
