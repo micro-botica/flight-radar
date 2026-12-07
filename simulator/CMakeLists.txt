@@ -29,7 +29,8 @@ set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/clock_screen.cpp
   ${FIRMWARE_DIR}/src/ui/icons.cpp
   ${FIRMWARE_DIR}/src/ui/navigation.cpp
-  ${FIRMWARE_DIR}/src/ui/radar_screen.cpp)
+  ${FIRMWARE_DIR}/src/ui/radar_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/weather_screen.cpp)
 
 add_executable(simulator main.cpp ${UI_SOURCES} ${FONT_SOURCES} ${LVGL_SOURCES})
 

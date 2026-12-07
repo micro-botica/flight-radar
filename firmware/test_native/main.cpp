@@ -16,6 +16,7 @@
 #include "../src/ui/clock_logic.h"
 #include "../src/ui/navigation_logic.h"
 #include "../src/ui/radar_logic.h"
+#include "../src/ui/weather_logic.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                  \
@@ -481,6 +482,47 @@ static void testWeather() {
   CHECK(!wrap.due(0x00001000u, 52.0f, 5.0f));  // millis() wrapped, 8 s later
 }
 
+static void testWeatherLogic() {
+  using namespace weatherlogic;
+  char text[32];
+  formatTemperature(9.4f, true, text, sizeof(text));
+  CHECK(strcmp(text, "9\xC2\xB0") == 0);
+  formatTemperature(8.6f, true, text, sizeof(text));
+  CHECK(strcmp(text, "9\xC2\xB0") == 0);
+  formatTemperature(-2.6f, true, text, sizeof(text));
+  CHECK(strcmp(text, "-3\xC2\xB0") == 0);
+  formatTemperature(-0.2f, true, text, sizeof(text));
+  CHECK(strcmp(text, "0\xC2\xB0") == 0);
+  formatTemperature(5.0f, false, text, sizeof(text));
+  CHECK(strcmp(text, "--\xC2\xB0") == 0);
+
+  Weather w;
+  formatWind(w, text, sizeof(text));
+  CHECK(strcmp(text, "--") == 0);
+  CHECK(strcmp(description(w), "Weer wordt opgehaald") == 0);
+  w.valid = true;
+  w.windDirectionDeg = 225;
+  w.windSpeedMs = 6.0f;
+  w.weatherCode = 2;
+  formatWind(w, text, sizeof(text));
+  CHECK(strcmp(text, "ZW 4 Bft") == 0);
+  CHECK(strcmp(description(w), "Half bewolkt") == 0);
+
+  formatChance(30, text, sizeof(text));
+  CHECK(strcmp(text, "30%") == 0);
+  formatChance(0, text, sizeof(text));
+  CHECK(strcmp(text, "0%") == 0);
+  formatChance(-1, text, sizeof(text));
+  CHECK(strcmp(text, "--") == 0);
+  formatChance(140, text, sizeof(text));
+  CHECK(strcmp(text, "100%") == 0);
+
+  formatHour(15, text, sizeof(text));
+  CHECK(strcmp(text, "15:00") == 0);
+  formatHour(0, text, sizeof(text));
+  CHECK(strcmp(text, "0:00") == 0);
+}
+
 static void testGeocoder() {
   CHECK(geocoder::requestPath("1012 AB") ==
         "/bzk/locatieserver/search/v3_1/free?q=postcode:1012AB"
@@ -709,6 +751,7 @@ int main() {
   testTimeCore();
   testClockLogic();
   testWeather();
+  testWeatherLogic();
   testRadarRings();
   testRadarRingLabelLayout();
   testAircraftParser();

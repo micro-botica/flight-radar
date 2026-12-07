@@ -15,6 +15,7 @@
 #include "data/wifi_manager.h"
 #include "setup/setup_portal.h"
 #include "ui/clock_screen.h"
+#include "ui/weather_screen.h"
 #include "ui/display.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
@@ -85,13 +86,18 @@ static void updateClock() {
   clockScreenUpdate(data);
 }
 
-// Weather for the active profile, once its postcode has coordinates. The
-// weather screen (#33) will subscribe with weatherClient.onChange().
+// Weather for the active profile, once its postcode has coordinates, and the
+// weather screen that shows it. The screen is refreshed every loop, which is
+// cheap: it only redraws what changed.
 static void updateWeather() {
   const Profile* p = profiles.active();
   const bool hasLocation = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
   weatherClient.update(wifi.isConnected(), hasLocation, hasLocation ? p->lat : 0.0f,
                        hasLocation ? p->lon : 0.0f);
+  WeatherScreenData data;
+  data.profileName = p != nullptr ? p->name.c_str() : "";
+  data.weather = weatherClient.weather();
+  weatherScreenUpdate(data);
 }
 
 void setup() {
