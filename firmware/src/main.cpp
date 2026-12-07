@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <lvgl.h>
+#include <time.h>
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -12,6 +13,7 @@
 #include "data/time_sync.h"
 #include "data/wifi_manager.h"
 #include "setup/setup_portal.h"
+#include "ui/clock_screen.h"
 #include "ui/display.h"
 #include "ui/navigation.h"
 #include "ui/setup_screen.h"
@@ -62,6 +64,22 @@ static void resolveCoordinates(bool wifiConnected) {
     }
     return;  // one lookup per call keeps the loop responsive
   }
+}
+
+// Feeds the clock screen: local time (once the RTC or NTP gave one) and the
+// name of the active location profile. The number of aircraft is not known
+// until the ADS-B data arrives (#11), so the button reads "Naar radar".
+static void updateClock() {
+  ClockData data;
+  if (timeSync.hasTime()) {
+    const time_t now = time(nullptr);
+    tm local;
+    localtime_r(&now, &local);
+    clocklogic::setTime(data, local);
+  }
+  const Profile* profile = profiles.active();
+  data.profileName = profile != nullptr ? profile->name.c_str() : "";
+  clockScreenUpdate(data);
 }
 
 void setup() {
@@ -122,6 +140,7 @@ void loop() {
   profiles.onWifiChanged(wifi.isConnected() ? String(wifi.status().ssid.c_str()) : String());
   profileWeb.update(wifi.isConnected());
   resolveCoordinates(wifi.isConnected());
+  updateClock();
   displayUpdate();
   static uint32_t lastLog = 0;
   if (millis() - lastLog >= 5000) {

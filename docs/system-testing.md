@@ -144,6 +144,19 @@ The RTC register encoding, BCD, date conversion and the validity check are cover
 | Hourly resync | Leave the board on for 2 hours | `Time: NTP synced` appears about every hour |
 | RTC address | Check that the PCF85063A answers at I2C address 0x51 | Read and write succeed, no I2C errors |
 
+## Clock screen (issue #31)
+
+The texts (time, Dutch date, button) are covered by native tests (`clock_logic.h`). The firmware builds with `pio run` and the screen was rendered on a PC against LVGL 8.4 and compared with `docs/design/schermen/klok.png`. It has not run on the board. Tracked in #111 (T09).
+
+| Check | How | Expected |
+|---|---|---|
+| Time and date | Open the clock screen after NTP sync, compare with a phone | Same local time, date in Dutch (for example `maandag 9 november`) |
+| Seconds arc | Watch the arc for a minute | It grows clockwise from the top by one step per second and starts empty again at the full minute. No stutter or flicker. |
+| Before the time is known | Boot without Wi-Fi and with an unset RTC | `--:--` and `Tijd wordt opgehaald` in grey, the clock fills in after NTP |
+| Profile name | Switch to another Wi-Fi network that belongs to a different profile | The name above the time changes. Without profiles the row is hidden. |
+| Button to radar | Tap `Naar radar` | The radar opens. Once aircraft data exists (#11) the button reads `X in de buurt`. |
+| Sharpness | Look at the big digits and the icons up close | Edges are smooth, no jagged lines on the arc or the ticks |
+
 ## Browser preview (issue #19)
 
 The simulator builds and runs natively on Linux (SDL2, screenshot checked). The browser build runs in GitHub Actions.
