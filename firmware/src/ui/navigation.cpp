@@ -1,5 +1,6 @@
 #include "navigation.h"
 
+#include "clock_screen.h"
 #include "radar_screen.h"
 #include "theme.h"
 
@@ -76,7 +77,7 @@ const char* screenName(Screen s) {
   return "";
 }
 
-lv_obj_t* createPlaceholder(Screen s) {
+lv_obj_t* createScreen(Screen s) {
   lv_obj_t* scr = lv_obj_create(nullptr);
   lv_obj_set_style_bg_color(scr, theme::color(theme::kBackground), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
@@ -89,7 +90,12 @@ lv_obj_t* createPlaceholder(Screen s) {
     radarCreate(scr);
     return scr;
   }
+  if (s == Screen::Clock) {
+    clockScreenCreate(scr);
+    return scr;
+  }
 
+  // Placeholder until the screen is built.
   lv_obj_t* label = lv_label_create(scr);
   lv_label_set_text(label, screenName(s));
   lv_obj_set_style_text_color(label, theme::color(theme::kMuted), 0);
@@ -132,7 +138,7 @@ void createDots() {
 
 void navInit() {
   for (int i = 0; i < kScreenCount; i++) {
-    screens[i] = createPlaceholder(static_cast<Screen>(i));
+    screens[i] = createScreen(static_cast<Screen>(i));
   }
   createDots();
 

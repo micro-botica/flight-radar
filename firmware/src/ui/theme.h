@@ -150,4 +150,20 @@ constexpr int kCountBoxX = 65;
 constexpr int kTimeBoxX = 355;
 constexpr int kCornerBoxY = 83;
 
+// Clock screen. Vertical positions are offsets of the element's center from
+// the screen center, measured from docs/design/schermen/klok.png.
+constexpr int kClockArcRadius = 200;  // Center line of the seconds arc
+constexpr int kClockArcWidth = 4;
+constexpr int kClockTickOuterRadius = 188;
+constexpr int kClockTickLengthHour = 12;  // Every 5 minutes, in Gedempt
+constexpr int kClockTickLengthMinute = 6;  // Other minutes, in Lijn sterk
+constexpr int kClockTickWidth = 2;
+constexpr int kClockProfileY = -118;
+constexpr int kClockTimeY = -36;
+constexpr int kClockDateY = 48;
+constexpr int kClockButtonY = 114;
+constexpr int kClockButtonPadX = 20;
+constexpr int kIconSize = 16;  // Home and aircraft icons next to text
+constexpr int kIconGap = 8;
+
 }  // namespace theme

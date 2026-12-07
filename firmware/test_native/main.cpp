@@ -7,6 +7,7 @@
 #include "../src/data/wifi_manager.h"
 #include "../src/setup/portal_core.h"
 #include "../src/setup/portal_pages.h"
+#include "../src/ui/clock_logic.h"
 #include "../src/ui/navigation_logic.h"
 #include "../src/ui/radar_logic.h"
 
@@ -335,6 +336,48 @@ static void testTimeCore() {
   CHECK(!decodeRtc(blank, dec));
 }
 
+// Clock screen texts (no LVGL needed).
+static void testClockLogic() {
+  char text[48];
+  ClockData d;
+  clocklogic::formatTime(d, text, sizeof(text));
+  CHECK(strcmp(text, "--:--") == 0);
+  clocklogic::formatDate(d, text, sizeof(text));
+  CHECK(strcmp(text, "Tijd wordt opgehaald") == 0);
+  CHECK(clocklogic::secondsArcValue(d) == 0);
+
+  tm t{};
+  t.tm_hour = 14; t.tm_min = 32; t.tm_sec = 27;
+  t.tm_wday = 1; t.tm_mday = 9; t.tm_mon = 10;  // Monday 9 November
+  clocklogic::setTime(d, t);
+  clocklogic::formatTime(d, text, sizeof(text));
+  CHECK(strcmp(text, "14:32") == 0);
+  clocklogic::formatDate(d, text, sizeof(text));
+  CHECK(strcmp(text, "maandag 9 november") == 0);
+  CHECK(clocklogic::secondsArcValue(d) == 27);
+
+  d.hour = 9; d.minute = 5; d.weekday = 0; d.day = 1; d.month = 1;
+  clocklogic::formatTime(d, text, sizeof(text));
+  CHECK(strcmp(text, "9:05") == 0);
+  clocklogic::formatDate(d, text, sizeof(text));
+  CHECK(strcmp(text, "zondag 1 januari") == 0);
+  d.weekday = 6; d.day = 31; d.month = 12;
+  clocklogic::formatDate(d, text, sizeof(text));
+  CHECK(strcmp(text, "zaterdag 31 december") == 0);
+  d.month = 13;  // out of range must not crash
+  clocklogic::formatDate(d, text, sizeof(text));
+  CHECK(strcmp(text, "Tijd wordt opgehaald") == 0);
+
+  clocklogic::formatNearby(d, text, sizeof(text));
+  CHECK(strcmp(text, "Naar radar") == 0);
+  d.aircraftCount = 0;
+  clocklogic::formatNearby(d, text, sizeof(text));
+  CHECK(strcmp(text, "0 in de buurt") == 0);
+  d.aircraftCount = 3;
+  clocklogic::formatNearby(d, text, sizeof(text));
+  CHECK(strcmp(text, "3 in de buurt") == 0);
+}
+
 static void testGeocoder() {
   CHECK(geocoder::requestPath("1012 AB") ==
         "/bzk/locatieserver/search/v3_1/free?q=postcode:1012AB"
@@ -399,6 +442,7 @@ int main() {
   testPortalPageEscapes();
   testNavigation();
   testTimeCore();
+  testClockLogic();
   testRadarRings();
   if (failures) {
     printf("%d check(s) failed\n", failures);

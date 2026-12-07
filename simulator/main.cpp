@@ -10,8 +10,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
 #include "sim_tick.h"
+#include "ui/clock_screen.h"
 #include "ui/navigation.h"
 #include "ui/theme.h"
 
@@ -147,8 +149,26 @@ void saveScreenshot() {
   SDL_FreeSurface(surface);
 }
 
+// Mock data for the clock: the PC's local time, a profile name and a fixed
+// number of aircraft, as the board would show them.
+void updateClock() {
+  const time_t now = std::time(nullptr);
+  tm local{};
+#ifdef _WIN32
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  ClockData data;
+  clocklogic::setTime(data, local);
+  data.profileName = "Thuis";
+  data.aircraftCount = 3;
+  clockScreenUpdate(data);
+}
+
 void loopOnce() {
   handleEvents();
+  updateClock();
   runTestSwipe();
   lv_timer_handler();
   if (screenshotPath != nullptr && --framesLeft <= 0) {
