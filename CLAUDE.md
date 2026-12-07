@@ -16,7 +16,7 @@ This repository is the Flight Radar project by Maarten (@Remotev2) and Mick (@MV
 
 ## Plain-language summary in every pull request
 
-Mick and Maarten steer the project but do not read C++. Every pull request description starts with a section `## In gewone taal`, written in Dutch (the only exception to the English rule):
+Mick and Maarten steer the project but do not read C++. Every pull request description starts with a short plain-language explanation in Dutch (the only exception to the English rule). Do not put a heading above it; just start with the text:
 
 - What you can now see or do that you could not before, in two to four short sentences.
 - How it works in broad lines, without code, function names or jargon. If a technical term is unavoidable, explain it in a few words.
@@ -31,7 +31,7 @@ The UI runs in a simulator (`simulator/`) that is published as a browser preview
 - Code in `firmware/src/ui` must not include `Arduino.h` or use Arduino types such as `String`. Screens get their data as plain structs, for example `Aircraft` from `model/aircraft.h`.
 - Add every new UI source file to `UI_SOURCES` in `simulator/CMakeLists.txt`.
 - When a screen needs data that only exists on the board, give the simulator mock data in `simulator/main.cpp`, so the screen shows something realistic in the preview.
-- Mention in `## In gewone taal` what to look at in the preview.
+- Mention in the Dutch explanation what to look at in the preview.
 
 ## Using @claude on GitHub
 
