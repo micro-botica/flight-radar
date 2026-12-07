@@ -143,6 +143,19 @@ The firmware builds with `pio run` and the ring labels are covered by native tes
 | Home point | Look at the center | White dot with an accent ring around it |
 | Swipes still work | Swipe on the radar, also starting on a ring or label | Swipes work as before (see Screen navigation) |
 
+## Aircraft on the radar (issues #17 and #22)
+
+The placement rules are covered by native tests (`radarPlaceAircraft()` in `radar_logic.h`): callsign left or right of the icon, at most 4 callsigns (3 at night), labels dropped when they touch a ring label, another label or another icon, icon size with and without a callsign, and the range. The altitude bands are tested in `altitude_band.h`. The firmware builds with `pio run`; the screen code is only checked in the browser preview, with mock aircraft from `simulator/main.cpp`. On the board the radar stays empty until the fetch in #11 delivers aircraft. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Icons and colors | After #11, look at the radar with a few aircraft in range | Each aircraft points in its direction of flight and has the color of its altitude band (orange, yellow, green, blue, purple from low to high) |
+| Callsigns | Same | The 4 nearest aircraft show their callsign 16 px next to the icon, on the left for icons at x = 320 or further right. Labeled icons are slightly bigger (26 px) than the others (22 px). |
+| No overlap | Wait for a busy moment, or use the 80 km range | No callsign covers a ring label, another callsign or another icon |
+| No flicker | Watch several updates | Aircraft jump to their new place without flashing or disappearing for a moment |
+| Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
+| Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
+
 ## Radar projection (issue #15)
 
 Turning distance and bearing into a point on the screen is pure math and fully covered by native tests (`radarProject()` in `radar_logic.h`): the four directions, a diagonal, the scale at 20, 40 and 80 km, the edge of the range and aircraft without a position. Distance and bearing themselves come from `aircraftDerive()` (haversine). Nothing is drawn with it yet; the aircraft icons in #17 use it. There are no board checks for this story: whether aircraft appear in the right place on the screen is checked with #17.

@@ -114,3 +114,87 @@ inline void radarRingLabel(int rangeKm, int ring, char* out, size_t size) {
     snprintf(out, size, "%d", km);
   }
 }
+
+// ---- Aircraft on the radar (style guide, "Radarscherm") ----
+
+constexpr int kRadarIconSizeLabeled = 26;  // Icon with a callsign
+constexpr int kRadarIconSize = 22;         // Icon without a callsign
+constexpr int kRadarCallsignOffsetX = 16;  // From the center of the icon
+constexpr int kRadarCallsignFlipX = 320;   // From this x the callsign goes left
+constexpr int kRadarMaxLabels = 4;         // Day: the 4 nearest aircraft
+constexpr int kRadarMaxLabelsNight = 3;
+
+// Where one aircraft is drawn.
+struct RadarBlip {
+  int index;      // Position of the aircraft in the input list
+  int x;          // Center of the icon
+  int y;
+  int iconSize;   // kRadarIconSizeLabeled or kRadarIconSize
+  bool labeled;   // Shows its callsign
+  RadarRect label;  // Screen area of the callsign, when labeled
+};
+
+// Area of a callsign `width` x `height` px next to an icon at (x, y):
+// 16 px right of the center, or 16 px left of it (right aligned) when the
+// icon sits at x = 320 or further right. Vertically centered on the icon.
+constexpr RadarRect radarCallsignRect(int x, int y, int width, int height) {
+  return x >= kRadarCallsignFlipX
+             ? RadarRect{x - kRadarCallsignOffsetX - width + 1, y - height / 2,
+                         x - kRadarCallsignOffsetX, y - height / 2 + height - 1}
+             : RadarRect{x + kRadarCallsignOffsetX, y - height / 2,
+                         x + kRadarCallsignOffsetX + width - 1, y - height / 2 + height - 1};
+}
+
+constexpr RadarRect radarIconRect(int x, int y, int size) {
+  return {x - size / 2, y - size / 2, x - size / 2 + size - 1, y - size / 2 + size - 1};
+}
+
+// Decides where every aircraft goes and which ones show their callsign.
+//
+// `list` must be sorted nearest first (aircraftparser::parse() does that).
+// Aircraft outside the range or without a position are left out. The nearest
+// `maxLabels` aircraft with a callsign are candidates for a label; a label is
+// dropped when it would touch an obstacle (the ring labels), an earlier label
+// or another icon. Only labeled aircraft get the bigger icon (unless
+// `smallIcons`, used at night). `labelWidths[i]` is the text width of the
+// callsign of list[i] in px, `labelHeight` the line height of the font.
+//
+// Writes at most `maxOut` blips into `out` and returns how many.
+inline int radarPlaceAircraft(const Aircraft* list, int count, int rangeKm, int maxLabels,
+                              bool smallIcons, const int* labelWidths, int labelHeight,
+                              const RadarRect* obstacles, int obstacleCount, RadarBlip* out,
+                              int maxOut) {
+  int n = 0;
+  int candidates = 0;
+  for (int i = 0; i < count && n < maxOut; i++) {
+    const RadarPoint p = radarProject(list[i], rangeKm);
+    if (!p.visible) continue;
+    RadarBlip& b = out[n++];
+    b.index = i;
+    b.x = p.x;
+    b.y = p.y;
+    b.labeled = candidates < maxLabels && list[i].callsign[0] != '\0';
+    if (b.labeled) candidates++;
+    b.iconSize = b.labeled && !smallIcons ? kRadarIconSizeLabeled : kRadarIconSize;
+    b.label = radarCallsignRect(b.x, b.y, labelWidths[i], labelHeight);
+  }
+
+  // Labels in order of distance: a nearer aircraft keeps its label first.
+  for (int i = 0; i < n; i++) {
+    RadarBlip& b = out[i];
+    if (!b.labeled) continue;
+    bool blocked = radarCallsignBlocked(b.label, obstacles, obstacleCount);
+    for (int j = 0; j < n && !blocked; j++) {
+      if (j == i) continue;
+      if (radarRectsOverlap(b.label, radarIconRect(out[j].x, out[j].y, out[j].iconSize))) {
+        blocked = true;
+      }
+      if (j < i && out[j].labeled && radarRectsOverlap(b.label, out[j].label)) blocked = true;
+    }
+    if (blocked) {
+      b.labeled = false;
+      b.iconSize = kRadarIconSize;
+    }
+  }
+  return n;
+}

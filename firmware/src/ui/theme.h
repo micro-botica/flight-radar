@@ -10,6 +10,8 @@
 
 #include <stdint.h>
 
+#include "altitude_band.h"
+
 LV_FONT_DECLARE(font_space_grotesk_600_116);
 LV_FONT_DECLARE(font_space_grotesk_600_96);
 LV_FONT_DECLARE(font_space_grotesk_600_46);
@@ -62,16 +64,17 @@ constexpr uint32_t kNightDotInactive = 0x1F262E;
 
 // Maps an altitude in meters to the 0 to 4 index of the altitude colors:
 // below 1 km, 1 to 3 km, 3 to 6 km, 6 to 9 km, above 9 km.
-constexpr int altitudeBand(int altitudeMeters) {
-  return altitudeMeters < 1000 ? 0
-         : altitudeMeters < 3000 ? 1
-         : altitudeMeters < 6000 ? 2
-         : altitudeMeters < 9000 ? 3
-                                 : 4;
-}
+constexpr int altitudeBand(int altitudeMeters) { return altitudeBandMeters(altitudeMeters); }
 
 inline lv_color_t altitudeColor(int altitudeMeters, bool night) {
   const int band = altitudeBand(altitudeMeters);
+  return color(night ? kAltitudeNight[band] : kAltitudeDay[band]);
+}
+
+// Icon color of an aircraft from its altitude. Use this everywhere an
+// aircraft is shown (radar, list, detail card), so the colors always match.
+inline lv_color_t aircraftColor(const Aircraft& a, bool night) {
+  const int band = aircraftAltitudeBand(a);
   return color(night ? kAltitudeNight[band] : kAltitudeDay[band]);
 }
 

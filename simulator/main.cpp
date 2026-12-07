@@ -15,6 +15,7 @@
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
 #include "ui/navigation.h"
+#include "ui/radar_screen.h"
 #include "ui/theme.h"
 
 #ifdef __EMSCRIPTEN__
@@ -149,6 +150,32 @@ void saveScreenshot() {
   SDL_FreeSurface(surface);
 }
 
+// Mock aircraft for the radar, placed like the design "radar-3.png" plus two
+// more: a fourth callsign and a farther aircraft without a label. Nearest
+// first, as the parser delivers them. Live data follows in #127.
+Aircraft mockAircraft(const char* callsign, float distanceKm, int bearingDeg, int trackDeg,
+                      int altitudeFt) {
+  Aircraft a{};
+  std::snprintf(a.callsign, sizeof(a.callsign), "%s", callsign);
+  a.hasPosition = true;
+  a.distanceKm = distanceKm;
+  a.bearingDeg = static_cast<int16_t>(bearingDeg);
+  a.trackDeg = static_cast<int16_t>(trackDeg);
+  a.altitudeFt = altitudeFt;
+  return a;
+}
+
+void showMockAircraft() {
+  const Aircraft list[] = {
+      mockAircraft("KLM1683", 14.3f, 216, 45, 2500),   // Below 1 km: orange
+      mockAircraft("BAW431", 18.1f, 301, 70, 36000),   // Above 9 km: purple
+      mockAircraft("EZY78KW", 29.8f, 100, 270, 14000), // 3 to 6 km: green, label left
+      mockAircraft("TRA6Y", 36.0f, 20, 200, 7000),     // 1 to 3 km: yellow
+      mockAircraft("", 38.0f, 160, 340, 25000),        // 6 to 9 km: blue, no label
+  };
+  radarSetAircraft(list, static_cast<int>(sizeof(list) / sizeof(list[0])));
+}
+
 // Mock data for the clock: the PC's local time, a profile name and a fixed
 // number of aircraft, as the board would show them.
 void updateClock() {
@@ -219,6 +246,7 @@ int main(int, char**) {
 
   // Same UI as the firmware.
   navInit();
+  showMockAircraft();
 
 #ifdef __EMSCRIPTEN__
   emscripten_set_main_loop(loopOnce, 0, 1);
