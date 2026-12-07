@@ -15,6 +15,7 @@
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
 #include "ui/navigation.h"
+#include "data/fake_aircraft_source.h"
 #include "ui/radar_screen.h"
 #include "ui/theme.h"
 
@@ -150,34 +151,29 @@ void saveScreenshot() {
   SDL_FreeSurface(surface);
 }
 
-// Mock aircraft for the radar, placed like the design "radar-3.png" plus two
-// more: a fourth callsign and a farther aircraft without a label. Nearest
-// first, as the parser delivers them. Live data follows in #127.
-Aircraft mockAircraft(const char* callsign, float distanceKm, int bearingDeg, int trackDeg,
-                      int altitudeFt) {
-  Aircraft a{};
-  std::snprintf(a.callsign, sizeof(a.callsign), "%s", callsign);
-  a.hasPosition = true;
-  a.distanceKm = distanceKm;
-  a.bearingDeg = static_cast<int16_t>(bearingDeg);
-  a.trackDeg = static_cast<int16_t>(trackDeg);
-  a.altitudeFt = altitudeFt;
-  return a;
+// Aircraft from the fake source: a recording of real adsb.lol data around
+// Zaandam, a new frame every 10 s (issue #13). Live data follows in #127.
+FakeAircraftSource fakeAircraft;
+AircraftList aircraftList;
+int aircraftInRange = -1;  // -1 until the first frame, like on the board
+
+void updateAircraft() {
+  if (!fakeAircraft.update(SDL_GetTicks(), FakeAircraftSource::kLat, FakeAircraftSource::kLon,
+                           aircraftList)) {
+    return;
+  }
+  radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
+  aircraftInRange = 0;
+  for (size_t i = 0; i < aircraftList.count; i++) {
+    const Aircraft& a = aircraftList.items[i];
+    if (a.hasPosition && a.distanceKm <= static_cast<float>(kRadarDefaultRangeKm)) {
+      aircraftInRange++;
+    }
+  }
 }
 
-void showMockAircraft() {
-  const Aircraft list[] = {
-      mockAircraft("KLM1683", 14.3f, 216, 45, 2500),   // Below 1 km: orange
-      mockAircraft("BAW431", 18.1f, 301, 70, 36000),   // Above 9 km: purple
-      mockAircraft("EZY78KW", 29.8f, 100, 270, 14000), // 3 to 6 km: green, label left
-      mockAircraft("TRA6Y", 36.0f, 20, 200, 7000),     // 1 to 3 km: yellow
-      mockAircraft("", 38.0f, 160, 340, 25000),        // 6 to 9 km: blue, no label
-  };
-  radarSetAircraft(list, static_cast<int>(sizeof(list) / sizeof(list[0])));
-}
-
-// Mock data for the clock: the PC's local time, a profile name and a fixed
-// number of aircraft, as the board would show them.
+// Mock data for the clock: the PC's local time, a profile name and the
+// number of aircraft in range from the recording, as the board would show them.
 void updateClock() {
   const time_t now = std::time(nullptr);
   tm local{};
@@ -189,12 +185,13 @@ void updateClock() {
   ClockData data;
   clocklogic::setTime(data, local);
   data.profileName = "Thuis";
-  data.aircraftCount = 3;
+  data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
 }
 
 void loopOnce() {
   handleEvents();
+  updateAircraft();
   updateClock();
   runTestSwipe();
   lv_timer_handler();
@@ -246,7 +243,6 @@ int main(int, char**) {
 
   // Same UI as the firmware.
   navInit();
-  showMockAircraft();
 
 #ifdef __EMSCRIPTEN__
   emscripten_set_main_loop(loopOnce, 0, 1);

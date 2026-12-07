@@ -7,6 +7,7 @@
 #endif
 
 #include "data/aircraft_client.h"
+#include "data/fake_aircraft_source.h"
 #include "data/arduino_wifi_driver.h"
 #include "data/geocoder.h"
 #include "data/profile_store.h"
@@ -94,12 +95,21 @@ static void updateClock() {
 // only tell it where to look and hand new lists to the radar.
 static void updateAircraft() {
   const Profile* p = profiles.active();
+  const int rangeKm = p != nullptr ? p->rangeKm : kRadarDefaultRangeKm;
+#if defined(FAKE_AIRCRAFT)
+  // Build flag FAKE_AIRCRAFT (env waveshare_s3_lcd_21_fake): play back the
+  // recording around its own center, without network.
+  static FakeAircraftSource fake;
+  if (!fake.update(millis(), FakeAircraftSource::kLat, FakeAircraftSource::kLon, aircraftList)) {
+    return;
+  }
+#else
   const bool hasLocation = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
   aircraftClient.setTarget(wifi.isConnected(), hasLocation, hasLocation ? p->lat : 0.0f,
-                           hasLocation ? p->lon : 0.0f, p != nullptr ? p->rangeKm : 0);
+                           hasLocation ? p->lon : 0.0f, rangeKm);
   if (!aircraftClient.takeList(aircraftList)) return;
+#endif
   radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
-  const int rangeKm = p != nullptr ? p->rangeKm : 0;
   aircraftInRange = 0;
   for (size_t i = 0; i < aircraftList.count; i++) {
     const Aircraft& a = aircraftList.items[i];
@@ -155,7 +165,9 @@ void setup() {
     Serial.println("Display init failed");
     return;
   }
+#if !defined(FAKE_AIRCRAFT)
   aircraftClient.begin();
+#endif
   timeSync.begin();  // I2C is up now, read the RTC
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
