@@ -93,3 +93,62 @@ All screens must look the same. The values come from `docs/design/stijlgids.md`,
 - Adding a font size means regenerating it and declaring it in `theme.h`.
 - Version 1 fonts that are no longer used (Space Grotesk 500 17, Inter 600 13, Inter 500 15 and 13) are removed.
 - The sweep fan refreshes a large part of the screen. The expected rate of about 10 frames per second has not been measured yet.
+
+## 4. Weather source
+
+Status: decided by Maarten on PR #126: MET Norway. Confirmed when this PR is merged.
+
+### Context
+
+The weather screen (#33) shows the current temperature, weather type, wind direction and force (Beaufort) and the chance of rain, plus an hourly forecast for the next 4 hours (#32). It uses the coordinates of the active location profile. We fetch every 15 minutes, so about 100 requests per day per device. The ESP32 parses the answer, so the size of the JSON response matters.
+
+### Options compared
+
+| | Open-Meteo | MET Norway (Locationforecast 2.0) | OpenWeatherMap (One Call) | Buienradar JSON | KNMI Data Platform |
+|---|---|---|---|---|---|
+| API key | No | No, but a User-Agent with app name and contact is required | Yes, account with credit card | No | Yes (free key) |
+| Free limit | Under 10,000 per day, 5,000 per hour, 600 per minute | No fixed number, fair use with caching | 1,000 per day, calls above that are billed | Not published | Per key, low for anonymous use |
+| Commercial use | Paid plan required | Allowed (CC BY 4.0 and NLOD 2.0, credit MET Norway) | Allowed within the plan | Not clear, the related BR Plus terms only allow personal, non-commercial use | Allowed (open data) |
+| Coverage | Worldwide, models include KNMI and DWD | Worldwide, best in the Nordic countries | Worldwide | Netherlands only | Netherlands |
+| Fields we need | All: temperature, WMO weather code, wind speed and direction, hourly rain chance | Temperature, symbol, wind, rain amount per hour. Rain chance only in the larger `complete` product | All | Current values per station and a daily forecast, no hourly forecast | Forecasts as model files (GRIB, NetCDF), not as simple JSON |
+| Response size for our query | 834 bytes (measured) | About 40 KB for `compact` (measured) | Not measured (needs an account) | About 34 KB for the full feed (measured) | Large files |
+| Choose fields and hours | Yes (`current`, `hourly`, `forecast_hours`) | No | Partly (`exclude`) | No | No |
+
+### Decision
+
+1. **Use MET Norway Locationforecast 2.0 (`compact`) for the weather screen.** No key, free, worldwide, and the terms allow commercial use, so we do not have to switch when the radar is sold (#73). The price is a bigger response (about 40 KB) and a bit more work in the firmware.
+2. **One request per 15 minutes** per device, for the active profile. Respect the cache headers: send `If-Modified-Since` with the `Last-Modified` of the previous answer and do not fetch again before `Expires`. A `304` answer costs almost nothing.
+3. **Identify the app.** Every request has a `User-Agent` with the app name and a contact address, for example `FlightRadar/1.0 (contact address)`. The contact address is set in the local configuration and not hard coded in the source.
+4. **Credit MET Norway** on the settings or info screen and in the README (CC BY 4.0).
+5. **Rain chance is not in `compact`.** The screen shows the expected rain amount in mm for the next hour (`next_1_hours`) and derives the rain icon from the symbol code. Showing a real percentage needs the `complete` product, which is larger. Decide this in #33 when the design is built.
+
+### Request
+
+```
+https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=52.37&lon=4.90
+```
+
+Coordinates have at most 4 decimals, otherwise the service answers with an error or a redirect. The request needs a `User-Agent` header (see above).
+
+### Reading the answer
+
+- Current values: the first entry of `properties.timeseries`: `air_temperature`, `wind_speed` (m/s, converted to Beaufort on the device) and `wind_from_direction`.
+- Weather type: `next_1_hours.summary.symbol_code`, for example `partlycloudy_day`. The suffix `_day`, `_night` or `_polartwilight` tells whether to show a sun or a moon. The symbol codes map onto the four icons of the design (sun, partly cloudy, cloudy, rain).
+- Hourly forecast: the next entries of `timeseries`, one per hour for the first day.
+- Times are in UTC. The device converts them with the time zone of the clock, so a location profile outside the Netherlands also shows the right local hour.
+
+### Consequences
+
+- The response is about 40 KB, so the firmware must not load it as one string. Parse it as a stream and keep only the few fields we need (for example with an ArduinoJson filter).
+- The fetch runs in its own task, not in the UI loop, and the TLS client is freed after each fetch. A TLS handshake needs a lot of heap and blocks for a few seconds. Use the ESP32 certificate bundle for `api.met.no` instead of pinning one root certificate, so a certificate change does not break the screen.
+- The firmware needs a table from symbol code to icon and Dutch description.
+- The weather source is behind one interface, so switching source later only replaces the fetch and the parser.
+- MET Norway has no SLA. The weather screen must show the last known weather with its time when a fetch fails.
+- The simulator needs mock weather data in `simulator/main.cpp` for the preview.
+
+### To verify
+
+- The minimum cache times and fair use rules come from the MET Norway documentation and were not fully confirmed on the official pages. Check [api.met.no/doc/TermsOfService](https://api.met.no/doc/TermsOfService) before the first release.
+- The memory and time cost of the TLS fetch and the stream parser on the board has not been measured. This belongs to the board test task for the weather screen.
+- Whether `next_1_hours` has a usable rain amount for every hour we show has to be checked against a live answer when the parser is written.
+- Open-Meteo stays the fallback if the 40 KB answer turns out too heavy for the board. Its terms need a paid plan for sale.
