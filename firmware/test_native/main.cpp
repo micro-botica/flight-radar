@@ -2,6 +2,7 @@
 #include <stdio.h>
 
 #include "../src/data/geocoder_core.h"
+#include "../src/data/time_core.h"
 #include "../src/data/wifi_manager.h"
 #include "../src/setup/portal_core.h"
 #include "../src/setup/portal_pages.h"
@@ -307,6 +308,31 @@ static void testNavigation() {
   CHECK(navPageScreen(7, Screen::List) == Screen::List);
 }
 
+static void testTimeCore() {
+  puts("RTC time conversion");
+  using namespace timecore;
+  RtcTime t;
+  t.year = 2026; t.month = 12; t.day = 7; t.hour = 10; t.minute = 31; t.second = 5;
+  int64_t e = toEpoch(t);
+  CHECK(e == 1796639465);
+  RtcTime back = fromEpoch(e);
+  CHECK(back.year == 2026 && back.month == 12 && back.day == 7);
+  CHECK(back.hour == 10 && back.minute == 31 && back.second == 5);
+  CHECK(weekday(t) == 1);  // Monday
+  RtcTime leap = fromEpoch(1709164800);  // 2024-02-29 00:00 UTC
+  CHECK(leap.year == 2024 && leap.month == 2 && leap.day == 29);
+  uint8_t raw[kRegCount];
+  encodeRtc(t, raw);
+  CHECK(raw[0] == 0x05 && raw[1] == 0x31 && raw[2] == 0x10);
+  CHECK(raw[3] == 0x07 && raw[4] == 1 && raw[5] == 0x12 && raw[6] == 0x26);
+  RtcTime dec;
+  CHECK(decodeRtc(raw, dec) && toEpoch(dec) == e);
+  raw[0] |= kOscillatorStopBit;  // clock lost power
+  CHECK(!decodeRtc(raw, dec));
+  uint8_t blank[kRegCount] = {0, 0, 0, 1, 6, 1, 0};  // 2000-01-01 after reset
+  CHECK(!decodeRtc(blank, dec));
+}
+
 static void testGeocoder() {
   CHECK(geocoder::requestPath("1012 AB") ==
         "/bzk/locatieserver/search/v3_1/free?q=postcode:1012AB"
@@ -348,6 +374,7 @@ int main() {
   testPortalValidate();
   testPortalPageEscapes();
   testNavigation();
+  testTimeCore();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

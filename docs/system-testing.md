@@ -124,6 +124,21 @@ The navigation rules are covered by native tests (`navigation_logic.h`). `ui/nav
 | Status layer | Call `navShowStatus(true)` from `main.cpp` temporarily | A full-screen layer covers screen and dots, and swipes and dot taps do nothing. `navShowStatus(false)` brings the screen back. |
 | Swipe reliability | Swipe quickly and from different spots | Gestures are recognised reliably and do not trigger on taps |
 
+## Time sync via NTP and RTC (issues #30, #111)
+
+The RTC register encoding, BCD, date conversion and the validity check are covered by native tests (`time_core.h`). `time_sync.cpp` was not compiled and not run: no `pio run` and no board were available. Open checks are tracked in #111.
+
+| Check | How | Expected |
+|---|---|---|
+| Firmware builds | `cd firmware && pio run` | Build succeeds with `time_sync` (`esp_sntp.h`, `Wire`) |
+| NTP at Wi-Fi connect | Boot with Wi-Fi in range, watch serial | `Time: NTP synced, RTC updated` appears shortly after the connection |
+| RTC read at boot | After a sync, reset the board with the Wi-Fi router off | `Time: RTC YYYY-MM-DD hh:mm:ss local` shows the correct local time |
+| Unset RTC | Remove the RTC battery or first boot without Wi-Fi | `Time: RTC not set, waiting for NTP`, no crash |
+| Time zone | Compare the serial time with a phone | Same local time. In summer it is UTC+2, in winter UTC+1. |
+| Summer/winter switch | Set the RTC to 2027-03-28 01:59:50 UTC (or 2027-10-31 00:59:50 UTC) via a test sketch and without Wi-Fi | Local time jumps from 01:59 to 03:00 (March) and from 03:00 back to 02:00 (October) |
+| Hourly resync | Leave the board on for 2 hours | `Time: NTP synced` appears about every hour |
+| RTC address | Check that the PCF85063A answers at I2C address 0x51 | Read and write succeed, no I2C errors |
+
 ## Display and touch
 
 No open checks yet. Add a section when a display or touch issue needs the board.
