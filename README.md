@@ -61,7 +61,7 @@ Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/develo
 
 - **Framework:** Arduino via [PlatformIO](https://platformio.org/)
 - **UI:** [LVGL](https://lvgl.io/), which can also run as a simulator on a PC
-- **Aircraft data:** a free ADS-B API (to be chosen during the kick-off)
+- **Aircraft data:** [adsb.lol](https://adsb.lol/), with [adsb.fi](https://adsb.fi/) as fallback (see [decisions](docs/decisions.md)), parsed with [ArduinoJson](https://arduinojson.org/)
 - **Weather data:** to be chosen during the kick-off
 
 ## Project structure
