@@ -1,5 +1,6 @@
 #include "navigation.h"
 
+#include "radar_screen.h"
 #include "theme.h"
 
 namespace {
@@ -83,6 +84,11 @@ lv_obj_t* createPlaceholder(Screen s) {
   lv_obj_set_style_radius(scr, 0, 0);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(scr, onGesture, LV_EVENT_GESTURE, nullptr);
+
+  if (s == Screen::Radar) {
+    radarCreate(scr);
+    return scr;
+  }
 
   lv_obj_t* label = lv_label_create(scr);
   lv_label_set_text(label, screenName(s));

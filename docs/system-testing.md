@@ -129,6 +129,19 @@ The navigation rules are covered by native tests (`navigation_logic.h`). `ui/nav
 | Status layer | Call `navShowStatus(true)` from `main.cpp` temporarily | A full-screen layer covers screen and dots, and swipes and dot taps do nothing. `navShowStatus(false)` brings the screen back. |
 | Swipe reliability | Swipe quickly and from different spots | Gestures are recognised reliably and do not trigger on taps |
 
+## Radar background (issue #16)
+
+The firmware builds with `pio run` and the ring labels are covered by native tests (`radar_logic.h`). The screen itself has only been checked in the browser preview, not on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Rings | Open the radar screen | Four rings at 45, 90, 135 and 180 px around the center. Inner rings 1 px, outer ring 2 px, all in Line strong. They look round, without jagged edges. |
+| Ring labels | Look just left of the north axis | "20", "30" and "40 km" in grey, right aligned just left of the center line. The inner ring has no label. |
+| Labels follow the range | Set the range of the active profile to 20 and 80 km on the profile web page | Labels change to "10, 15, 20 km" and "40, 60, 80 km" |
+| North indicator | Look at the top of the screen | White "N" with a small accent triangle below it, pointing up, centered on the screen |
+| Home point | Look at the center | White dot with an accent ring around it |
+| Swipes still work | Swipe on the radar, also starting on a ring or label | Swipes work as before (see Screen navigation) |
+
 ## Time sync via NTP and RTC (issues #30, #111)
 
 The RTC register encoding, BCD, date conversion and the validity check are covered by native tests (`time_core.h`). `time_sync.cpp` was not compiled and not run: no `pio run` and no board were available. Tracked in #111 (T09).

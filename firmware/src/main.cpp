@@ -14,6 +14,7 @@
 #include "setup/setup_portal.h"
 #include "ui/display.h"
 #include "ui/navigation.h"
+#include "ui/radar_screen.h"
 #include "ui/setup_screen.h"
 
 static ArduinoWifiDriver wifiDriver;
@@ -87,6 +88,7 @@ void setup() {
     // location (name, coordinates and range).
     Serial.printf("Profile: switched to %d (%s), range %u km\n", index,
                   p.name.c_str(), p.rangeKm);
+    radarSetRange(p.rangeKm);
   });
 #if !defined(WIFI_SSID)
   // No profile and no secrets.h fallback: first-time setup via phone.
@@ -104,6 +106,7 @@ void setup() {
   }
   timeSync.begin();  // I2C is up now, read the RTC
   navInit();
+  if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
   if (showSetup) {
     setupPortal.begin(saveSetup);
     showSetupScreen(navStatusLayer(), setupPortal.apName());
