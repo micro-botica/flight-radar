@@ -423,6 +423,33 @@ static void testRadarRings() {
   CHECK(text[0] == '\0');
 }
 
+static void testRadarRingLabelLayout() {
+  puts("radar ring labels: positions, visibility per mode and callsign obstacles");
+  CHECK(radarRingLabelTopY(90) == 154);   // "20"
+  CHECK(radarRingLabelTopY(135) == 109);  // "30"
+  CHECK(radarRingLabelTopY(180) == 64);   // "40 km"
+
+  for (RadarLabelMode m : {RadarLabelMode::Day, RadarLabelMode::Night, RadarLabelMode::LocationEstimated}) {
+    CHECK(!radarRingLabelVisible(0, m));  // 10 km ring never has a label
+    CHECK(!radarRingLabelVisible(4, m));
+    CHECK(radarRingLabelVisible(1, m));   // "20" is always shown
+  }
+  CHECK(radarRingLabelVisible(2, RadarLabelMode::Day));
+  CHECK(radarRingLabelVisible(3, RadarLabelMode::Day));
+  CHECK(!radarRingLabelVisible(2, RadarLabelMode::Night));
+  CHECK(radarRingLabelVisible(3, RadarLabelMode::Night));
+  CHECK(radarRingLabelVisible(2, RadarLabelMode::LocationEstimated));
+  CHECK(!radarRingLabelVisible(3, RadarLabelMode::LocationEstimated));
+
+  // "20" box: about 27 x 20 px centered on x = 240, top at y = 154.
+  const RadarRect labels[] = {{227, 154, 253, 173}};
+  CHECK(radarCallsignBlocked({200, 160, 260, 178}, labels, 1));   // Over the label
+  CHECK(radarCallsignBlocked({253, 173, 300, 190}, labels, 1));   // Touches a corner
+  CHECK(!radarCallsignBlocked({254, 160, 320, 178}, labels, 1));  // Just right of it
+  CHECK(!radarCallsignBlocked({200, 174, 260, 192}, labels, 1));  // Just below it
+  CHECK(!radarCallsignBlocked({200, 160, 260, 178}, labels, 0));  // No labels
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -444,6 +471,7 @@ int main() {
   testTimeCore();
   testClockLogic();
   testRadarRings();
+  testRadarRingLabelLayout();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

@@ -1,8 +1,16 @@
 # Stijlgids Modern (Flight Radar display)
 
-Versie 2, 17 november 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
+Versie 3, 7 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
 
-## Wat is er veranderd sinds versie 1
+## Wat is er veranderd sinds versie 2
+
+- Ringlabels staan gecentreerd op de noordas, net binnen hun ring, in plaats van rechts uitgelijnd links van de as. Het rijtje stond scheef omdat "40 km" breder is dan "20" en "30".
+- Elk ringlabel heeft een eigen vakje in de achtergrondkleur. Daardoor blijft het leesbaar als de sweep of een ringlijn erachter langs gaat.
+- Vaste tekenvolgorde: ringen, sweep, ringlabels, vliegtuigen, callsigns, randinfo.
+- Callsigns mogen niet over een ringlabel vallen. De regel tegen overlap behandelt ringlabels als obstakel.
+- Zie "Ringlabels" onder "Radarscherm" voor de exacte posities.
+
+## Wat is er veranderd in versie 2 (ten opzichte van versie 1)
 
 - Radar verkleind: buitenste ring op straal 180 px in plaats van 200 px. Dat is 4,5 px per km bij een bereik van 40 km.
 - Kleinste tekst is 15 px in plaats van 13 px. Callsigns op de radar zijn 18 px, tijd en aantal 20 px.
@@ -93,14 +101,33 @@ In het ontwerp komen ook 28, 24, 21, 19 en 17 px voor. Die mogen in de firmware 
 ## Radarscherm
 
 - Afstandsringen op straal 45, 90, 135 en 180 px (10, 20, 30 en 40 km bij bereik 40 km). Ringen 1 tot 3: 1 px. Ring 4: 2 px. Kleur: Lijn sterk.
-- Ringlabels "20", "30" en "40 km": Inter 600 15 px in Gedempt, rechts uitgelijnd tegen x = 234 (net links van de noordas), bovenkant op y = 153, 108 en 64.
+- Ringlabels: zie de aparte sectie hieronder.
 - Noord: "N" in Space Grotesk 600 18 px, wit, gecentreerd, bovenkant y = 24. Daaronder een driehoekje van 12 x 9 px in Accent, bovenkant y = 50.
 - Thuispunt: witte stip 8 px met een ring van 20 px doorsnee, 2 px dik, in Accent.
 - Sweep: lijn van het midden naar straal 180, 2 px in Accent, plus twee waaiers achter de lijn: 30° met 7% dekking en 12° met 12% dekking. 6 s per omwenteling.
 - Vliegtuigicoon: 26 px met callsign, 22 px zonder. Gedraaid naar de vliegrichting, gevuld met de hoogtekleur.
 - Callsign: Inter 600 18 px in Tekst, 16 px rechts van het midden van het icoon. Staat het icoon op x = 320 of verder naar rechts, dan komt het label links (rechts uitgelijnd).
 - Maximaal 4 callsigns tegelijk: de 4 dichtstbijzijnde vliegtuigen. Verberg een label als het een ander label of icoon raakt.
+- Tekenvolgorde, van onder naar boven: ringen, sweep, ringlabels, vliegtuigen, callsigns, randinfo (N, noordpijl, aantal, tijd, paginabolletjes).
 - Aantal vliegtuigen: vak van 60 x 24 px op (65, 83), icoon 16 px plus getal. Tijd: vak van 60 x 24 px op (355, 83). Beide Space Grotesk 500 20 px in Tekst 2, gecentreerd in het vak.
+
+## Ringlabels
+
+De labels staan onder elkaar op de noordas, onder de N en de noordpijl. Elk label staat gecentreerd op x = 240, net binnen zijn eigen ring. De ring van 10 km heeft geen label.
+
+| Label | Ring (straal) | LVGL-uitlijning | x | y (bovenkant vakje) |
+|---|---|---|---|---|
+| 40 km | 180 px | `LV_ALIGN_TOP_MID` | 0 | 64 |
+| 30 | 135 px | `LV_ALIGN_TOP_MID` | 0 | 109 |
+| 20 | 90 px | `LV_ALIGN_TOP_MID` | 0 | 154 |
+
+- Regel: y = 240 − straal + 4. Bij een ander bereik blijven de posities gelijk; alleen de tekst verandert.
+- Tekst: Inter 600, 15 px, Gedempt (`#7C8B9C`), gecentreerd.
+- Vakje: achtergrond `#0A0E13` met volle dekking (`LV_OPA_COVER`), padding links en rechts 4 px, boven en onder 1 px, radius 4 px. Het vakje is 20 px hoog. "20" en "30" zijn ongeveer 27 px breed, "40 km" ongeveer 54 px (gemeten in de browser; in LVGL kan dat 1 px verschillen).
+- Afstand tot de noordpijl (onderkant y = 59): 5 px.
+- Nachtmodus: alleen "20" (y = 154) en "40 km" (y = 64), tekst `#6E7785`, vakje `#000000`.
+- Scherm "Locatie geschat": alleen "20" en "30", want de pil "Locatie geschat" staat op de plek van "40 km".
+- Een vliegtuig wordt boven het ringlabel getekend en mag het tijdelijk deels bedekken. Een callsign mag niet over een ringlabel vallen.
 
 ## Paginabolletjes
 

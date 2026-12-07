@@ -7,9 +7,11 @@ namespace {
 
 static_assert(kRadarRingCount == theme::kRingCount, "ring count must match the theme");
 
-constexpr int kLabelBoxWidth = 100;  // Wide enough for "80 km"
+constexpr int kLayerCount = static_cast<int>(RadarLayer::EdgeInfo) + 1;
 
 int rangeKm = kRadarDefaultRangeKm;
+RadarLabelMode labelMode = RadarLabelMode::Day;
+lv_obj_t* layers[kLayerCount] = {};
 lv_obj_t* ringLabels[kRadarRingCount] = {};
 
 // The radar is only decoration: nothing on it may take touches away from the
@@ -96,23 +98,51 @@ void createHome(lv_obj_t* parent) {
   lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
 }
 
+// A transparent full-screen container. Created in layer order, so later
+// layers are drawn on top of earlier ones.
+lv_obj_t* createLayer(lv_obj_t* screen) {
+  lv_obj_t* layer = lv_obj_create(screen);
+  lv_obj_remove_style_all(layer);
+  lv_obj_set_size(layer, theme::kScreenSize, theme::kScreenSize);
+  lv_obj_set_pos(layer, 0, 0);
+  passTouches(layer);
+  return layer;
+}
+
 void updateLabels() {
-  char text[12];
+  const bool night = labelMode == RadarLabelMode::Night;
+  const lv_color_t text = theme::color(night ? theme::kNightMuted : theme::kMuted);
+  const lv_color_t box = theme::color(night ? theme::kNightBackground : theme::kBackground);
+  char buf[12];
   for (int i = 0; i < kRadarRingCount; i++) {
-    if (ringLabels[i] == nullptr) continue;
-    radarRingLabel(rangeKm, i, text, sizeof(text));
-    lv_label_set_text(ringLabels[i], text);
+    lv_obj_t* label = ringLabels[i];
+    if (label == nullptr) continue;
+    radarRingLabel(rangeKm, i, buf, sizeof(buf));
+    lv_label_set_text(label, buf);
+    lv_obj_set_style_text_color(label, text, 0);
+    lv_obj_set_style_bg_color(label, box, 0);
+    if (radarRingLabelVisible(i, labelMode)) {
+      lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    }
   }
 }
 
+// Ring labels "20", "30" and "40 km": centered on the north axis, just inside
+// their own ring, each in a box in the background color (style guide v3).
 void createRingLabels(lv_obj_t* parent) {
   for (int i = 1; i < kRadarRingCount; i++) {  // Ring 0 has no label
     lv_obj_t* label = lv_label_create(parent);
-    lv_obj_set_width(label, kLabelBoxWidth);
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_font(label, theme::kFontSmall, 0);
-    lv_obj_set_style_text_color(label, theme::color(theme::kMuted), 0);
-    lv_obj_set_pos(label, theme::kRingLabelRightX - kLabelBoxWidth, theme::kRingLabelTopY[i]);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(label, theme::kRingLabelRadius, 0);
+    lv_obj_set_style_pad_left(label, theme::kRingLabelPadX, 0);
+    lv_obj_set_style_pad_right(label, theme::kRingLabelPadX, 0);
+    lv_obj_set_style_pad_top(label, theme::kRingLabelPadY, 0);
+    lv_obj_set_style_pad_bottom(label, theme::kRingLabelPadY, 0);
+    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, radarRingLabelTopY(theme::kRingRadius[i]));
     passTouches(label);
     ringLabels[i] = label;
   }
@@ -122,17 +152,40 @@ void createRingLabels(lv_obj_t* parent) {
 }  // namespace
 
 void radarCreate(lv_obj_t* screen) {
+  for (int i = 0; i < kLayerCount; i++) layers[i] = createLayer(screen);
+
+  lv_obj_t* rings = radarLayer(RadarLayer::Rings);
   for (int i = 0; i < kRadarRingCount; i++) {
     const bool outer = i == kRadarRingCount - 1;
-    createRing(screen, theme::kRingRadius[i],
+    createRing(rings, theme::kRingRadius[i],
                outer ? theme::kRingWidthOuter : theme::kRingWidthInner, theme::kLineStrong);
   }
-  createRingLabels(screen);
-  createNorth(screen);
-  createHome(screen);
+  createHome(rings);
+  createRingLabels(radarLayer(RadarLayer::RingLabels));
+  createNorth(radarLayer(RadarLayer::EdgeInfo));
 }
+
+lv_obj_t* radarLayer(RadarLayer layer) { return layers[static_cast<int>(layer)]; }
 
 void radarSetRange(int km) {
   rangeKm = km;
   updateLabels();
+}
+
+void radarSetLabelMode(RadarLabelMode mode) {
+  labelMode = mode;
+  updateLabels();
+}
+
+int radarRingLabelAreas(RadarRect* out, int max) {
+  int count = 0;
+  for (int i = 0; i < kRadarRingCount && count < max; i++) {
+    lv_obj_t* label = ringLabels[i];
+    if (label == nullptr || lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) continue;
+    lv_obj_update_layout(label);
+    lv_area_t area;
+    lv_obj_get_coords(label, &area);
+    out[count++] = {area.x1, area.y1, area.x2, area.y2};
+  }
+  return count;
 }

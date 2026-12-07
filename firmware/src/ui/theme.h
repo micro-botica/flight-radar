@@ -127,8 +127,13 @@ constexpr int kPageDotRadius = 4;
 // at the 40 km range, so 4.5 px per km.
 constexpr int kRingCount = 4;
 constexpr int kRingRadius[kRingCount] = {45, 90, 135, 180};
-constexpr int kRingLabelRightX = 234;                     // Labels right aligned, just left of the north axis
-constexpr int kRingLabelTopY[kRingCount] = {0, 153, 108, 64};  // Ring 1 (10 km) has no label
+// Ring labels (style guide v3, "Ringlabels"): centered on the north axis, just
+// inside their ring, top of the box at y = 240 - radius + 4 (see
+// radarRingLabelTopY() in radar_logic.h). Each label sits in its own box in
+// the background color so it stays readable over the sweep and ring lines.
+constexpr int kRingLabelPadX = 4;
+constexpr int kRingLabelPadY = 1;
+constexpr int kRingLabelRadius = 4;
 constexpr int kNorthLabelTopY = 24;
 constexpr int kNorthArrowTopY = 50;  // 12 x 9 px triangle in accent
 constexpr int kNorthArrowWidth = 12;
