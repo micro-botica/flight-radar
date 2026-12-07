@@ -5,11 +5,14 @@ Checks that can only be done on the real board (or on a full build) and that are
 How to use this file:
 
 - Add a section per feature in the same pull request that adds the feature.
-- Link the issue that tracks the open checks.
-- When a check passes on the board, remove it from this file and tick the item in the issue.
-- Remove the section when all its checks are verified.
+- Every section belongs to a board test task: an issue with the label `testen-op-bord` and a title starting with `T` and a number (`T01`, `T02`, ...), in the order to test them. Link it in the section.
+- When the board is there, open the view "Testen op het bord" on the project board and work through the tasks from top to bottom. This file explains how to run each check and what to expect.
+- When a check passes on the board, tick it in the test task and remove it from this file. Remove the section when all its checks are verified.
+- A failing check gets a new issue. The test task stays open until the fix is merged and tested again.
 
 ## Preparation (once the board is available)
+
+Tracked in #115 (T01).
 
 | Check | How | Expected |
 |---|---|---|
@@ -18,6 +21,8 @@ How to use this file:
 | Board boots | Flash with `pio run -t upload`, then `pio device monitor` | Serial output appears, no reboot loop |
 
 ## Wi-Fi manager (issues #10, #92, #94)
+
+Tracked in #92 (T04).
 
 Logic is covered by mock tests (#94). The checks below need a real radio and router.
 
@@ -32,7 +37,7 @@ Logic is covered by mock tests (#94). The checks below need a real radio and rou
 
 ## First-time setup via phone (issues #24, #99)
 
-The portal logic (access point name, QR payload, scan list, validation, HTML escaping) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99.
+The portal logic (access point name, QR payload, scan list, validation, HTML escaping) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
 
 | Check | How | Expected |
 |---|---|---|
@@ -52,7 +57,7 @@ Setup data is stored in NVS namespace `setup` as a temporary measure until the p
 
 ## Location profiles (issue #69)
 
-Not built or run yet. Needs the board and `pio run`.
+Not built or run yet. Needs the board and `pio run`. Tracked in #116 (T06).
 
 | Check | How | Expected |
 |---|---|---|
@@ -64,7 +69,7 @@ Not built or run yet. Needs the board and `pio run`.
 
 ## Profile web page (issue #78)
 
-Not built or run yet: no `pio run` and no board were available. Needs the board, a Wi-Fi network and a phone. Open checks are tracked in #78 until a separate verify issue exists.
+Not built or run yet: no `pio run` and no board were available. Needs the board, a Wi-Fi network and a phone. Tracked in #117 (T07).
 
 | Check | How | Expected |
 |---|---|---|
@@ -83,7 +88,7 @@ Known gap: the page has no login, anyone on the network can edit.
 
 ## Postcode lookup (issue #70)
 
-The request path and the parsing of the PDOK answer are covered by native tests (`geocoder_core.h`). `geocoder.cpp` and its use in `profile_web.cpp` and `main.cpp` were not compiled or run: no `pio` and no board or network were available. Open checks are tracked in #109.
+The request path and the parsing of the PDOK answer are covered by native tests (`geocoder_core.h`). `geocoder.cpp` and its use in `profile_web.cpp` and `main.cpp` were not compiled or run: no `pio` and no board or network were available. Tracked in #109 (T08).
 
 | Check | How | Expected |
 |---|---|---|
@@ -100,7 +105,7 @@ The request path and the parsing of the PDOK answer are covered by native tests 
 
 ## UI theme and fonts (issue #76, style guide version 2)
 
-The theme and fonts compile on a PC against LVGL 8.4 with the project's `lv_conf.h`, but they have not been built with `pio run` or shown on the board. Open checks are tracked in #102.
+The theme and fonts compile on a PC against LVGL 8.4 with the project's `lv_conf.h`, but they have not been built with `pio run` or shown on the board. Tracked in #102 (T02).
 
 | Check | How | Expected |
 |---|---|---|
@@ -112,7 +117,7 @@ The theme and fonts compile on a PC against LVGL 8.4 with the project's `lv_conf
 
 ## Screen navigation (issue #77)
 
-The navigation rules are covered by native tests (`navigation_logic.h`). `ui/navigation.cpp` has not been compiled or run: LVGL and the board were not available. Open checks are tracked in #104.
+The navigation rules are covered by native tests (`navigation_logic.h`). `ui/navigation.cpp` has not been compiled or run: LVGL and the board were not available. Tracked in #104 (T03).
 
 | Check | How | Expected |
 |---|---|---|
@@ -126,7 +131,7 @@ The navigation rules are covered by native tests (`navigation_logic.h`). `ui/nav
 
 ## Time sync via NTP and RTC (issues #30, #111)
 
-The RTC register encoding, BCD, date conversion and the validity check are covered by native tests (`time_core.h`). `time_sync.cpp` was not compiled and not run: no `pio run` and no board were available. Open checks are tracked in #111.
+The RTC register encoding, BCD, date conversion and the validity check are covered by native tests (`time_core.h`). `time_sync.cpp` was not compiled and not run: no `pio run` and no board were available. Tracked in #111 (T09).
 
 | Check | How | Expected |
 |---|---|---|
