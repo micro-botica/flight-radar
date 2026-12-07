@@ -16,6 +16,7 @@
 #include "ui/clock_screen.h"
 #include "ui/navigation.h"
 #include "ui/theme.h"
+#include "ui/weather_screen.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -166,9 +167,33 @@ void updateClock() {
   clockScreenUpdate(data);
 }
 
+// Mock weather: half cloudy, with rain coming up in the forecast.
+void updateWeather() {
+  WeatherScreenData data;
+  data.profileName = "Thuis";
+  Weather& w = data.weather;
+  w.valid = true;
+  w.temperatureC = 9.2f;
+  w.weatherCode = 2;
+  w.windSpeedMs = 6.0f;
+  w.windDirectionDeg = 225;
+  w.precipitationChance = 30;
+  const int codes[kWeatherForecastHours] = {2, 3, 61, 61};
+  const float temperatures[kWeatherForecastHours] = {9.0f, 8.0f, 8.0f, 7.0f};
+  const int chances[kWeatherForecastHours] = {30, 45, 70, 60};
+  for (int i = 0; i < kWeatherForecastHours; i++) {
+    w.hours[i].hour = 15 + i;
+    w.hours[i].weatherCode = codes[i];
+    w.hours[i].temperatureC = temperatures[i];
+    w.hours[i].precipitationChance = chances[i];
+  }
+  weatherScreenUpdate(data);
+}
+
 void loopOnce() {
   handleEvents();
   updateClock();
+  updateWeather();
   runTestSwipe();
   lv_timer_handler();
   if (screenshotPath != nullptr && --framesLeft <= 0) {

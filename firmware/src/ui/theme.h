@@ -168,6 +168,24 @@ constexpr int kClockTimeY = -36;
 constexpr int kClockDateY = 48;
 constexpr int kClockButtonY = 114;
 constexpr int kClockButtonPadX = 20;
+// Weather screen, measured from docs/design/schermen/weer.png. Vertical
+// positions are offsets of the element's center from the screen center.
+constexpr int kWeatherTitleY = -168;
+constexpr int kWeatherMainY = -104;       // Big icon and temperature
+constexpr int kWeatherIconSize = 80;
+constexpr int kWeatherIconX = -78;
+constexpr int kWeatherTemperatureX = 44;
+constexpr int kWeatherDescriptionY = -50;
+constexpr int kWeatherStatY = 4;          // Center of the label and value pair
+constexpr int kWeatherStatX = 70;         // Distance of each column from the center
+constexpr int kWeatherStatWidth = 130;
+constexpr int kWeatherStatGap = 2;
+constexpr int kWeatherCardY = 93;
+constexpr int kWeatherCardWidth = 308;
+constexpr int kWeatherCardHeight = 124;
+constexpr int kWeatherHourWidth = 64;
+constexpr int kWeatherHourGap = 4;
+constexpr int kWeatherHourIconSize = 32;
 constexpr int kIconSize = 16;  // Home and aircraft icons next to text
 constexpr int kIconGap = 8;
 
