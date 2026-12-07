@@ -1,5 +1,6 @@
 // Host-side tests for WifiManager using a fake driver and clock.
 #include <stdio.h>
+#include <string.h>
 
 #include "../src/data/geocoder_core.h"
 #include "../src/data/time_core.h"
@@ -7,6 +8,7 @@
 #include "../src/setup/portal_core.h"
 #include "../src/setup/portal_pages.h"
 #include "../src/ui/navigation_logic.h"
+#include "../src/ui/radar_logic.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                  \
@@ -356,6 +358,28 @@ static void testGeocoder() {
         geocoder::Result::BadResponse);
 }
 
+static void testRadarRings() {
+  puts("radar ring distances and labels follow the range");
+  CHECK(radarRingKm(40, 0) == 10);
+  CHECK(radarRingKm(40, 3) == 40);
+  CHECK(radarRingKm(20, 1) == 10);
+  CHECK(radarRingKm(80, 2) == 60);
+  char text[12];
+  const char* want40[] = {"", "20", "30", "40 km"};
+  const char* want20[] = {"", "10", "15", "20 km"};
+  const char* want80[] = {"", "40", "60", "80 km"};
+  for (int i = 0; i < kRadarRingCount; i++) {
+    radarRingLabel(40, i, text, sizeof(text));
+    CHECK(strcmp(text, want40[i]) == 0);
+    radarRingLabel(20, i, text, sizeof(text));
+    CHECK(strcmp(text, want20[i]) == 0);
+    radarRingLabel(80, i, text, sizeof(text));
+    CHECK(strcmp(text, want80[i]) == 0);
+  }
+  radarRingLabel(40, 4, text, sizeof(text));
+  CHECK(text[0] == '\0');
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -375,6 +399,7 @@ int main() {
   testPortalPageEscapes();
   testNavigation();
   testTimeCore();
+  testRadarRings();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;
