@@ -145,13 +145,14 @@ The firmware builds with `pio run` and the ring labels are covered by native tes
 
 ## Aircraft on the radar (issues #17 and #22)
 
-The placement rules are covered by native tests (`radarPlaceAircraft()` in `radar_logic.h`): callsign left or right of the icon, at most 4 callsigns (3 at night), a callsign skipped when it touches a ring label, another callsign or another icon and its place passed on to the next aircraft, aircraft on the ground left out, icon size with and without a callsign, and the range. The altitude bands are tested in `altitude_band.h`. The firmware builds with `pio run`; the screen code is only checked in the browser preview, with mock aircraft from `simulator/main.cpp`. On the board the aircraft come from the fetch in #11 (see "Aircraft fetch"). Tracked in #102 (T02).
+The placement rules are covered by native tests (`radarPlaceAircraft()` in `radar_logic.h`): callsign left or right of the icon, at most 4 callsigns (3 at night), a callsign that moves to the other side of its icon when its own side touches a ring label, the home point, another callsign or another icon or leaves the round screen, its place passed on to the next aircraft when both sides are taken, callsigns that keep their aircraft and side between updates, aircraft on the ground left out, icon size with and without a callsign, and the range. The altitude bands are tested in `altitude_band.h`. The firmware builds with `pio run`; the screen code is only checked in the browser preview, with mock aircraft from `simulator/main.cpp`. On the board the aircraft come from the fetch in #11 (see "Aircraft fetch"). Tracked in #102 (T02).
 
 | Check | How | Expected |
 |---|---|---|
 | Icons and colors | Look at the radar with a few aircraft in range | Each aircraft points in its direction of flight and has the color of its altitude band (orange, yellow, green, blue, purple from low to high) |
-| Callsigns | Same | Up to 4 aircraft show their callsign, nearest first; a callsign that would cover something passes its place to the next aircraft. Each callsign is 16 px next to the icon, on the left for icons at x = 320 or further right. Labeled icons are slightly bigger (26 px) than the others (22 px). |
-| No overlap | Wait for a busy moment, or use the 80 km range | No callsign covers a ring label, another callsign or another icon |
+| Callsigns | Same | Up to 4 aircraft show their callsign, nearest first. Each callsign is 16 px next to the icon, on the left for icons at x = 320 or further right. When that side would cover something or leave the screen, the callsign sits on the other side; when both sides are taken, the place goes to the next aircraft. Labeled icons are slightly bigger (26 px) than the others (22 px). |
+| No overlap | Wait for a busy moment, or use the 80 km range | No callsign covers a ring label, the home point, another callsign or another icon, and none is cut off by the round edge |
+| Stable callsigns | Watch the radar for a few minutes | Callsigns stay with the same aircraft and on the same side; they only move when something gets in the way |
 | No flicker | Watch several updates | Aircraft jump to their new place without flashing or disappearing for a moment |
 | Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
 | Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
@@ -229,7 +230,7 @@ Moving aircraft between updates (`aircraft_motion.h`) is covered by native tests
 |---|---|---|
 | Live data | Open the preview | Under the screen: "Live data from adsb.lol, fetched N minutes ago". The radar shows the aircraft around Zaandam. |
 | No ground traffic | Look around Schiphol (south of Zaandam) | No pile of orange icons on the airport: aircraft on the ground are left out, and the 4 callsigns go to flying aircraft |
-| Moving | Watch the radar for a minute | The aircraft move a little every second in their direction of flight; the callsigns stay with the 4 nearest |
+| Moving | Watch the radar for a minute | The aircraft move a little every second in their direction of flight; the callsigns stay with the same aircraft and do not jump from side to side |
 | Place | Click "Heemskerk", then "Zaandam" | The radar switches to the aircraft around that place |
 | Reload | Leave the page open for 10 to 15 minutes | When the live-data branch has a new file, the aircraft jump to their new positions and the age goes back to a few minutes |
 | Fallback | Block `raw.githubusercontent.com` in the browser developer tools (Network, block request URL) and reload | Under the screen: "Live data not available: showing a recording of real data from adsb.lol." The radar plays the recording. |

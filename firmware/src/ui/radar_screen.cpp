@@ -1,5 +1,7 @@
 #include "radar_screen.h"
 
+#include <string.h>
+
 #include "icons.h"
 #include "radar_logic.h"
 #include "theme.h"
@@ -37,6 +39,15 @@ int aircraftCount = 0;
 lv_obj_t* icons[kRadarMaxAircraft] = {};
 IconState iconStates[kRadarMaxAircraft] = {};
 lv_obj_t* callsigns[kRadarMaxLabels] = {};
+
+// Which aircraft had a callsign in the last update, and on which side, so
+// callsigns stay put while the aircraft move (see radarPlaceAircraft()).
+struct LabelMemory {
+  char icao[sizeof(Aircraft::icao)];
+  bool left;
+};
+LabelMemory lastLabels[kRadarMaxLabels] = {};
+int lastLabelCount = 0;
 
 // The radar is only decoration: nothing on it may take touches away from the
 // screen, which handles the swipe gestures.
@@ -224,14 +235,34 @@ void updateAircraft() {
     lv_txt_get_size(&size, aircraft[i].callsign, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     widths[i] = size.x;
   }
-  RadarRect obstacles[kRadarRingCount];
-  const int obstacleCount = radarRingLabelAreas(obstacles, kRadarRingCount);
+  // Callsigns may not cover the ring labels or the home point.
+  RadarRect obstacles[kRadarRingCount + 1];
+  int obstacleCount = radarRingLabelAreas(obstacles, kRadarRingCount);
+  obstacles[obstacleCount++] = radarIconRect(theme::kCenter, theme::kCenter, theme::kHomeRingSize);
+
+  static signed char hints[kRadarMaxAircraft];
+  for (int i = 0; i < aircraftCount; i++) {
+    hints[i] = kRadarNoHint;
+    if (aircraft[i].icao[0] == '\0') continue;
+    for (int k = 0; k < lastLabelCount; k++) {
+      if (strcmp(aircraft[i].icao, lastLabels[k].icao) == 0) {
+        hints[i] = lastLabels[k].left ? kRadarHintLeft : kRadarHintRight;
+      }
+    }
+  }
 
   static RadarBlip blips[kRadarMaxAircraft];
   const int n = radarPlaceAircraft(aircraft, aircraftCount, rangeKm,
                                    night ? kRadarMaxLabelsNight : kRadarMaxLabels, night,
                                    widths, lv_font_get_line_height(font), obstacles,
-                                   obstacleCount, blips, kRadarMaxAircraft);
+                                   obstacleCount, hints, blips, kRadarMaxAircraft);
+  lastLabelCount = 0;
+  for (int i = 0; i < n && lastLabelCount < kRadarMaxLabels; i++) {
+    if (!blips[i].labeled) continue;
+    LabelMemory& m = lastLabels[lastLabelCount++];
+    memcpy(m.icao, aircraft[blips[i].index].icao, sizeof(m.icao));
+    m.left = blips[i].labelLeft;
+  }
 
   int labelsUsed = 0;
   const int half = theme::kMinTouchSize / 2;
