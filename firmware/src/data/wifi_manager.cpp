@@ -1,6 +1,8 @@
 #include "wifi_manager.h"
 
-#if __has_include("secrets.h")
+// The native tests pass their own WIFI_SSID and WIFI_PASSWORD as build
+// flags; a local secrets.h must not override those.
+#if !defined(WIFI_SSID) && __has_include("secrets.h")
 #include "secrets.h"
 #endif
 
