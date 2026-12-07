@@ -40,5 +40,8 @@ jobs:
       - name: Build firmware
         run: pio run -d firmware
 
+      # The default environment is only the board; build the tests explicitly.
       - name: Run native tests
-        run: firmware/.pio/build/native/program
+        run: |
+          pio run -d firmware -e native
+          firmware/.pio/build/native/program
