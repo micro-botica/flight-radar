@@ -2,7 +2,7 @@
 
 ## 1. ADS-B data source
 
-Status: accepted (proposal by Claude, to be confirmed by Maarten and Mick in issue #1)
+Status: accepted (issue #1), updated 7 December 2026
 
 ### Context
 
@@ -21,19 +21,23 @@ The radar needs live aircraft positions around the device. We refresh every 5 to
 
 ### Decision
 
-1. **Primary: airplanes.live.** Clear published limit, no key, point and radius query that fits a round radar.
-2. **Fallback: adsb.lol.** Same JSON format, so one parser serves both.
+Updated on 7 December 2026: airplanes.live now answers every API request with HTTP 403 and a link to paid plans (from $25 per month, no commercial use). adsb.lol still answers without a key.
+
+1. **Primary: adsb.lol.** Free, no key, point and radius query (`/v2/point/lat/lon/nm`, up to 250 nm) with the readsb style JSON.
+2. **airplanes.live is no longer used.** Its API now needs a paid plan. The JSON format is the same, so a paid plan could be added later without a new parser.
 3. **OpenSky is not used** for the live view. The credit limits do not allow a 5 to 10 second refresh, and it lacks aircraft type and registration.
 
 ### Consequences
 
-- The firmware needs one parser for the readsb style JSON format.
-- Neither primary nor fallback has an SLA. Terms and limits can change, so the client must handle errors and switch to the fallback.
-- We need only 1 request per 5 to 10 seconds, far below the airplanes.live limit.
+- The firmware needs one parser for the readsb style JSON format (issue #12).
+- There is no fallback without costs right now. adsb.lol calls its v2 queries "metered" and may require a key in the future. The client must handle errors, back off, and show a clear status when the source is unavailable (issue #14).
+- We need only 1 request per 5 to 10 seconds per device. The browser preview uses separate data fetched every 10 minutes by GitHub Actions (`.github/workflows/live-data.yml`), so it adds 12 requests per hour in total.
+- The ADS-B services block requests from other websites (no CORS header), so the browser preview cannot call them directly. It reads the files on the `live-data` branch instead.
 
 ### To verify
 
-The official pages of airplanes.live and adsb.lol could not be fully fetched during the comparison. Check their current terms of use on the official sites before relying on this decision.
+- adsb.lol terms of use and whether a key becomes required, before giving the device away or selling it (issue #73).
+- adsb.lol data is under the ODbL; mention the source where data is shown publicly.
 
 ## 2. Ownership per side
 
