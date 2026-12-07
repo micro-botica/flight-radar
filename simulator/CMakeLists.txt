@@ -63,6 +63,9 @@ if(EMSCRIPTEN)
   target_link_options(simulator PRIVATE ${SDL_FLAGS}
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=33554432
+    # shell.html passes live aircraft data to sim_live_data() (#127).
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sim_live_data,_sim_use_recording
+    -sEXPORTED_RUNTIME_METHODS=stringToUTF8,lengthBytesUTF8
     --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html)
   set_target_properties(simulator PROPERTIES OUTPUT_NAME index SUFFIX ".html")
 else()

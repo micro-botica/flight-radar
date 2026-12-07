@@ -12,10 +12,11 @@
 #include <cstring>
 #include <ctime>
 
+#include "data/aircraft_motion.h"
+#include "data/fake_aircraft_source.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
 #include "ui/navigation.h"
-#include "data/fake_aircraft_source.h"
 #include "ui/radar_screen.h"
 #include "ui/theme.h"
 
@@ -151,25 +152,57 @@ void saveScreenshot() {
   SDL_FreeSurface(surface);
 }
 
-// Aircraft from the fake source: a recording of real adsb.lol data around
-// Zaandam, a new frame every 10 s (issue #13). Live data follows in #127.
+// Aircraft for the radar. In the browser preview the page loads live data
+// from the live-data branch and hands it over with sim_live_data() (#127).
+// Between two loads the aircraft fly on along their track at their speed.
+// Without live data (native simulator, or loading failed) the recording of
+// real data from the fake source is played back (#13).
 FakeAircraftSource fakeAircraft;
 AircraftList aircraftList;
-int aircraftInRange = -1;  // -1 until the first frame, like on the board
+int aircraftInRange = -1;  // -1 until the first list, like on the board
+
+bool live = false;
+AircraftList liveBase;  // Live aircraft as loaded
+uint32_t liveStartMs = 0;
+uint32_t lastMoveMs = 0;
+float liveLat = 0.0f;
+float liveLon = 0.0f;
+constexpr uint32_t kMoveStepMs = 1000;  // Move the aircraft once per second
+constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
+
+void showAircraft(const AircraftList& list) {
+  radarSetAircraft(list.items, static_cast<int>(list.count));
+  aircraftInRange = 0;
+  for (size_t i = 0; i < list.count; i++) {
+    const Aircraft& a = list.items[i];
+    if (radarShowsAircraft(a, kRadarDefaultRangeKm)) aircraftInRange++;
+  }
+}
 
 void updateAircraft() {
-  if (!fakeAircraft.update(SDL_GetTicks(), FakeAircraftSource::kLat, FakeAircraftSource::kLon,
+  const uint32_t now = SDL_GetTicks();
+  if (live) {
+    if (now - lastMoveMs < kMoveStepMs) return;
+    lastMoveMs = now;
+    float seconds = static_cast<float>(now - liveStartMs) / 1000.0f;
+    if (seconds > kMaxAdvanceS) seconds = kMaxAdvanceS;
+    aircraftList.count = liveBase.count;
+    aircraftList.total = liveBase.total;
+    for (size_t i = 0; i < liveBase.count; i++) {
+      Aircraft& a = aircraftList.items[i];
+      a = liveBase.items[i];
+      aircraftAdvance(a, seconds);
+      aircraftDerive(a, liveLat, liveLon);
+    }
+    aircraftSortByDistance(aircraftList.items, aircraftList.count);
+    showAircraft(aircraftList);
+    return;
+  }
+  if (!fakeAircraft.update(now, FakeAircraftSource::kLat, FakeAircraftSource::kLon,
                            aircraftList)) {
     return;
   }
-  radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
-  aircraftInRange = 0;
-  for (size_t i = 0; i < aircraftList.count; i++) {
-    const Aircraft& a = aircraftList.items[i];
-    if (a.hasPosition && a.distanceKm <= static_cast<float>(kRadarDefaultRangeKm)) {
-      aircraftInRange++;
-    }
-  }
+  showAircraft(aircraftList);
 }
 
 // Mock data for the clock: the PC's local time, a profile name and the
@@ -207,6 +240,45 @@ void loopOnce() {
 }  // namespace
 
 extern "C" uint32_t sim_tick_ms(void) { return SDL_GetTicks(); }
+
+#ifdef __EMSCRIPTEN__
+// Called by shell.html with the text of a live-data file (adsb.lol answer),
+// the location it was fetched for and how old the file is in seconds. Returns
+// 1 when it could be read; then the radar shows these aircraft around that
+// location, already moved on by the age of the file (at most kMaxAdvanceS).
+// Returns 0 otherwise, and the radar keeps what it showed.
+extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, float lat,
+                                                  float lon, float ageSeconds) {
+  static AircraftList parsed;
+  if (json == nullptr || length <= 0 ||
+      aircraftparser::parse(json, static_cast<size_t>(length), lat, lon, parsed) !=
+          aircraftparser::Result::Ok) {
+    return 0;
+  }
+  liveBase.count = parsed.count;
+  liveBase.total = parsed.total;
+  for (size_t i = 0; i < parsed.count; i++) liveBase.items[i] = parsed.items[i];
+  liveLat = lat;
+  liveLon = lon;
+  live = true;
+  // The positions are from the moment the file was fetched: start the clock
+  // there, so a file of a few minutes old does not show aircraft that far
+  // behind. The cap in updateAircraft() limits the drift for very old files.
+  float age = ageSeconds > 0.0f ? ageSeconds : 0.0f;
+  if (age > kMaxAdvanceS) age = kMaxAdvanceS;
+  const uint32_t now = SDL_GetTicks();
+  liveStartMs = now - static_cast<uint32_t>(age * 1000.0f);
+  lastMoveMs = now - kMoveStepMs;  // Show at once
+  return 1;
+}
+
+// Called by shell.html when live data cannot be loaded: back to the recording.
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_use_recording() {
+  if (!live) return;
+  live = false;
+  fakeAircraft = FakeAircraftSource();  // Starts again, shows a frame at once
+}
+#endif
 
 int main(int, char**) {
   if (SDL_Init(SDL_INIT_VIDEO) != 0) {
