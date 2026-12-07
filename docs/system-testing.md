@@ -170,6 +170,21 @@ The texts (time, Dutch date, button) are covered by native tests (`clock_logic.h
 | Button to radar | Tap `Naar radar` | The radar opens. Once aircraft data exists (#11) the button reads `X in de buurt`. |
 | Sharpness | Look at the big digits and the icons up close | Edges are smooth, no jagged lines on the arc or the ticks |
 
+## Weather fetch (issue #32)
+
+The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort, wind direction and the weather descriptions are covered by native tests. The parser was also run on a PC against a live Open-Meteo answer for the exact request the firmware sends. The firmware builds with `pio run`. It has not run on the board. Tracked in #129 (T10).
+
+| Check | How | Expected |
+|---|---|---|
+| First fetch | Boot with Wi-Fi and a profile with coordinates, watch serial | Within a few seconds: `Weather: 6.5 C, code 3, wind ZW 2 Bft, rain 2%` (values of the moment) |
+| Values match | Compare with open-meteo.com or a weather app for the same place | Temperature, wind and weather type roughly match |
+| Every 15 minutes | Leave the board on for 35 minutes | A new `Weather:` line about every 15 minutes, not more often |
+| No internet | Block internet on the router | `Weather: fetch failed, retry in 60 s`, then 120 s, 240 s and so on up to 900 s. No crash. |
+| Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
+| New location | Switch to a profile in another city | A fetch follows right away with the weather of the new place |
+| No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
+| Pause in the UI | Swipe during a weather fetch | The fetch blocks the loop for about 1 to 2 s (TLS). Note how long. If it is noticeable, move the fetch to its own task. |
+
 ## Browser preview (issue #19)
 
 The simulator builds and runs natively on Linux (SDL2, screenshot checked). The browser build runs in GitHub Actions.
