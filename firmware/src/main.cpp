@@ -11,6 +11,7 @@
 #include "data/profile_store.h"
 #include "data/profile_web.h"
 #include "data/time_sync.h"
+#include "data/weather_client.h"
 #include "data/wifi_manager.h"
 #include "setup/setup_portal.h"
 #include "ui/clock_screen.h"
@@ -25,6 +26,7 @@ static WifiManager wifi(wifiDriver, wifiClock);
 static ProfileStore profiles;
 static ProfileWeb profileWeb(profiles);
 static TimeSync timeSync;
+static WeatherClient weatherClient;
 
 static SetupPortal setupPortal;
 static bool showSetup = false;
@@ -81,6 +83,15 @@ static void updateClock() {
   const Profile* profile = profiles.active();
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
   clockScreenUpdate(data);
+}
+
+// Weather for the active profile, once its postcode has coordinates. The
+// weather screen (#33) will subscribe with weatherClient.onChange().
+static void updateWeather() {
+  const Profile* p = profiles.active();
+  const bool hasLocation = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
+  weatherClient.update(wifi.isConnected(), hasLocation, hasLocation ? p->lat : 0.0f,
+                       hasLocation ? p->lon : 0.0f);
 }
 
 void setup() {
@@ -143,6 +154,7 @@ void loop() {
   profiles.onWifiChanged(wifi.isConnected() ? String(wifi.status().ssid.c_str()) : String());
   profileWeb.update(wifi.isConnected());
   resolveCoordinates(wifi.isConnected());
+  updateWeather();
   updateClock();
   displayUpdate();
   static uint32_t lastLog = 0;
