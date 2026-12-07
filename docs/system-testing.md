@@ -114,6 +114,7 @@ The theme and fonts compile on a PC against LVGL 8.4 with the project's `lv_conf
 | Smallest text is readable | Show ring labels and help text in `kFontSmall` (Inter 600 15 px) at arm's length | Readable without effort |
 | Colors match the style guide | Fill test squares with the day colors and compare with the style guide on the display | Colors look the same as in the design |
 | Radar radius | Draw the four rings from `kRingRadius` around (240, 240) | Outer ring at 180 px, inner rings 1 px and outer ring 2 px, all in Line strong |
+| Ring labels | Look at the radar screen | "20", "30" and "40 km" centered under the north arrow, each just inside its ring, in a dark box that hides the ring line behind it (style guide v3) |
 
 ## Screen navigation (issue #77)
 

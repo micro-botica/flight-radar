@@ -91,6 +91,9 @@ All screens must look the same. The values come from `docs/design/stijlgids.md`,
 8. **At most 4 callsigns on the radar**, for the 4 nearest aircraft (3 in night mode). A label that touches another label or icon is hidden.
 9. **No dashed arcs.** LVGL cannot draw a dashed arc, so the design uses solid lines only.
 10. **Touch targets.** At least 48 x 48 px. On the radar, a tap that hits several aircraft selects the nearest one.
+11. **Ring labels (style guide version 3).** "20", "30" and "40 km" are centered on the north axis, just inside their ring: `lv_obj_align(label, LV_ALIGN_TOP_MID, 0, y)` with y = 240 - radius + 4 (154, 109 and 64). The 10 km ring has no label. Each label has its own box in the background color (`LV_OPA_COVER`, padding 4 px left and right, 1 px top and bottom, radius 4 px), so it stays readable over the sweep and ring lines. At night only "20" and "40 km" are shown, in `#6E7785` on a `#000000` box. On the "location estimated" screen only "20" and "30" are shown, because the warning pill sits where "40 km" is.
+12. **Fixed draw order on the radar**, from bottom to top: rings, sweep, ring labels, aircraft, callsigns, edge info (N, north arrow, count, time, page dots). The radar screen has one layer per step (`radarLayer()` in `radar_screen.h`); new parts go into their layer.
+13. **Ring labels are obstacles for callsigns.** A callsign may not overlap a visible ring label box (`radarRingLabelAreas()` and `radarCallsignBlocked()`). An aircraft icon may partly cover a ring label.
 
 ### Consequences
 

@@ -2,12 +2,41 @@
 
 #include <lvgl.h>
 
-// Radar screen background: four range rings with labels, the north indicator
-// and the home point in the center (style guide, "Radarscherm").
+#include "radar_logic.h"
+
+// Radar screen (style guide, "Radarscherm" and "Ringlabels"): four range
+// rings with labels, the north indicator and the home point in the center.
+//
+// Everything is drawn in fixed layers, from bottom to top: rings, sweep, ring
+// labels, aircraft, callsigns, edge info (N, north arrow, count, time, page
+// dots). New radar parts go into their layer with radarLayer(), so the order
+// stays right whatever is created first.
+
+enum class RadarLayer {
+  Rings,
+  Sweep,
+  RingLabels,
+  Aircraft,
+  Callsigns,
+  EdgeInfo,
+};
 
 // Draws the radar background on `screen`. Called once by navInit().
 void radarCreate(lv_obj_t* screen);
 
+// The full-screen container of a layer, to add radar parts to. Only valid
+// after radarCreate().
+lv_obj_t* radarLayer(RadarLayer layer);
+
 // Sets the range in km (20, 40 or 80) and updates the ring labels. Safe to
 // call before radarCreate(): the range is then used when the screen is built.
 void radarSetRange(int rangeKm);
+
+// Shows the ring labels for day, night or "location estimated" (which labels
+// are visible and their colors). Safe to call before radarCreate().
+void radarSetLabelMode(RadarLabelMode mode);
+
+// Writes the screen areas of the visible ring label boxes into `out` (at most
+// `max`) and returns how many were written. Callsign placement passes these
+// to radarCallsignBlocked(), so a callsign never covers a ring label.
+int radarRingLabelAreas(RadarRect* out, int max);

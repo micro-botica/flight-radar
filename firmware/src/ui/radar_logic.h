@@ -13,6 +13,51 @@ constexpr int radarRingKm(int rangeKm, int ring) {
   return rangeKm * (ring + 1) / kRadarRingCount;
 }
 
+// Which radar variant the ring labels are shown for (style guide v3,
+// "Ringlabels").
+enum class RadarLabelMode {
+  Day,                // "20", "30" and "40 km"
+  Night,              // Only "20" and "40 km"
+  LocationEstimated,  // Only "20" and "30": the warning pill sits where "40 km" is
+};
+
+// Top of the label box of a ring, for a ring of the given radius: centered on
+// the north axis, just inside its own ring. Rule: y = 240 - radius + 4.
+constexpr int radarRingLabelTopY(int radius) { return 240 - radius + 4; }
+
+// Whether ring 0 to 3 shows its label in the given mode. Ring 0 (10 km at the
+// 40 km range) never has a label.
+constexpr bool radarRingLabelVisible(int ring, RadarLabelMode mode) {
+  if (ring <= 0 || ring >= kRadarRingCount) return false;
+  switch (mode) {
+    case RadarLabelMode::Night: return ring == 1 || ring == 3;
+    case RadarLabelMode::LocationEstimated: return ring == 1 || ring == 2;
+    default: return true;
+  }
+}
+
+// Screen rectangle with inclusive corners, like lv_area_t.
+struct RadarRect {
+  int x1;
+  int y1;
+  int x2;
+  int y2;
+};
+
+constexpr bool radarRectsOverlap(const RadarRect& a, const RadarRect& b) {
+  return a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2;
+}
+
+// The overlap rule for callsigns treats the ring labels as obstacles: a
+// callsign may not be placed where it touches any visible ring label box.
+inline bool radarCallsignBlocked(const RadarRect& callsign, const RadarRect* labels,
+                                 int labelCount) {
+  for (int i = 0; i < labelCount; i++) {
+    if (radarRectsOverlap(callsign, labels[i])) return true;
+  }
+  return false;
+}
+
 // Writes the label of a ring into `out`: "" for ring 0 (it has no label),
 // the plain number for rings 1 and 2, and "<n> km" for the outer ring.
 // At a range of 40 km that gives "", "20", "30" and "40 km".
