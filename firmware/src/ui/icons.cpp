@@ -92,14 +92,21 @@ void iconDrawHome(lv_draw_ctx_t* ctx, lv_coord_t x, lv_coord_t y, lv_coord_t siz
   dsc.width = 2;
   dsc.round_start = 1;
   dsc.round_end = 1;
-  auto px = [&](float f) { return static_cast<lv_coord_t>(lroundf(f * (size - 1))); };
+  // Whole pixels, mirrored around a center pixel, so both roof slopes are
+  // exactly 45 degrees and equally long (fractions rounded unevenly).
+  const lv_coord_t cx = x + size / 2;
+  const lv_coord_t roof = size / 2 - 2;  // Half width of the roof
+  const lv_coord_t wall = roof - 2;      // Half width of the walls
+  const lv_coord_t top = y + 1;
+  const lv_coord_t eaves = top + roof;
+  const lv_coord_t bottom = y + size - 2;
   // Roof
-  drawLine(ctx, dsc, x + px(0.06f), y + px(0.5f), x + px(0.5f), y + px(0.08f));
-  drawLine(ctx, dsc, x + px(0.5f), y + px(0.08f), x + px(0.94f), y + px(0.5f));
+  drawLine(ctx, dsc, cx - roof, eaves, cx, top);
+  drawLine(ctx, dsc, cx, top, cx + roof, eaves);
   // Walls and floor
-  drawLine(ctx, dsc, x + px(0.2f), y + px(0.4f), x + px(0.2f), y + px(0.92f));
-  drawLine(ctx, dsc, x + px(0.2f), y + px(0.92f), x + px(0.8f), y + px(0.92f));
-  drawLine(ctx, dsc, x + px(0.8f), y + px(0.92f), x + px(0.8f), y + px(0.4f));
+  drawLine(ctx, dsc, cx - wall, eaves - 1, cx - wall, bottom);
+  drawLine(ctx, dsc, cx - wall, bottom, cx + wall, bottom);
+  drawLine(ctx, dsc, cx + wall, bottom, cx + wall, eaves - 1);
 }
 
 lv_obj_t* iconAircraftCreate(lv_obj_t* parent, lv_coord_t size, float headingDeg,
