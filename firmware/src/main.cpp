@@ -8,6 +8,7 @@
 #include "data/arduino_wifi_driver.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
+#include "data/time_sync.h"
 #include "data/wifi_manager.h"
 #include "setup/setup_portal.h"
 #include "ui/display.h"
@@ -19,6 +20,7 @@ static ArduinoWifiClock wifiClock;
 static WifiManager wifi(wifiDriver, wifiClock);
 static ProfileStore profiles;
 static ProfileWeb profileWeb(profiles);
+static TimeSync timeSync;
 
 static SetupPortal setupPortal;
 static bool showSetup = false;
@@ -75,6 +77,7 @@ void setup() {
     Serial.println("Display init failed");
     return;
   }
+  timeSync.begin();  // I2C is up now, read the RTC
   navInit();
   if (showSetup) {
     setupPortal.begin(saveSetup);
@@ -89,6 +92,7 @@ void setup() {
 void loop() {
   wifi.update();
   setupPortal.update();
+  timeSync.update(wifi.isConnected());
   // The active profile follows the connected network.
   profiles.onWifiChanged(wifi.isConnected() ? String(wifi.status().ssid.c_str()) : String());
   profileWeb.update(wifi.isConnected());
