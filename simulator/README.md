@@ -30,6 +30,10 @@ simulator/build/simulator.exe
 
 In CLion: open the `simulator` folder as a CMake project and run the `simulator` target.
 
+## Aircraft data
+
+The radar plays back a recording of real aircraft around the center of Zaandam (adsb.lol, ODbL): 7 frames, a new one every 10 s, then it starts again. The recording is in `firmware/test_data/zaandam.json` and, as C strings, in `firmware/src/data/recording_zaandam.h`. Both are made by `python tools/record_aircraft.py`; run it again for a fresh or a busier recording (daytime has more aircraft). The same recording can run on the board with `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`.
+
 ## Rules for UI code
 
 - Code in `firmware/src/ui` must not include `Arduino.h` or use Arduino types such as `String`, otherwise it cannot run here.

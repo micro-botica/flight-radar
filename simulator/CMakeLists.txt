@@ -21,6 +21,17 @@ if(NOT lvgl_POPULATED)
   FetchContent_Populate(lvgl)
 endif()
 
+# ArduinoJson for the aircraft parser, same major version as the firmware.
+# Header only, no Arduino needed.
+FetchContent_Declare(arduinojson
+  GIT_REPOSITORY https://github.com/bblanchon/ArduinoJson.git
+  GIT_TAG v7.4.3
+  GIT_SHALLOW TRUE)
+FetchContent_GetProperties(arduinojson)
+if(NOT arduinojson_POPULATED)
+  FetchContent_Populate(arduinojson)
+endif()
+
 file(GLOB_RECURSE LVGL_SOURCES ${lvgl_SOURCE_DIR}/src/*.c)
 file(GLOB FONT_SOURCES ${FIRMWARE_DIR}/src/ui/fonts/*.c)
 
@@ -31,11 +42,17 @@ set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/navigation.cpp
   ${FIRMWARE_DIR}/src/ui/radar_screen.cpp)
 
-add_executable(simulator main.cpp ${UI_SOURCES} ${FONT_SOURCES} ${LVGL_SOURCES})
+# Data files without Arduino that the simulator uses: the aircraft parser
+# for the fake aircraft source (recording of real data, issue #13).
+set(DATA_SOURCES
+  ${FIRMWARE_DIR}/src/data/aircraft_parser.cpp)
+
+add_executable(simulator main.cpp ${UI_SOURCES} ${DATA_SOURCES} ${FONT_SOURCES} ${LVGL_SOURCES})
 
 target_include_directories(simulator PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}      # lv_conf.h for the simulator
   ${FIRMWARE_DIR}/src
+  ${arduinojson_SOURCE_DIR}/src
   ${lvgl_SOURCE_DIR}
   ${lvgl_SOURCE_DIR}/..)
 target_compile_definitions(simulator PRIVATE LV_CONF_INCLUDE_SIMPLE LV_LVGL_H_INCLUDE_SIMPLE)

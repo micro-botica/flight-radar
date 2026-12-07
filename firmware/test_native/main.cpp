@@ -8,6 +8,7 @@
 
 #include "../src/data/aircraft_fetch_core.h"
 #include "../src/data/aircraft_parser.h"
+#include "../src/data/fake_aircraft_source.h"
 #include "../src/data/geocoder_core.h"
 #include "../src/data/time_core.h"
 #include "../src/data/weather_core.h"
@@ -876,6 +877,55 @@ static void testAircraftFetch() {
   CHECK(s.due(0xFFFFF000u + kIntervalMs, 52.4f, 4.8f, 40));
 }
 
+static void testFakeAircraftSource() {
+  puts("fake aircraft source plays back the recording");
+  // Every frame of the recording parses into a non-empty list.
+  static AircraftList list;
+  for (int i = 0; i < recording::kFrameCount; i++) {
+    const char* json = recording::kFrames[i];
+    CHECK(aircraftparser::parse(json, strlen(json), recording::kLat, recording::kLon, list) ==
+          aircraftparser::Result::Ok);
+    CHECK(list.count > 0);
+  }
+
+  FakeAircraftSource fake;
+  static AircraftList first;
+  CHECK(fake.update(1000, FakeAircraftSource::kLat, FakeAircraftSource::kLon, first));
+  CHECK(fake.frame() == 0);
+  CHECK(first.count > 0);
+  // Recorded aircraft fall inside the radar around the recording center.
+  int inRange = 0;
+  for (size_t i = 0; i < first.count; i++) {
+    if (first.items[i].hasPosition && first.items[i].distanceKm <= 80.0f) inRange++;
+  }
+  CHECK(inRange > 0);
+
+  CHECK(!fake.update(1000 + recording::kIntervalMs - 1, recording::kLat, recording::kLon, list));
+  CHECK(fake.update(1000 + recording::kIntervalMs, recording::kLat, recording::kLon, list));
+  CHECK(fake.frame() == 1);
+
+  // The aircraft move between frames: at least one aircraft of frame 0 is
+  // found in frame 1 at a different place (parked ones stay put).
+  bool moved = false;
+  for (size_t i = 0; i < list.count && !moved; i++) {
+    for (size_t j = 0; j < first.count; j++) {
+      if (strcmp(list.items[i].icao, first.items[j].icao) == 0 &&
+          (list.items[i].lat != first.items[j].lat || list.items[i].lon != first.items[j].lon)) {
+        moved = true;
+      }
+    }
+  }
+  CHECK(moved);
+
+  // After the last frame it starts again at the first.
+  uint32_t now = 1000 + recording::kIntervalMs;
+  for (int i = 2; i <= recording::kFrameCount; i++) {
+    now += recording::kIntervalMs;
+    CHECK(fake.update(now, recording::kLat, recording::kLon, list));
+  }
+  CHECK(fake.frame() == 0);
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -906,6 +956,7 @@ int main() {
   testAircraftParserSourcesAndErrors();
   testAircraftParserKeepsNearest();
   testAircraftFetch();
+  testFakeAircraftSource();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

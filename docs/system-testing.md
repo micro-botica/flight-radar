@@ -221,6 +221,15 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
 | Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
 
+## Fake aircraft source (issue #13)
+
+A recording of real adsb.lol data around the center of Zaandam (7 frames, 10 s apart, 16 to 20 aircraft, recorded at night) is played back by `FakeAircraftSource` through the same parser as live data. The simulator and the browser preview use it. Native tests check that every frame parses, the 10 s step, that aircraft move between frames and that it starts again after the last frame. Both board builds (`waveshare_s3_lcd_21` and `waveshare_s3_lcd_21_fake`) build with `pio run`. The fake build has not run on the board. Tracked in #137 (T11).
+
+| Check | How | Expected |
+|---|---|---|
+| Preview | Open the browser preview of the PR | 10 to 20 aircraft on the radar that jump a little every 10 s; after about a minute they jump back once |
+| Fake build on the board | `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`, no Wi-Fi needed | The radar shows the recorded aircraft and they move every 10 s, also without network. The clock shows the count. |
+
 ## Aircraft JSON parser (issue #12)
 
 The parser for the adsb.lol and adsb.fi answers is covered by native tests, which run in CI: a real adsb.lol aircraft, an aircraft on the ground, one without a position, missing fields, the adsb.fi list name, an empty list, broken JSON and an answer with more aircraft than fit in the list. On the board it runs inside the aircraft fetch (#11). Tracked in #137 (T11, see "Aircraft fetch").
