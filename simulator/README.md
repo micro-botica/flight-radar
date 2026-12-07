@@ -43,3 +43,5 @@ On Linux the native build can save one frame and exit, useful for checks in CI o
 ```
 SDL_VIDEODRIVER=offscreen SIM_SCREENSHOT=shot.bmp SIM_FRAMES=40 simulator/build/simulator
 ```
+
+Add `SIM_SWIPE=left` (or `right`, `up`, `down`) and `SIM_FRAMES=200` to drag across the screen first, so the screenshot shows where one swipe leads.

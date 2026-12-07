@@ -53,6 +53,9 @@ void onGesture(lv_event_t*) {
     case LV_DIR_BOTTOM: swipe = Swipe::Down; break;
     default: return;
   }
+  // Ignore the rest of this press. Otherwise the same swipe continues on the
+  // new screen and counts as a second gesture (radar would jump to weather).
+  lv_indev_wait_release(indev);
   navGoTo(navTarget(current, swipe));
 }
 

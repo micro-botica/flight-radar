@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "sim_tick.h"
 #include "ui/navigation.h"
@@ -28,10 +29,29 @@ SDL_Texture* texture = nullptr;
 lv_color_t framebuffer[kSize * kSize];
 lv_color_t drawBuffer[kSize * 60];
 
-int mouseX = 0;
-int mouseY = 0;
-bool mouseDown = false;
+// Pointer states in the order they happened. LVGL reads the pointer only
+// every few milliseconds, so a quick click (press and release between two
+// reads) would otherwise be lost. readPointer() hands them over one by one.
+struct PointerState {
+  int x;
+  int y;
+  bool pressed;
+};
+constexpr int kQueueSize = 256;
+PointerState queue[kQueueSize];
+int queueHead = 0;
+int queueCount = 0;
+PointerState last = {0, 0, false};
 bool running = true;
+
+void pushPointer(int x, int y, bool pressed) {
+  if (queueCount == kQueueSize) {  // Drop the oldest, keep the newest
+    queueHead = (queueHead + 1) % kQueueSize;
+    queueCount--;
+  }
+  queue[(queueHead + queueCount) % kQueueSize] = {x, y, pressed};
+  queueCount++;
+}
 
 // Native only: SIM_SCREENSHOT=file.bmp saves one frame after SIM_FRAMES loops
 // and exits, so the UI can be checked without a screen.
@@ -56,9 +76,14 @@ void flush(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* pixels) {
 }
 
 void readPointer(lv_indev_drv_t*, lv_indev_data_t* data) {
-  data->point.x = static_cast<lv_coord_t>(mouseX);
-  data->point.y = static_cast<lv_coord_t>(mouseY);
-  data->state = mouseDown ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  if (queueCount > 0) {
+    last = queue[queueHead];
+    queueHead = (queueHead + 1) % kQueueSize;
+    queueCount--;
+  }
+  data->point.x = static_cast<lv_coord_t>(last.x);
+  data->point.y = static_cast<lv_coord_t>(last.y);
+  data->state = last.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 void handleEvents() {
@@ -66,12 +91,40 @@ void handleEvents() {
   while (SDL_PollEvent(&e)) {
     switch (e.type) {
       case SDL_QUIT: running = false; break;
-      case SDL_MOUSEMOTION: mouseX = e.motion.x; mouseY = e.motion.y; break;
-      case SDL_MOUSEBUTTONDOWN: mouseDown = true; mouseX = e.button.x; mouseY = e.button.y; break;
-      case SDL_MOUSEBUTTONUP: mouseDown = false; mouseX = e.button.x; mouseY = e.button.y; break;
+      case SDL_MOUSEMOTION:
+        pushPointer(e.motion.x, e.motion.y, (e.motion.state & SDL_BUTTON_LMASK) != 0);
+        break;
+      case SDL_MOUSEBUTTONDOWN:
+        if (e.button.button == SDL_BUTTON_LEFT) pushPointer(e.button.x, e.button.y, true);
+        break;
+      case SDL_MOUSEBUTTONUP:
+        if (e.button.button == SDL_BUTTON_LEFT) pushPointer(e.button.x, e.button.y, false);
+        break;
       default: break;
     }
   }
+}
+
+// Native test mode: SIM_SWIPE=left|right|up|down drags across the screen
+// over a few frames, so swiping can be checked with a screenshot.
+const char* testSwipe = nullptr;
+int testFrame = 0;
+
+void runTestSwipe() {
+  if (testSwipe == nullptr) return;
+  testFrame++;
+  constexpr int kStart = 10;  // Let the first frame settle
+  constexpr int kSteps = 8;
+  if (testFrame < kStart || testFrame > kStart + kSteps + 1) return;
+  const int step = testFrame - kStart;
+  int dx = 0, dy = 0;
+  if (std::strcmp(testSwipe, "left") == 0) dx = -1;
+  if (std::strcmp(testSwipe, "right") == 0) dx = 1;
+  if (std::strcmp(testSwipe, "up") == 0) dy = -1;
+  if (std::strcmp(testSwipe, "down") == 0) dy = 1;
+  const int x = kSize / 2 - dx * 120 + dx * step * 30;
+  const int y = kSize / 2 - dy * 120 + dy * step * 30;
+  pushPointer(x, y, step <= kSteps);
 }
 
 void saveScreenshot() {
@@ -87,6 +140,7 @@ void saveScreenshot() {
 
 void loopOnce() {
   handleEvents();
+  runTestSwipe();
   lv_timer_handler();
   if (screenshotPath != nullptr && --framesLeft <= 0) {
     saveScreenshot();
@@ -141,6 +195,7 @@ int main(int, char**) {
   emscripten_set_main_loop(loopOnce, 0, 1);
 #else
   screenshotPath = std::getenv("SIM_SCREENSHOT");
+  testSwipe = std::getenv("SIM_SWIPE");
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;
   while (running) {
