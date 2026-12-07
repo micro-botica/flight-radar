@@ -31,7 +31,8 @@ lv_color_t drawBuffer[kSize * 60];
 
 // Pointer states in the order they happened. LVGL reads the pointer only
 // every few milliseconds, so a quick click (press and release between two
-// reads) would otherwise be lost. readPointer() hands them over one by one.
+// reads) would otherwise be lost. readPointer() keeps every press and
+// release, but jumps straight to the latest position in between.
 struct PointerState {
   int x;
   int y;
@@ -76,10 +77,18 @@ void flush(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* pixels) {
 }
 
 void readPointer(lv_indev_drv_t*, lv_indev_data_t* data) {
+  // Take the next state, then skip ahead over states with the same pressed
+  // flag: moves are collapsed to the latest position (no lag behind the
+  // mouse), but every press and release is still seen by LVGL.
   if (queueCount > 0) {
     last = queue[queueHead];
     queueHead = (queueHead + 1) % kQueueSize;
     queueCount--;
+    while (queueCount > 0 && queue[queueHead].pressed == last.pressed) {
+      last = queue[queueHead];
+      queueHead = (queueHead + 1) % kQueueSize;
+      queueCount--;
+    }
   }
   data->point.x = static_cast<lv_coord_t>(last.x);
   data->point.y = static_cast<lv_coord_t>(last.y);
