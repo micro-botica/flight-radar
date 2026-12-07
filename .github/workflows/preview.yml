@@ -41,6 +41,7 @@ jobs:
           cmake --build build -j4
           mkdir -p site
           cp build/index.html build/index.js build/index.wasm site/
+          echo "${{ github.sha }}" > site/version.txt
 
       - name: Publish to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

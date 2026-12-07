@@ -38,7 +38,23 @@
       printErr: function (text) { console.error(text); }
     };
     Module.setStatus('Loading...');
+
+    // GitHub Pages lets browsers cache files for 10 minutes. version.txt is
+    // fetched fresh every time and its content is added to the URLs of the
+    // code and the WebAssembly file, so a new preview always loads at once.
+    fetch('version.txt', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .catch(function () { return ''; })
+      .then(function (v) {
+        var version = encodeURIComponent((v || '').trim() || String(Date.now()));
+        Module.locateFile = function (path, prefix) { return prefix + path + '?v=' + version; };
+        var script = document.createElement('script');
+        script.src = 'index.js?v=' + version;
+        document.body.appendChild(script);
+      });
   </script>
+  <!-- Emscripten requires the placeholder below; the script above loads index.js instead.
   {{{ SCRIPT }}}
+  -->
 </body>
 </html>

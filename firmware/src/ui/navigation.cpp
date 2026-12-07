@@ -1,6 +1,7 @@
 #include "navigation.h"
 
 #include "clock_screen.h"
+#include "radar_screen.h"
 #include "theme.h"
 
 namespace {
@@ -85,6 +86,10 @@ lv_obj_t* createScreen(Screen s) {
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(scr, onGesture, LV_EVENT_GESTURE, nullptr);
 
+  if (s == Screen::Radar) {
+    radarCreate(scr);
+    return scr;
+  }
   if (s == Screen::Clock) {
     clockScreenCreate(scr);
     return scr;
