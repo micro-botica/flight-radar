@@ -46,14 +46,24 @@ Each of us adds our own token once:
 
 Secrets are write-only, so neither of us can see the other's token.
 
+## When a story is done, and board tests
+
+A story (issue) is done when everything that can be checked on a PC is checked: it builds in CI, the native tests pass and, for UI work, it looks right in the browser preview or the simulator. The pull request closes the story with `Closes #nr`.
+
+Checks that need the real board are not part of the story. They go into a board test task:
+
+- A board test task is an issue with the label `testen-op-bord`, no milestone, and a title `Tnn <onderwerp>` in Dutch, where `nn` is the order in which to test (T01 is flashing and booting the board). There is one task per area (for example Wi-Fi, time sync), not one per story.
+- It lists the stories it belongs to under `## Hoort bij`, links its section in `docs/system-testing.md` and has a checklist under `## Checks`.
+- The project board view "Testen op het bord" shows these tasks in order.
+
 ## Unverified work and documentation
 
 Claude has no memory between runs. Only what is in the repository or in an issue exists for the next run, so follow these rules whenever something could not be checked (no `pio run`, no board, no radio, no display):
 
-1. Document the open check in `docs/system-testing.md`: what to test, how to test it, the expected result and the issue it belongs to.
-2. Run `gh issue list` first. If no issue covers the open check, create one with the label and milestone of the source issue. Never create duplicates.
+1. Document the open check in `docs/system-testing.md`: what to test, how to test it, the expected result and the board test task it belongs to.
+2. Run `gh issue list --label testen-op-bord` first. If a task for that area exists, add the checks to its checklist and the story to `## Hoort bij`. Otherwise create a new task in the format above, with the next free `T` number. Never create duplicates.
 3. Update the related documentation (`README.md`, `docs/`) in the same pull request, so code and docs merge together.
-4. State in the pull request description what was and was not verified, and which issue covers the rest.
-5. When a check is verified later, remove it from the document and tick or close the issue.
+4. State in the pull request description what was and was not verified, and which board test task covers the rest.
+5. When a check is verified on the board, tick it in the task and remove it from the document. Close the task when all its checks pass.
 6. Every new feature gets an entry in `docs/system-testing.md` in the same pull request.
 7. Claude cannot change `.github/workflows`. If a change there is needed, put the full file content in the pull request description and say where it must go, so the user can apply it by hand.
