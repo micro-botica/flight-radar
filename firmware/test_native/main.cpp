@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../src/data/aircraft_fetch_core.h"
+#include "../src/data/aircraft_motion.h"
 #include "../src/data/aircraft_parser.h"
 #include "../src/data/fake_aircraft_source.h"
 #include "../src/data/geocoder_core.h"
@@ -926,6 +927,64 @@ static void testFakeAircraftSource() {
   CHECK(fake.frame() == 0);
 }
 
+static void testAircraftMotion() {
+  puts("aircraft move along their track between updates");
+  // 360 kt is 666.72 km/h: 11.1 km per minute.
+  Aircraft a = {};
+  a.hasPosition = true;
+  a.lat = 52.0f;
+  a.lon = 4.0f;
+  a.groundSpeedKt = 360;
+  a.trackDeg = 0;  // North
+  aircraftAdvance(a, 60.0f);
+  aircraftDerive(a, 52.0f, 4.0f);
+  CHECK(fabsf(a.distanceKm - 11.11f) < 0.1f);
+  CHECK(a.bearingDeg == 0 || a.bearingDeg == 359);
+  CHECK(a.lon == 4.0f);
+
+  a.lat = 52.0f;
+  a.lon = 4.0f;
+  a.trackDeg = 90;  // East: same distance, bearing 90
+  aircraftAdvance(a, 60.0f);
+  aircraftDerive(a, 52.0f, 4.0f);
+  CHECK(fabsf(a.distanceKm - 11.11f) < 0.1f);
+  CHECK(a.bearingDeg >= 89 && a.bearingDeg <= 90);
+
+  a.lat = 52.0f;
+  a.lon = 4.0f;
+  a.trackDeg = 225;  // South-west
+  aircraftAdvance(a, 30.0f);
+  aircraftDerive(a, 52.0f, 4.0f);
+  CHECK(fabsf(a.distanceKm - 5.56f) < 0.1f);
+  CHECK(a.bearingDeg >= 224 && a.bearingDeg <= 226);
+
+  // Standing still, no position or no time: nothing moves.
+  Aircraft still = a;
+  still.groundSpeedKt = 0;
+  aircraftAdvance(still, 60.0f);
+  CHECK(still.lat == a.lat && still.lon == a.lon);
+  Aircraft noPos = a;
+  noPos.hasPosition = false;
+  aircraftAdvance(noPos, 60.0f);
+  CHECK(noPos.lat == a.lat);
+  Aircraft noTime = a;
+  aircraftAdvance(noTime, 0.0f);
+  CHECK(noTime.lat == a.lat);
+
+  // Sorting: nearest first, no position last.
+  Aircraft list[4] = {};
+  list[0].hasPosition = true;
+  list[0].distanceKm = 30.0f;
+  list[1].hasPosition = false;
+  list[2].hasPosition = true;
+  list[2].distanceKm = 5.0f;
+  list[3].hasPosition = true;
+  list[3].distanceKm = 12.0f;
+  aircraftSortByDistance(list, 4);
+  CHECK(list[0].distanceKm == 5.0f && list[1].distanceKm == 12.0f);
+  CHECK(list[2].distanceKm == 30.0f && !list[3].hasPosition);
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -957,6 +1016,7 @@ int main() {
   testAircraftParserKeepsNearest();
   testAircraftFetch();
   testFakeAircraftSource();
+  testAircraftMotion();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

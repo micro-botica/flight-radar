@@ -221,6 +221,18 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
 | Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
 
+## Live aircraft in the browser preview (issue #127)
+
+Moving aircraft between updates (`aircraft_motion.h`) is covered by native tests: distance and direction after 30 and 60 s in several directions, aircraft that stand still or have no position, and sorting nearest first. The simulator code compiles without errors for the browser and the PC (syntax check with stand-in SDL headers); the page script parses. The real check is the browser preview of the PR. No board checks: this only concerns the preview.
+
+| Check | How | Expected |
+|---|---|---|
+| Live data | Open the preview | Under the screen: "Live data from adsb.lol, fetched N minutes ago". The radar shows the aircraft around Zaandam. |
+| Moving | Watch the radar for a minute | The aircraft move a little every second in their direction of flight; the callsigns stay with the 4 nearest |
+| Place | Click "Heemskerk", then "Zaandam" | The radar switches to the aircraft around that place |
+| Reload | Leave the page open for 10 to 15 minutes | When the live-data branch has a new file, the aircraft jump to their new positions and the age goes back to a few minutes |
+| Fallback | Block `raw.githubusercontent.com` in the browser developer tools (Network, block request URL) and reload | Under the screen: "Live data not available: showing a recording of real data from adsb.lol." The radar plays the recording. |
+
 ## Fake aircraft source (issue #13)
 
 A recording of real adsb.lol data around the center of Zaandam (7 frames, 10 s apart, 16 to 20 aircraft, recorded at night) is played back by `FakeAircraftSource` through the same parser as live data. The simulator and the browser preview use it. Native tests check that every frame parses, the 10 s step, that aircraft move between frames and that it starts again after the last frame. Both board builds (`waveshare_s3_lcd_21` and `waveshare_s3_lcd_21_fake`) build with `pio run`. The fake build has not run on the board. Tracked in #137 (T11).

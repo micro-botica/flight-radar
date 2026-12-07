@@ -24,10 +24,22 @@
   canvas:active { cursor: grabbing; }
   p { margin: 0; font-size: 15px; text-align: center; max-width: 480px; line-height: 1.5; }
   #status { color: #7C8B9C; }
+  .places { display: flex; gap: 8px; }
+  .places button {
+    font: inherit; font-size: 15px; color: #C9D3DE; background: #121922;
+    border: 1px solid #2E3B4A; border-radius: 18px; padding: 6px 16px; cursor: pointer;
+  }
+  .places button[aria-pressed="true"] { background: #16303B; border-color: #4CC9F0; color: #FFFFFF; }
+  #source { color: #7C8B9C; font-size: 14px; }
 </style>
 </head>
 <body>
   <div class="bezel"><canvas id="canvas" width="480" height="480" oncontextmenu="event.preventDefault()"></canvas></div>
+  <div class="places" role="group" aria-label="Place">
+    <button type="button" data-place="zaandam" aria-pressed="true">Zaandam</button>
+    <button type="button" data-place="heemskerk" aria-pressed="false">Heemskerk</button>
+  </div>
+  <p id="source">Loading aircraft...</p>
   <p>Drag with the mouse to swipe: left and right between radar, clock and weather, up for the list, down for settings. Click the dots to jump.</p>
   <p id="status">Loading...</p>
   <script>
@@ -38,6 +50,80 @@
       printErr: function (text) { console.error(text); }
     };
     Module.setStatus('Loading...');
+
+    // Live aircraft (#127). GitHub Actions stores adsb.lol data for two places
+    // on the live-data branch every 10 minutes. The page loads the file of the
+    // chosen place every 2 minutes and hands it to the simulator, which moves
+    // the aircraft on between loads. When loading fails, the simulator plays
+    // back its built-in recording (#13).
+    var LIVE_URL = 'https://raw.githubusercontent.com/micro-botica/flight-radar/live-data/';
+    var RELOAD_MS = 2 * 60 * 1000;
+    var place = 'zaandam';
+    var lastFetched = null;  // 'fetched' time of the file the simulator shows
+    var fetchedAt = null;    // Same, as a Date, while live data is shown
+
+    function showSource() {
+      var el = document.getElementById('source');
+      if (fetchedAt === null) {
+        el.textContent = 'Live data not available: showing a recording of real data from adsb.lol.';
+        return;
+      }
+      var minutes = Math.max(0, Math.round((Date.now() - fetchedAt.getTime()) / 60000));
+      var age = minutes < 1 ? 'less than a minute' : minutes === 1 ? '1 minute' : minutes + ' minutes';
+      el.textContent = 'Live data from adsb.lol, fetched ' + age + ' ago. Aircraft move on by speed and heading in between.';
+    }
+
+    function useRecording() {
+      Module._sim_use_recording();
+      lastFetched = null;
+      fetchedAt = null;
+      showSource();
+    }
+
+    function loadPlace() {
+      var wanted = place;
+      fetch(LIVE_URL + wanted + '.json', { cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.text();
+        })
+        .then(function (text) {
+          if (wanted !== place) return;  // The place changed meanwhile
+          var data = JSON.parse(text);
+          var key = wanted + ' ' + data.fetched;
+          if (key === lastFetched) { showSource(); return; }  // Same file: keep flying
+          var size = Module.lengthBytesUTF8(text) + 1;
+          var ptr = Module._malloc(size);  // On the heap: the file can be large
+          Module.stringToUTF8(text, ptr, size);
+          var ok = Module._sim_live_data(ptr, size - 1, data.lat, data.lon);
+          Module._free(ptr);
+          if (!ok) throw new Error('could not read the file');
+          lastFetched = key;
+          fetchedAt = new Date(data.fetched);
+          showSource();
+        })
+        .catch(function (err) {
+          console.warn('Live data:', err);
+          if (wanted === place) useRecording();
+        });
+    }
+
+    Module.onRuntimeInitialized = function () {
+      document.querySelectorAll('.places button').forEach(function (button) {
+        button.addEventListener('click', function () {
+          if (button.dataset.place === place) return;
+          place = button.dataset.place;
+          document.querySelectorAll('.places button').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b === button));
+          });
+          lastFetched = null;
+          loadPlace();
+        });
+      });
+      loadPlace();
+      setInterval(loadPlace, RELOAD_MS);
+      setInterval(showSource, 30 * 1000);
+    };
 
     // GitHub Pages lets browsers cache files for 10 minutes. version.txt is
     // fetched fresh every time and its content is added to the URLs of the

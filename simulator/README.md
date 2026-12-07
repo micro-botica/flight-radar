@@ -32,7 +32,9 @@ In CLion: open the `simulator` folder as a CMake project and run the `simulator`
 
 ## Aircraft data
 
-The radar plays back a recording of real aircraft around the center of Zaandam (adsb.lol, ODbL): 7 frames, a new one every 10 s, then it starts again. The recording is in `firmware/test_data/zaandam.json` and, as C strings, in `firmware/src/data/recording_zaandam.h`. Both are made by `python tools/record_aircraft.py`; run it again for a fresh or a busier recording (daytime has more aircraft). The same recording can run on the board with `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`.
+In the browser preview the radar shows live aircraft: the page loads the adsb.lol data that `.github/workflows/live-data.yml` stores on the `live-data` branch every 10 minutes, for Zaandam or Heemskerk (buttons under the screen, Zaandam first). It reloads every 2 minutes; in between the aircraft fly on by their speed and track (`data/aircraft_motion.h`). Under the screen it says how old the data is and that it comes from adsb.lol.
+
+When live data cannot be loaded, and always in the simulator on your own computer, the radar plays back a recording of real aircraft around the center of Zaandam (adsb.lol, ODbL): 7 frames, a new one every 10 s, then it starts again. The recording is in `firmware/test_data/zaandam.json` and, as C strings, in `firmware/src/data/recording_zaandam.h`. Both are made by `python tools/record_aircraft.py`; run it again for a fresh or a busier recording (daytime has more aircraft). The same recording can run on the board with `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`.
 
 ## Rules for UI code
 
