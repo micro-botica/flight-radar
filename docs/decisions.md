@@ -93,3 +93,53 @@ All screens must look the same. The values come from `docs/design/stijlgids.md`,
 - Adding a font size means regenerating it and declaring it in `theme.h`.
 - Version 1 fonts that are no longer used (Space Grotesk 500 17, Inter 600 13, Inter 500 15 and 13) are removed.
 - The sweep fan refreshes a large part of the screen. The expected rate of about 10 frames per second has not been measured yet.
+
+## 4. Weather source
+
+Status: proposed (by Claude in issue #29, to be confirmed by Maarten and Mick)
+
+### Context
+
+The weather screen (#33) shows the current temperature, weather type, wind direction and force (Beaufort) and the chance of rain, plus an hourly forecast for the next 4 hours (#32). It uses the coordinates of the active location profile. We fetch every 15 minutes, so about 100 requests per day per device. The ESP32 parses the answer, so a small JSON response matters more than extra features.
+
+### Options compared
+
+| | Open-Meteo | MET Norway (Locationforecast 2.0) | OpenWeatherMap (One Call) | Buienradar JSON | KNMI Data Platform |
+|---|---|---|---|---|---|
+| API key | No | No, but a User-Agent with app name and contact is required | Yes, account with credit card | No | Yes (free key) |
+| Free limit | Under 10,000 per day, 5,000 per hour, 600 per minute | No fixed number, fair use with caching | 1,000 per day, calls above that are billed | Not published | Per key, low for anonymous use |
+| Commercial use | Paid plan required | Allowed (CC BY 4.0 and NLOD 2.0, credit MET Norway) | Allowed within the plan | Not clear, the related BR Plus terms only allow personal, non-commercial use | Allowed (open data) |
+| Coverage | Worldwide, models include KNMI and DWD | Worldwide, best in the Nordic countries | Worldwide | Netherlands only | Netherlands |
+| Fields we need | All: temperature, WMO weather code, wind speed and direction, hourly rain chance | Temperature, symbol, wind. Rain chance only in the larger `complete` product | All | Current values per station and a daily forecast, no hourly forecast | Forecasts as model files (GRIB, NetCDF), not as simple JSON |
+| Response size for our query | 834 bytes (measured) | About 40 KB for `compact` (measured) | Not measured (needs an account) | About 34 KB for the full feed (measured) | Large files |
+| Choose fields and hours | Yes (`current`, `hourly`, `forecast_hours`) | No | Partly (`exclude`) | No | No |
+
+### Decision
+
+1. **Use Open-Meteo for the weather screen.** No key, the request asks for exactly the fields we need and the answer fits in under 1 KB. Wind comes in m/s and is converted to Beaufort on the device. The WMO weather code maps onto the four icons of the design (sun, partly cloudy, cloudy, rain).
+2. **One request per 15 minutes** per device, for the active profile. That is about 100 per day, far below the free limit.
+3. **Free plan for our own devices.** As long as the devices are for ourselves or given away as a gift, the use is non-commercial.
+4. **For sale, decide again in #73.** Selling devices is commercial use and needs a paid Open-Meteo plan. MET Norway is the free alternative that allows commercial use, at the cost of a 40 KB response, no hourly rain chance in `compact`, credit on the screen and a User-Agent with contact details.
+
+### Request
+
+```
+https://api.open-meteo.com/v1/forecast?latitude=52.37&longitude=4.90
+  &current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day
+  &hourly=temperature_2m,weather_code,precipitation_probability
+  &forecast_hours=5&timezone=Europe%2FAmsterdam&wind_speed_unit=ms
+```
+
+The current chance of rain is the first hourly value. `is_day` lets the screen show a moon instead of a sun at night.
+
+### Consequences
+
+- The firmware needs a small parser for the Open-Meteo JSON and a table from WMO code to icon and Dutch description.
+- The weather source is behind one interface, so switching to MET Norway later only replaces the fetch and the parser.
+- Open-Meteo has no SLA on the free plan. The weather screen must show the last known weather with its time when a fetch fails.
+- Open-Meteo data is CC BY 4.0. Credit "Weerdata: Open-Meteo.com" in the README and on the settings or info screen.
+
+### To verify
+
+- Limits and prices come from the official Open-Meteo terms page and may change. Check [open-meteo.com/en/terms](https://open-meteo.com/en/terms) and the pricing page before a sale.
+- The MET Norway caching rules (minimum cache time per region) and the Buienradar terms for the JSON feed were not fully confirmed from the official pages.
