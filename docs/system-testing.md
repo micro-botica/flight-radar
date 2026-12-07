@@ -145,11 +145,11 @@ The firmware builds with `pio run` and the ring labels are covered by native tes
 
 ## Aircraft on the radar (issues #17 and #22)
 
-The placement rules are covered by native tests (`radarPlaceAircraft()` in `radar_logic.h`): callsign left or right of the icon, at most 4 callsigns (3 at night), labels dropped when they touch a ring label, another label or another icon, icon size with and without a callsign, and the range. The altitude bands are tested in `altitude_band.h`. The firmware builds with `pio run`; the screen code is only checked in the browser preview, with mock aircraft from `simulator/main.cpp`. On the board the radar stays empty until the fetch in #11 delivers aircraft. Tracked in #102 (T02).
+The placement rules are covered by native tests (`radarPlaceAircraft()` in `radar_logic.h`): callsign left or right of the icon, at most 4 callsigns (3 at night), labels dropped when they touch a ring label, another label or another icon, icon size with and without a callsign, and the range. The altitude bands are tested in `altitude_band.h`. The firmware builds with `pio run`; the screen code is only checked in the browser preview, with mock aircraft from `simulator/main.cpp`. On the board the aircraft come from the fetch in #11 (see "Aircraft fetch"). Tracked in #102 (T02).
 
 | Check | How | Expected |
 |---|---|---|
-| Icons and colors | After #11, look at the radar with a few aircraft in range | Each aircraft points in its direction of flight and has the color of its altitude band (orange, yellow, green, blue, purple from low to high) |
+| Icons and colors | Look at the radar with a few aircraft in range | Each aircraft points in its direction of flight and has the color of its altitude band (orange, yellow, green, blue, purple from low to high) |
 | Callsigns | Same | The 4 nearest aircraft show their callsign 16 px next to the icon, on the left for icons at x = 320 or further right. Labeled icons are slightly bigger (26 px) than the others (22 px). |
 | No overlap | Wait for a busy moment, or use the 80 km range | No callsign covers a ring label, another callsign or another icon |
 | No flicker | Watch several updates | Aircraft jump to their new place without flashing or disappearing for a moment |
@@ -203,14 +203,31 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
 | Pause in the UI | Swipe during a weather fetch | The fetch blocks the loop for about 1 to 2 s (TLS). Note how long. If it is noticeable, move the fetch to its own task. |
 
-## Aircraft JSON parser (issue #12)
+## Aircraft fetch (issue #11)
 
-The parser for the adsb.lol and adsb.fi answers is covered by native tests: a real adsb.lol aircraft, an aircraft on the ground, one without a position, missing fields, the adsb.fi list name, an empty list, broken JSON and an answer with more aircraft than fit in the list. The tests and the parser compile without errors (checked with the board compiler); the firmware builds with `pio run`. The tests have not been run: there is no PC compiler on the development machine and CI only builds them. The parser is not used on the board yet. That follows with the fetch in #11, and the board checks below go into its board test task then.
+The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was sent from a PC to adsb.lol with the same URL the firmware builds (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
+
+The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does not wait for the HTTPS request.
 
 | Check | How | Expected |
 |---|---|---|
-| Native tests | `pio run -d firmware -e native`, then run `firmware/.pio/build/native/program` | Ends with `all tests passed` |
-| Real answer on the board | After #11: fetch around a profile and log the parsed list | Count matches the `total` in the answer (up to 64), nearest aircraft first, callsigns without spaces |
+| First fetch | Boot with Wi-Fi and a profile with coordinates, watch serial | Within a few seconds: `Aircraft: 13 in 40 km (13 in the answer), 850 ms, free heap ...` (numbers of the moment) |
+| Every 10 s | Watch serial for a minute | A new `Aircraft:` line about every 10 s, not more often |
+| Radar shows them | Look at the radar after the first fetch | The aircraft appear and move a little every 10 s. Compare a few with adsb.lol or Flightradar24 for the same place. |
+| Clock count | Swipe to the clock | "N in de buurt" matches the number of aircraft on the radar |
+| UI stays smooth | Swipe and watch the radar during a fetch | No pause of a second when a fetch runs |
+| New range | Change the range of the active profile to 80 km | A fetch follows right away, more aircraft appear, the log says `in 80 km` |
+| No internet | Block internet on the router | `Aircraft: fetch failed, retry in 30 s`, no crash, the radar keeps the last aircraft. Better error handling follows in #14. |
+| Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
+| Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
+
+## Aircraft JSON parser (issue #12)
+
+The parser for the adsb.lol and adsb.fi answers is covered by native tests, which run in CI: a real adsb.lol aircraft, an aircraft on the ground, one without a position, missing fields, the adsb.fi list name, an empty list, broken JSON and an answer with more aircraft than fit in the list. On the board it runs inside the aircraft fetch (#11). Tracked in #137 (T11, see "Aircraft fetch").
+
+| Check | How | Expected |
+|---|---|---|
+| Real answer on the board | Fetch around a profile and compare the serial log with the answer of the same URL in a browser | Count matches the `total` in the answer (up to 64), nearest aircraft first, callsigns without spaces |
 | Memory | Log free heap before and after 100 parses | Free heap stays the same: no leak |
 | Busy sky | Use a range of 80 km around Schiphol at a busy hour | Parsing takes well under a second and the list holds the 64 nearest aircraft |
 

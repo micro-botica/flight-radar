@@ -6,6 +6,7 @@
 
 #include <string>
 
+#include "../src/data/aircraft_fetch_core.h"
 #include "../src/data/aircraft_parser.h"
 #include "../src/data/geocoder_core.h"
 #include "../src/data/time_core.h"
@@ -845,6 +846,36 @@ static void testRadarPlaceAircraft() {
                            2) == 2);
 }
 
+static void testAircraftFetch() {
+  puts("aircraft fetch: request path, radius and schedule");
+  using namespace aircraftfetch;
+  // Radius in nautical miles, rounded up so the whole radar is covered.
+  CHECK(radiusNm(20) == 11);
+  CHECK(radiusNm(40) == 22);
+  CHECK(radiusNm(80) == 44);
+  CHECK(radiusNm(0) == 1);
+  CHECK(radiusNm(1000) == 250);
+  CHECK(requestPath(52.4386f, 4.8133f, 40) == "/v2/point/52.4386/4.8133/22");
+  CHECK(requestPath(-33.9f, 151.2f, 20) == "/v2/point/-33.9000/151.2000/11");
+
+  Schedule s;
+  CHECK(s.due(0, 52.4f, 4.8f, 40));  // First fetch right away
+  s.fetched(1000, 52.4f, 4.8f, 40, true);
+  CHECK(!s.due(1000 + kIntervalMs - 1, 52.4f, 4.8f, 40));
+  CHECK(s.due(1000 + kIntervalMs, 52.4f, 4.8f, 40));
+  CHECK(s.due(2000, 52.4f, 4.8f, 80));     // New range: at once
+  CHECK(s.due(2000, 52.5f, 4.8f, 40));     // New place: at once
+  CHECK(!s.due(2000, 52.405f, 4.8f, 40));  // Same postcode, rounding
+  s.fetched(5000, 52.4f, 4.8f, 40, false);
+  CHECK(s.waitMs() == kRetryMs);
+  CHECK(!s.due(5000 + kIntervalMs, 52.4f, 4.8f, 40));
+  CHECK(s.due(5000 + kRetryMs, 52.4f, 4.8f, 40));
+  // millis() wraps after 49 days: the difference still works.
+  s.fetched(0xFFFFF000u, 52.4f, 4.8f, 40, true);
+  CHECK(!s.due(0x00000100u, 52.4f, 4.8f, 40));
+  CHECK(s.due(0xFFFFF000u + kIntervalMs, 52.4f, 4.8f, 40));
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -874,6 +905,7 @@ int main() {
   testAircraftParser();
   testAircraftParserSourcesAndErrors();
   testAircraftParserKeepsNearest();
+  testAircraftFetch();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;
