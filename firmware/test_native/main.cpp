@@ -13,6 +13,7 @@
 #include "../src/data/wifi_manager.h"
 #include "../src/setup/portal_core.h"
 #include "../src/setup/portal_pages.h"
+#include "../src/ui/altitude_band.h"
 #include "../src/ui/clock_logic.h"
 #include "../src/ui/navigation_logic.h"
 #include "../src/ui/radar_logic.h"
@@ -731,6 +732,119 @@ static void testRadarProjection() {
   CHECK(!radarProject(a, 40).visible);
 }
 
+static void testAltitudeBand() {
+  puts("altitude bands of the aircraft colors");
+  CHECK(altitudeBandMeters(0) == 0);
+  CHECK(altitudeBandMeters(999) == 0);
+  CHECK(altitudeBandMeters(1000) == 1);
+  CHECK(altitudeBandMeters(2999) == 1);
+  CHECK(altitudeBandMeters(3000) == 2);
+  CHECK(altitudeBandMeters(6000) == 3);
+  CHECK(altitudeBandMeters(8999) == 3);
+  CHECK(altitudeBandMeters(9000) == 4);
+  CHECK(altitudeBandMeters(-200) == 0);  // Below sea level near Schiphol
+  Aircraft a = {};
+  a.altitudeFt = 3280;  // 999.7 m: rounds to 1000 m
+  CHECK(aircraftAltitudeMeters(a) == 1000);
+  CHECK(aircraftAltitudeBand(a) == 1);
+  a.altitudeFt = 2500;  // 762 m
+  CHECK(aircraftAltitudeBand(a) == 0);
+  a.altitudeFt = 14000;  // 4267 m
+  CHECK(aircraftAltitudeBand(a) == 2);
+  a.altitudeFt = 25000;  // 7620 m
+  CHECK(aircraftAltitudeBand(a) == 3);
+  a.altitudeFt = 36000;  // 10973 m
+  CHECK(aircraftAltitudeBand(a) == 4);
+  a.onGround = true;  // On the ground counts as low, whatever the altitude says
+  CHECK(aircraftAltitudeMeters(a) == 0);
+  CHECK(aircraftAltitudeBand(a) == 0);
+}
+
+static Aircraft radarTestAircraft(const char* callsign, float distanceKm, int bearingDeg) {
+  Aircraft a = {};
+  snprintf(a.callsign, sizeof(a.callsign), "%s", callsign);
+  a.hasPosition = true;
+  a.distanceKm = distanceKm;
+  a.bearingDeg = static_cast<int16_t>(bearingDeg);
+  return a;
+}
+
+static void testRadarPlaceAircraft() {
+  puts("radar: icons, callsign sides, label limit and overlap");
+  // Callsign side: right of the icon, or left from x = 320.
+  RadarRect r = radarCallsignRect(200, 100, 60, 22);
+  CHECK(r.x1 == 216 && r.x2 == 275 && r.y1 == 89 && r.y2 == 110);
+  r = radarCallsignRect(320, 100, 60, 22);
+  CHECK(r.x2 == 304 && r.x1 == 245);
+  r = radarCallsignRect(319, 100, 60, 22);
+  CHECK(r.x1 == 335);
+
+  // Six aircraft, nearest first. One without position, one out of range,
+  // one without a callsign.
+  Aircraft list[7] = {
+      radarTestAircraft("AAA1", 10.0f, 180),  // (240, 285), label right
+      radarTestAircraft("BBB2", 20.0f, 90),   // (330, 240), label left
+      radarTestAircraft("", 22.0f, 135),      // No callsign: never labeled
+      radarTestAircraft("CCC3", 25.0f, 270),  // (127, 240)
+      radarTestAircraft("DDD4", 30.0f, 225),
+      radarTestAircraft("EEE5", 35.0f, 315),  // 5th labeled candidate: over the limit
+      radarTestAircraft("FFF6", 50.0f, 0),    // Outside 40 km
+  };
+  int widths[7] = {50, 50, 0, 50, 50, 50, 50};
+  RadarBlip blips[8];
+  int n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, nullptr, 0,
+                             blips, 8);
+  CHECK(n == 6);  // FFF6 is out of range
+  CHECK(blips[0].index == 0 && blips[0].x == 240 && blips[0].y == 285);
+  CHECK(blips[0].labeled && blips[0].iconSize == kRadarIconSizeLabeled);
+  CHECK(blips[0].label.x1 == 256);  // Right of the icon
+  CHECK(blips[1].labeled && blips[1].label.x2 == 330 - 16);  // Left of the icon
+  CHECK(!blips[2].labeled && blips[2].iconSize == kRadarIconSize);
+  CHECK(blips[3].labeled && blips[4].labeled);
+  CHECK(!blips[5].labeled && blips[5].iconSize == kRadarIconSize);  // Only 4 labels
+  int labels = 0;
+  for (int i = 0; i < n; i++) labels += blips[i].labeled ? 1 : 0;
+  CHECK(labels == 4);
+
+  // Night: 3 labels and small icons.
+  n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabelsNight, true, widths, 22, nullptr, 0,
+                         blips, 8);
+  labels = 0;
+  for (int i = 0; i < n; i++) {
+    labels += blips[i].labeled ? 1 : 0;
+    CHECK(blips[i].iconSize == kRadarIconSize);
+  }
+  CHECK(labels == 3);
+
+  // The scale follows the range: at 80 km FFF6 (50 km) is visible too.
+  n = radarPlaceAircraft(list, 7, 80, kRadarMaxLabels, false, widths, 22, nullptr, 0,
+                         blips, 8);
+  CHECK(n == 7);
+
+  // A label that would cover a ring label is dropped, the icon becomes small.
+  const RadarRect ringLabel = {250, 280, 300, 300};
+  n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, &ringLabel, 1,
+                         blips, 8);
+  CHECK(!blips[0].labeled && blips[0].iconSize == kRadarIconSize);
+
+  // Two aircraft close together: the nearer one keeps its label, the label
+  // of the second would cover the first icon and is dropped.
+  Aircraft close[2] = {
+      radarTestAircraft("NEAR", 10.0f, 270),  // (195, 240), label 211..270
+      radarTestAircraft("FAR", 11.0f, 266),   // About (191, 243): label over NEAR's icon
+  };
+  int closeWidths[2] = {60, 60};
+  n = radarPlaceAircraft(close, 2, 40, kRadarMaxLabels, false, closeWidths, 22, nullptr, 0,
+                         blips, 2);
+  CHECK(n == 2);
+  CHECK(blips[0].labeled);
+  CHECK(!blips[1].labeled);
+
+  // maxOut limits the output.
+  CHECK(radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, nullptr, 0, blips,
+                           2) == 2);
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -755,6 +869,8 @@ int main() {
   testRadarRings();
   testRadarRingLabelLayout();
   testRadarProjection();
+  testAltitudeBand();
+  testRadarPlaceAircraft();
   testAircraftParser();
   testAircraftParserSourcesAndErrors();
   testAircraftParserKeepsNearest();

@@ -1,5 +1,6 @@
 #include "radar_screen.h"
 
+#include "icons.h"
 #include "radar_logic.h"
 #include "theme.h"
 
@@ -10,6 +11,12 @@ static_assert(kRadarCenterPx == theme::kCenter, "radar center must match the the
 static_assert(kRadarRadiusPx == theme::kContentRadius, "radar radius must match the theme");
 static_assert(kRadarRadiusPx == theme::kRingRadius[theme::kRingCount - 1],
               "the outer ring must be the range");
+static_assert(kRadarIconSizeLabeled == theme::kAircraftIconSize, "icon size must match the theme");
+static_assert(kRadarIconSize == theme::kAircraftIconSizeNoLabel, "icon size must match the theme");
+static_assert(kRadarCallsignOffsetX == theme::kCallsignOffsetX, "callsign offset must match");
+static_assert(kRadarCallsignFlipX == theme::kCallsignFlipX, "callsign flip must match");
+static_assert(kRadarMaxLabels == theme::kRadarLabelCount, "label count must match");
+static_assert(kRadarMaxLabelsNight == theme::kRadarLabelCountNight, "label count must match");
 
 constexpr int kLayerCount = static_cast<int>(RadarLayer::EdgeInfo) + 1;
 
@@ -17,6 +24,19 @@ int rangeKm = kRadarDefaultRangeKm;
 RadarLabelMode labelMode = RadarLabelMode::Day;
 lv_obj_t* layers[kLayerCount] = {};
 lv_obj_t* ringLabels[kRadarRingCount] = {};
+
+// Aircraft: a fixed pool of icon objects and callsign labels, created once and
+// moved on every update (no objects are created or deleted while running).
+struct IconState {
+  float headingDeg;
+  lv_color_t color;
+  int size;
+};
+Aircraft aircraft[kRadarMaxAircraft] = {};
+int aircraftCount = 0;
+lv_obj_t* icons[kRadarMaxAircraft] = {};
+IconState iconStates[kRadarMaxAircraft] = {};
+lv_obj_t* callsigns[kRadarMaxLabels] = {};
 
 // The radar is only decoration: nothing on it may take touches away from the
 // screen, which handles the swipe gestures.
@@ -153,6 +173,96 @@ void createRingLabels(lv_obj_t* parent) {
   updateLabels();
 }
 
+// Draws the aircraft icon in the middle of its 48 x 48 touch area.
+void drawIcon(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_target(e);
+  const int i = static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(obj)));
+  const IconState& state = iconStates[i];
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  iconDrawAircraft(lv_event_get_draw_ctx(e), (area.x1 + area.x2 + 1) / 2,
+                   (area.y1 + area.y2 + 1) / 2, state.size, state.headingDeg, state.color);
+}
+
+void createAircraftPool() {
+  lv_obj_t* iconLayer = radarLayer(RadarLayer::Aircraft);
+  for (int i = 0; i < kRadarMaxAircraft; i++) {
+    lv_obj_t* obj = lv_obj_create(iconLayer);
+    lv_obj_remove_style_all(obj);
+    lv_obj_set_size(obj, theme::kMinTouchSize, theme::kMinTouchSize);
+    passTouches(obj);
+    // A 48 x 48 touch area for the detail card later (#20). Swipes that
+    // start on an icon still bubble up to the screen.
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_user_data(obj, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
+    lv_obj_add_event_cb(obj, drawIcon, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    icons[i] = obj;
+  }
+  lv_obj_t* labelLayer = radarLayer(RadarLayer::Callsigns);
+  for (int i = 0; i < kRadarMaxLabels; i++) {
+    lv_obj_t* label = lv_label_create(labelLayer);
+    lv_obj_set_style_text_font(label, theme::kFontCallsign, 0);
+    passTouches(label);
+    lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    callsigns[i] = label;
+  }
+}
+
+void hide(lv_obj_t* obj) { lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN); }
+
+void show(lv_obj_t* obj) { lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN); }
+
+void updateAircraft() {
+  if (icons[0] == nullptr) return;  // Not created yet
+  const bool night = labelMode == RadarLabelMode::Night;
+  const lv_font_t* font = theme::kFontCallsign;
+
+  static int widths[kRadarMaxAircraft];
+  for (int i = 0; i < aircraftCount; i++) {
+    lv_point_t size;
+    lv_txt_get_size(&size, aircraft[i].callsign, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    widths[i] = size.x;
+  }
+  RadarRect obstacles[kRadarRingCount];
+  const int obstacleCount = radarRingLabelAreas(obstacles, kRadarRingCount);
+
+  static RadarBlip blips[kRadarMaxAircraft];
+  const int n = radarPlaceAircraft(aircraft, aircraftCount, rangeKm,
+                                   night ? kRadarMaxLabelsNight : kRadarMaxLabels, night,
+                                   widths, lv_font_get_line_height(font), obstacles,
+                                   obstacleCount, blips, kRadarMaxAircraft);
+
+  int labelsUsed = 0;
+  const int half = theme::kMinTouchSize / 2;
+  for (int i = 0; i < kRadarMaxAircraft; i++) {
+    lv_obj_t* obj = icons[i];
+    if (i >= n) {
+      hide(obj);
+      continue;
+    }
+    const RadarBlip& b = blips[i];
+    const Aircraft& a = aircraft[b.index];
+    IconState& state = iconStates[i];
+    state.headingDeg = static_cast<float>(a.trackDeg);
+    state.color = theme::aircraftColor(a, night);
+    state.size = b.iconSize;
+    lv_obj_set_pos(obj, b.x - half, b.y - half);
+    lv_obj_invalidate(obj);  // Heading, color or size may have changed
+    show(obj);
+
+    if (b.labeled && labelsUsed < kRadarMaxLabels) {
+      lv_obj_t* label = callsigns[labelsUsed++];
+      lv_label_set_text(label, a.callsign);
+      lv_obj_set_style_text_color(label, theme::color(night ? theme::kNightText : theme::kText),
+                                  0);
+      lv_obj_set_pos(label, b.label.x1, b.label.y1);
+      show(label);
+    }
+  }
+  for (int i = labelsUsed; i < kRadarMaxLabels; i++) hide(callsigns[i]);
+}
+
 }  // namespace
 
 void radarCreate(lv_obj_t* screen) {
@@ -167,6 +277,8 @@ void radarCreate(lv_obj_t* screen) {
   createHome(rings);
   createRingLabels(radarLayer(RadarLayer::RingLabels));
   createNorth(radarLayer(RadarLayer::EdgeInfo));
+  createAircraftPool();
+  updateAircraft();
 }
 
 lv_obj_t* radarLayer(RadarLayer layer) { return layers[static_cast<int>(layer)]; }
@@ -174,11 +286,19 @@ lv_obj_t* radarLayer(RadarLayer layer) { return layers[static_cast<int>(layer)];
 void radarSetRange(int km) {
   rangeKm = km;
   updateLabels();
+  updateAircraft();
 }
 
 void radarSetLabelMode(RadarLabelMode mode) {
   labelMode = mode;
   updateLabels();
+  updateAircraft();
+}
+
+void radarSetAircraft(const Aircraft* list, int count) {
+  aircraftCount = count < 0 ? 0 : (count > kRadarMaxAircraft ? kRadarMaxAircraft : count);
+  for (int i = 0; i < aircraftCount; i++) aircraft[i] = list[i];
+  updateAircraft();
 }
 
 int radarRingLabelAreas(RadarRect* out, int max) {
