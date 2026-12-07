@@ -139,6 +139,16 @@ The RTC register encoding, BCD, date conversion and the validity check are cover
 | Hourly resync | Leave the board on for 2 hours | `Time: NTP synced` appears about every hour |
 | RTC address | Check that the PCF85063A answers at I2C address 0x51 | Read and write succeed, no I2C errors |
 
+## Browser preview (issue #19)
+
+The simulator builds and runs natively on Linux (SDL2, screenshot checked). The browser build runs in GitHub Actions.
+
+| Check | How | Expected |
+|---|---|---|
+| Preview opens | Open the preview link in the PR comment | The radar placeholder and page dots appear in a round frame |
+| Swiping works | Drag left, right, up and down with the mouse, and on a phone with a finger | Screens change like on the device, dots follow |
+| Matches the board | Compare the preview with the board once it arrives | Same colors, fonts and layout |
+
 ## Display and touch
 
 No open checks yet. Add a section when a display or touch issue needs the board.

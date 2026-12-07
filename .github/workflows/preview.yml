@@ -1,0 +1,88 @@
+name: Preview
+
+# Builds the simulator (firmware UI in the browser) and publishes it on GitHub
+# Pages, so every pull request gets a clickable preview:
+#   main:  https://micro-botica.github.io/flight-radar/
+#   PR 12: https://micro-botica.github.io/flight-radar/pr-12/
+# The preview is removed again when the pull request is closed.
+
+on:
+  push:
+    branches: [main]
+    paths: [firmware/src/ui/**, firmware/include/lv_conf.h, simulator/**, .github/workflows/preview.yml]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    env:
+      TARGET: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.74
+
+      - name: Build the simulator for the browser
+        run: |
+          emcmake cmake -S simulator -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+          mkdir -p site
+          cp build/index.html build/index.js build/index.wasm site/
+
+      - name: Publish to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: site
+          destination_dir: ${{ env.TARGET }}
+          keep_files: true
+          commit_message: "Preview ${{ env.TARGET || 'main' }}"
+
+      - name: Comment the preview link
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${{ env.TARGET }}/
+        run: |
+          body="**Preview:** $URL
+
+          Drag with the mouse to swipe through the screens. Updates on every push; it can take a minute after this comment before GitHub Pages shows the new version."
+          id=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.number }}/comments" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("**Preview:**")))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh pr comment ${{ github.event.number }} --repo ${{ github.repository }} --body "$body"
+          fi
+
+  cleanup:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - name: Remove the preview of this pull request
+        run: |
+          dir="pr-${{ github.event.number }}"
+          if [ -d "$dir" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git rm -rq "$dir"
+            git commit -qm "Remove preview $dir"
+            git push
+          fi
