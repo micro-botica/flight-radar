@@ -1,0 +1,77 @@
+name: Live data
+
+# Fetches the aircraft around a few fixed places every 10 minutes and stores
+# them on the `live-data` branch, so the browser preview can show real flights.
+# The browser cannot call the ADS-B services itself (they block requests from
+# other websites), but it can load files from raw.githubusercontent.com.
+#
+# The branch is overwritten every time (one commit, no history), so it does
+# not grow. Places are town centres, never a home address.
+#
+#   https://raw.githubusercontent.com/micro-botica/flight-radar/live-data/zaandam.json
+#   https://raw.githubusercontent.com/micro-botica/flight-radar/live-data/heemskerk.json
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-data
+  cancel-in-progress: true
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch aircraft around each place
+        run: |
+          mkdir -p out
+          # name latitude longitude, radius 45 nm (about 83 km, covers the 80 km range)
+          places="zaandam 52.4386 4.8133
+          heemskerk 52.5110 4.6714"
+          echo "$places" | while read -r name lat lon; do
+            url="https://api.adsb.lol/v2/point/$lat/$lon/45"
+            if curl -sSf --retry 3 --retry-delay 5 --max-time 30 \
+                 -A "flight-radar-preview (github.com/micro-botica/flight-radar)" \
+                 -o "raw-$name.json" "$url" \
+               && jq -e '.ac | type == "array"' "raw-$name.json" > /dev/null; then
+              jq --arg name "$name" --argjson lat "$lat" --argjson lon "$lon" \
+                 --arg fetched "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                 '{place: $name, lat: $lat, lon: $lon, fetched: $fetched, source: "adsb.lol", ac: .ac}' \
+                 "raw-$name.json" > "out/$name.json"
+              echo "$name: $(jq '.ac | length' "out/$name.json") aircraft"
+            else
+              echo "::warning::Could not fetch $name, keeping the previous file"
+            fi
+          done
+
+      - name: Keep files that could not be refreshed
+        run: |
+          for name in zaandam heemskerk; do
+            if [ ! -f "out/$name.json" ]; then
+              curl -sSf -o "out/$name.json" \
+                "https://raw.githubusercontent.com/${{ github.repository }}/live-data/$name.json" || true
+            fi
+          done
+          ls -la out
+
+      - name: Publish to the live-data branch
+        run: |
+          cd out
+          cat > README.md <<'EOF'
+          # Live data for the browser preview
+
+          Written every 10 minutes by `.github/workflows/live-data.yml` with aircraft from
+          [adsb.lol](https://adsb.lol) (data under ODbL). Do not edit: this branch is
+          overwritten every run.
+          EOF
+          git init -q -b live-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Live data $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" live-data
