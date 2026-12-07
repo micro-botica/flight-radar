@@ -21,22 +21,23 @@ The radar needs live aircraft positions around the device. We refresh every 5 to
 
 ### Decision
 
-Updated on 7 December 2026: airplanes.live now answers every API request with HTTP 403 and a link to paid plans (from $25 per month, no commercial use). adsb.lol still answers without a key.
+Updated on 7 December 2026: airplanes.live now answers every API request with HTTP 403 and a link to paid plans (from $25 per month, no commercial use). adsb.lol and adsb.fi both still answer without a key.
 
 1. **Primary: adsb.lol.** Free, no key, point and radius query (`/v2/point/lat/lon/nm`, up to 250 nm) with the readsb style JSON.
-2. **airplanes.live is no longer used.** Its API now needs a paid plan. The JSON format is the same, so a paid plan could be added later without a new parser.
-3. **OpenSky is not used** for the live view. The credit limits do not allow a 5 to 10 second refresh, and it lacks aircraft type and registration.
+2. **Fallback: adsb.fi** (`https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{nm}`). Free, no key, non-commercial use only. Same readsb style fields, but the list is called `aircraft` instead of `ac`, and it adds `desc` (full aircraft type name). The parser accepts both list names, and the client switches to adsb.fi when adsb.lol fails.
+3. **airplanes.live is no longer used.** Its API now needs a paid plan. The JSON format is the same, so a paid plan could be added later without a new parser.
+4. **OpenSky is not used** for the live view. The credit limits do not allow a 5 to 10 second refresh, and it lacks aircraft type and registration.
 
 ### Consequences
 
 - The firmware needs one parser for the readsb style JSON format (issue #12).
-- There is no fallback without costs right now. adsb.lol calls its v2 queries "metered" and may require a key in the future. The client must handle errors, back off, and show a clear status when the source is unavailable (issue #14).
+- adsb.lol calls its v2 queries "metered" and may require a key in the future. The client must handle errors, back off, and show a clear status when the source is unavailable (issue #14).
 - We need only 1 request per 5 to 10 seconds per device. The browser preview uses separate data fetched every 10 minutes by GitHub Actions (`.github/workflows/live-data.yml`), so it adds 12 requests per hour in total.
 - The ADS-B services block requests from other websites (no CORS header), so the browser preview cannot call them directly. It reads the files on the `live-data` branch instead.
 
 ### To verify
 
-- adsb.lol terms of use and whether a key becomes required, before giving the device away or selling it (issue #73).
+- adsb.lol and adsb.fi terms of use and whether a key becomes required, before giving the device away or selling it (issue #73). adsb.fi is non-commercial only.
 - adsb.lol data is under the ODbL; mention the source where data is shown publicly.
 
 ## 2. Ownership per side
