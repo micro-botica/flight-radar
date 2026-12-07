@@ -117,6 +117,14 @@ inline void radarRingLabel(int rangeKm, int ring, char* out, size_t size) {
 
 // ---- Aircraft on the radar (style guide, "Radarscherm") ----
 
+// Whether the radar shows an aircraft: it has a position inside the range and
+// is flying. Aircraft on the ground are left out: around an airport they pile
+// up into one blob and would take the callsigns away from flying aircraft.
+// The aircraft count on the clock uses the same rule.
+inline bool radarShowsAircraft(const Aircraft& a, int rangeKm) {
+  return !a.onGround && radarProject(a, rangeKm).visible;
+}
+
 constexpr int kRadarIconSizeLabeled = 26;  // Icon with a callsign
 constexpr int kRadarIconSize = 22;         // Icon without a callsign
 constexpr int kRadarCallsignOffsetX = 16;  // From the center of the icon
@@ -152,10 +160,12 @@ constexpr RadarRect radarIconRect(int x, int y, int size) {
 // Decides where every aircraft goes and which ones show their callsign.
 //
 // `list` must be sorted nearest first (aircraftparser::parse() does that).
-// Aircraft outside the range or without a position are left out. The nearest
-// `maxLabels` aircraft with a callsign are candidates for a label; a label is
-// dropped when it would touch an obstacle (the ring labels), an earlier label
-// or another icon. Only labeled aircraft get the bigger icon (unless
+// Aircraft outside the range, without a position or on the ground are left
+// out (radarShowsAircraft()). Callsigns go to the nearest aircraft first, at
+// most `maxLabels`. A callsign that would touch an obstacle (the ring
+// labels), an earlier callsign or another icon is skipped, and the free
+// place goes to the next aircraft with a callsign, so the radar shows as many
+// as possible. Only labeled aircraft get the bigger icon (unless
 // `smallIcons`, used at night). `labelWidths[i]` is the text width of the
 // callsign of list[i] in px, `labelHeight` the line height of the font.
 //
@@ -165,36 +175,37 @@ inline int radarPlaceAircraft(const Aircraft* list, int count, int rangeKm, int 
                               const RadarRect* obstacles, int obstacleCount, RadarBlip* out,
                               int maxOut) {
   int n = 0;
-  int candidates = 0;
   for (int i = 0; i < count && n < maxOut; i++) {
+    if (!radarShowsAircraft(list[i], rangeKm)) continue;
     const RadarPoint p = radarProject(list[i], rangeKm);
-    if (!p.visible) continue;
     RadarBlip& b = out[n++];
     b.index = i;
     b.x = p.x;
     b.y = p.y;
-    b.labeled = candidates < maxLabels && list[i].callsign[0] != '\0';
-    if (b.labeled) candidates++;
-    b.iconSize = b.labeled && !smallIcons ? kRadarIconSizeLabeled : kRadarIconSize;
+    b.labeled = false;
+    b.iconSize = kRadarIconSize;
     b.label = radarCallsignRect(b.x, b.y, labelWidths[i], labelHeight);
   }
 
-  // Labels in order of distance: a nearer aircraft keeps its label first.
-  for (int i = 0; i < n; i++) {
+  // Callsigns in order of distance: a nearer aircraft gets one first. Other
+  // icons count at their largest size, so an icon that grows when it gets
+  // its own callsign later never ends up under an earlier callsign.
+  int labels = 0;
+  for (int i = 0; i < n && labels < maxLabels; i++) {
     RadarBlip& b = out[i];
-    if (!b.labeled) continue;
+    if (list[b.index].callsign[0] == '\0') continue;
     bool blocked = radarCallsignBlocked(b.label, obstacles, obstacleCount);
     for (int j = 0; j < n && !blocked; j++) {
       if (j == i) continue;
-      if (radarRectsOverlap(b.label, radarIconRect(out[j].x, out[j].y, out[j].iconSize))) {
+      if (radarRectsOverlap(b.label, radarIconRect(out[j].x, out[j].y, kRadarIconSizeLabeled))) {
         blocked = true;
       }
-      if (j < i && out[j].labeled && radarRectsOverlap(b.label, out[j].label)) blocked = true;
+      if (out[j].labeled && radarRectsOverlap(b.label, out[j].label)) blocked = true;
     }
-    if (blocked) {
-      b.labeled = false;
-      b.iconSize = kRadarIconSize;
-    }
+    if (blocked) continue;
+    b.labeled = true;
+    if (!smallIcons) b.iconSize = kRadarIconSizeLabeled;
+    labels++;
   }
   return n;
 }

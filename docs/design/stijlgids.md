@@ -107,7 +107,8 @@ In het ontwerp komen ook 28, 24, 21, 19 en 17 px voor. Die mogen in de firmware 
 - Sweep: lijn van het midden naar straal 180, 2 px in Accent, plus twee waaiers achter de lijn: 30° met 7% dekking en 12° met 12% dekking. 6 s per omwenteling.
 - Vliegtuigicoon: 26 px met callsign, 22 px zonder. Gedraaid naar de vliegrichting, gevuld met de hoogtekleur.
 - Callsign: Inter 600 18 px in Tekst, 16 px rechts van het midden van het icoon. Staat het icoon op x = 320 of verder naar rechts, dan komt het label links (rechts uitgelijnd).
-- Maximaal 4 callsigns tegelijk: de 4 dichtstbijzijnde vliegtuigen. Verberg een label als het een ander label of icoon raakt.
+- Maximaal 4 callsigns tegelijk, voor de dichtstbijzijnde vliegtuigen eerst. Een label dat een ringlabel, een ander label of een ander icoon zou raken, wordt overgeslagen; die plek gaat dan naar het volgende vliegtuig, zodat er zoveel mogelijk 4 callsigns staan.
+- Vliegtuigen op de grond worden niet getoond. Ze tellen ook niet mee voor de callsigns en voor het aantal vliegtuigen.
 - Tekenvolgorde, van onder naar boven: ringen, sweep, ringlabels, vliegtuigen, callsigns, randinfo (N, noordpijl, aantal, tijd, paginabolletjes).
 - Aantal vliegtuigen: vak van 60 x 24 px op (65, 83), icoon 16 px plus getal. Tijd: vak van 60 x 24 px op (355, 83). Beide Space Grotesk 500 20 px in Tekst 2, gecentreerd in het vak.
 

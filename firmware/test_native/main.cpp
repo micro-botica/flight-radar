@@ -843,6 +843,33 @@ static void testRadarPlaceAircraft() {
   CHECK(blips[0].labeled);
   CHECK(!blips[1].labeled);
 
+  // A blocked callsign passes its place on to the next aircraft: the nearest
+  // one is blocked by an obstacle, so with 1 label the second gets it.
+  n = radarPlaceAircraft(list, 7, 40, 1, false, widths, 22, &ringLabel, 1, blips, 8);
+  CHECK(!blips[0].labeled && blips[1].labeled);
+  // With 4 labels the four after the blocked one get them, no more.
+  n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, &ringLabel, 1,
+                         blips, 8);
+  labels = 0;
+  for (int i = 0; i < n; i++) labels += blips[i].labeled ? 1 : 0;
+  CHECK(labels == 4);
+  CHECK(blips[5].labeled);  // EEE5 now gets a callsign
+
+  // Aircraft on the ground are not shown and do not take a callsign.
+  Aircraft withGround[3] = {
+      radarTestAircraft("GND1", 5.0f, 180),
+      radarTestAircraft("FLY1", 10.0f, 90),
+      radarTestAircraft("FLY2", 20.0f, 0),
+  };
+  withGround[0].onGround = true;
+  int groundWidths[3] = {40, 40, 40};
+  n = radarPlaceAircraft(withGround, 3, 40, 1, false, groundWidths, 22, nullptr, 0, blips, 8);
+  CHECK(n == 2);
+  CHECK(blips[0].index == 1 && blips[0].labeled);  // The label goes to FLY1
+  CHECK(!radarShowsAircraft(withGround[0], 40));
+  CHECK(radarShowsAircraft(withGround[1], 40));
+  CHECK(!radarShowsAircraft(withGround[2], 10));  // Outside the range
+
   // maxOut limits the output.
   CHECK(radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, nullptr, 0, blips,
                            2) == 2);

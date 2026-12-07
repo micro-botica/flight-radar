@@ -113,7 +113,7 @@ static void updateAircraft() {
   aircraftInRange = 0;
   for (size_t i = 0; i < aircraftList.count; i++) {
     const Aircraft& a = aircraftList.items[i];
-    if (a.hasPosition && a.distanceKm <= static_cast<float>(rangeKm)) aircraftInRange++;
+    if (radarShowsAircraft(a, rangeKm)) aircraftInRange++;
   }
 }
 

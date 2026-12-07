@@ -175,9 +175,7 @@ void showAircraft(const AircraftList& list) {
   aircraftInRange = 0;
   for (size_t i = 0; i < list.count; i++) {
     const Aircraft& a = list.items[i];
-    if (a.hasPosition && a.distanceKm <= static_cast<float>(kRadarDefaultRangeKm)) {
-      aircraftInRange++;
-    }
+    if (radarShowsAircraft(a, kRadarDefaultRangeKm)) aircraftInRange++;
   }
 }
 
