@@ -688,6 +688,49 @@ static void testAircraftParserKeepsNearest() {
   CHECK(strcmp(list.items[kMaxAircraft - 1].icao, want) == 0);
 }
 
+static void testRadarProjection() {
+  puts("radar projection: distance and bearing to a point on the screen");
+  // North is up, east is right. At 40 km the outer ring (180 px) is 40 km.
+  RadarPoint p = radarProject(40.0f, 0.0f, 40);
+  CHECK(p.visible && p.x == 240 && p.y == 60);
+  p = radarProject(20.0f, 90.0f, 40);
+  CHECK(p.visible && p.x == 330 && p.y == 240);
+  p = radarProject(10.0f, 180.0f, 40);
+  CHECK(p.visible && p.x == 240 && p.y == 285);
+  p = radarProject(30.0f, 270.0f, 40);
+  CHECK(p.visible && p.x == 105 && p.y == 240);
+  p = radarProject(40.0f, 45.0f, 40);  // 180 px at 45 degrees: 127.3 px each way
+  CHECK(p.visible && p.x == 367 && p.y == 113);
+  p = radarProject(0.0f, 123.0f, 40);  // Right above home
+  CHECK(p.visible && p.x == 240 && p.y == 240);
+
+  // The scale follows the range: 40 km is the outer ring at 40 km, the
+  // second ring at 80 km, and outside the radar at 20 km.
+  p = radarProject(40.0f, 0.0f, 80);
+  CHECK(p.visible && p.x == 240 && p.y == 150);
+  p = radarProject(10.0f, 0.0f, 20);
+  CHECK(p.visible && p.x == 240 && p.y == 150);
+  CHECK(!radarProject(40.0f, 0.0f, 20).visible);
+
+  // Outside the range or invalid: not drawn.
+  CHECK(!radarProject(40.1f, 0.0f, 40).visible);
+  CHECK(!radarProject(-1.0f, 0.0f, 40).visible);
+  CHECK(!radarProject(NAN, 0.0f, 40).visible);
+  CHECK(!radarProject(5.0f, 0.0f, 0).visible);
+
+  // From an aircraft, after aircraftDerive(). Home is Zaandam (52.4386, 4.8133).
+  Aircraft a = {};
+  a.hasPosition = true;
+  a.lat = 52.6186f;  // 0.18 degree north: about 20 km
+  a.lon = 4.8133f;
+  aircraftDerive(a, 52.4386f, 4.8133f);
+  p = radarProject(a, 40);
+  CHECK(p.visible && p.x == 240 && p.y >= 148 && p.y <= 152);
+  CHECK(!radarProject(a, 10).visible);  // 20 km is outside a 10 km range
+  a.hasPosition = false;
+  CHECK(!radarProject(a, 40).visible);
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -711,6 +754,7 @@ int main() {
   testWeather();
   testRadarRings();
   testRadarRingLabelLayout();
+  testRadarProjection();
   testAircraftParser();
   testAircraftParserSourcesAndErrors();
   testAircraftParserKeepsNearest();

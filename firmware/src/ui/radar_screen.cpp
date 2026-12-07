@@ -6,6 +6,10 @@
 namespace {
 
 static_assert(kRadarRingCount == theme::kRingCount, "ring count must match the theme");
+static_assert(kRadarCenterPx == theme::kCenter, "radar center must match the theme");
+static_assert(kRadarRadiusPx == theme::kContentRadius, "radar radius must match the theme");
+static_assert(kRadarRadiusPx == theme::kRingRadius[theme::kRingCount - 1],
+              "the outer ring must be the range");
 
 constexpr int kLayerCount = static_cast<int>(RadarLayer::EdgeInfo) + 1;
 

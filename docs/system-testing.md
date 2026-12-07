@@ -143,6 +143,10 @@ The firmware builds with `pio run` and the ring labels are covered by native tes
 | Home point | Look at the center | White dot with an accent ring around it |
 | Swipes still work | Swipe on the radar, also starting on a ring or label | Swipes work as before (see Screen navigation) |
 
+## Radar projection (issue #15)
+
+Turning distance and bearing into a point on the screen is pure math and fully covered by native tests (`radarProject()` in `radar_logic.h`): the four directions, a diagonal, the scale at 20, 40 and 80 km, the edge of the range and aircraft without a position. Distance and bearing themselves come from `aircraftDerive()` (haversine). Nothing is drawn with it yet; the aircraft icons in #17 use it. There are no board checks for this story: whether aircraft appear in the right place on the screen is checked with #17.
+
 ## Time sync via NTP and RTC (issues #30, #111)
 
 The RTC register encoding, BCD, date conversion and the validity check are covered by native tests (`time_core.h`). `time_sync.cpp` was not compiled and not run: no `pio run` and no board were available. Tracked in #111 (T09).
