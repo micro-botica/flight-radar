@@ -2,10 +2,50 @@
 
 // Pure radar rules, free of LVGL so they can be tested on a PC.
 
+#include <math.h>
 #include <stdio.h>
+
+#include "model/aircraft.h"
 
 constexpr int kRadarRingCount = 4;
 constexpr int kRadarDefaultRangeKm = 40;
+
+// Radar geometry in screen pixels, the same as theme::kCenter and
+// theme::kContentRadius (radar_screen.cpp checks that they match).
+constexpr int kRadarCenterPx = 240;
+constexpr int kRadarRadiusPx = 180;  // The outer ring: the range itself
+
+// Where something sits on the radar. `visible` is false when it falls outside
+// the range (or has no position): such aircraft are not drawn.
+struct RadarPoint {
+  int x;
+  int y;
+  bool visible;
+};
+
+// Screen position of a point at `distanceKm` from home in direction
+// `bearingDeg` (0 is north, clockwise), at the given range. North is up, so
+// east is to the right. The scale is kRadarRadiusPx / rangeKm pixels per km:
+// 4.5 px per km at 40 km. A point exactly on the outer ring is still visible.
+inline RadarPoint radarProject(float distanceKm, float bearingDeg, int rangeKm) {
+  RadarPoint p = {kRadarCenterPx, kRadarCenterPx, false};
+  if (rangeKm <= 0 || !(distanceKm >= 0.0f) || distanceKm > static_cast<float>(rangeKm)) {
+    return p;
+  }
+  const float radiusPx = distanceKm * kRadarRadiusPx / static_cast<float>(rangeKm);
+  const float rad = bearingDeg * static_cast<float>(M_PI) / 180.0f;
+  p.x = kRadarCenterPx + static_cast<int>(lroundf(radiusPx * sinf(rad)));
+  p.y = kRadarCenterPx - static_cast<int>(lroundf(radiusPx * cosf(rad)));
+  p.visible = true;
+  return p;
+}
+
+// Screen position of an aircraft, from the distance and bearing that
+// aircraftDerive() filled in. Not visible without a position.
+inline RadarPoint radarProject(const Aircraft& a, int rangeKm) {
+  if (!a.hasPosition) return {kRadarCenterPx, kRadarCenterPx, false};
+  return radarProject(a.distanceKm, static_cast<float>(a.bearingDeg), rangeKm);
+}
 
 // Distance in km of ring 0 to 3 at the given range. The outer ring is the
 // range itself, the others are a quarter, half and three quarters of it.
