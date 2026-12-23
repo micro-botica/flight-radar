@@ -147,6 +147,7 @@ static void clearAircraft() {
   aircraftList.count = 0;
   aircraftList.total = 0;
   radarSetAircraft(aircraftList.items, 0);
+  radarSetHasData(false);  // No "no aircraft" message while the new list loads.
   aircraftInRange = -1;
 }
 #endif
