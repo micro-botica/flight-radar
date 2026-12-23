@@ -92,6 +92,7 @@ flight-radar/
 └── docs/
     ├── decisions.md     # why we made which choices
     ├── design/          # style guide (colors, fonts, sizes)
+    ├── startup-animation.md # what the board can do for the startup animation, and the test program
     └── system-testing.md # open checks that need the board, and how to run them
 ```
 
