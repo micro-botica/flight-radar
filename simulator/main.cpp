@@ -388,7 +388,9 @@ void updateStatus() {
   localtime_r(&now, &local);
 #endif
   in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
-  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B", "4.3.2.1");
+  // Fixed fake password: on the board it is random for every start.
+  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B", "kmpxrqht",
+                     "4.3.2.1");
 }
 
 void loopOnce() {
