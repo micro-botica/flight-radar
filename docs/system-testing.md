@@ -280,7 +280,7 @@ The clock and weather screens are refreshed on every pass of the main loop (abou
 
 The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was sent from a PC to adsb.lol with the same URL the firmware builds (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
 
-The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does not wait for the HTTPS request.
+The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does not wait for the HTTPS request. The answer is collected in PSRAM, not in the internal heap. When the active profile moves to another place, the radar and the count on the clock are emptied at once and a list that was still being fetched for the old place is dropped (the place check is covered by native tests, `PlaceWatch` in `aircraft_fetch_core.h`; issue #141).
 
 | Check | How | Expected |
 |---|---|---|
@@ -292,6 +292,8 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | New range | Change the range of the active profile to 80 km | A fetch follows right away, more aircraft appear, the log says `in 80 km` |
 | No internet | Block internet on the router | `Aircraft: fetch failed, retry in 30 s`, no crash, the radar keeps the last aircraft. Better error handling follows in #14. |
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
+| Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
+| Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
 | Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
 
 ## Live aircraft in the browser preview (issue #127)
@@ -314,7 +316,7 @@ A recording of real adsb.lol data around the center of Zaandam (7 frames, 10 s a
 | Check | How | Expected |
 |---|---|---|
 | Preview | Open the browser preview of the PR | 10 to 20 aircraft on the radar that jump a little every 10 s; after about a minute they jump back once |
-| Fake build on the board | `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`, no Wi-Fi needed | The radar shows the recorded aircraft and they move every 10 s, also without network. The clock shows the count. |
+| Fake build on the board | `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`, no Wi-Fi needed | The radar shows the recorded aircraft and they move every 10 s, also without network. The clock shows the count. No `Fake aircraft: frame N of the recording could not be read` lines in the serial log (that line appears only when a frame of the recording is broken). |
 
 ## Aircraft JSON parser (issue #12)
 
