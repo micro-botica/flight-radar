@@ -59,3 +59,9 @@ Add `SIM_WIFI=off` to start with the Wi-Fi router off: after three failed attemp
 Add `SIM_NIGHT=1` to show the radar in night mode: only two rings, the sweep line without fans and a moon top left instead of the number of aircraft. The browser preview has no night switch yet.
 
 Add `SIM_SWIPE=left` (or `right`, `up`, `down`) and `SIM_FRAMES=200` to drag across the screen first, so the screenshot shows where one swipe leads.
+
+## Images for the release notes
+
+`SIM_CAPTURE=dir` plays a fixed script and saves every screen as `dir/<name>.bmp` and two clips as numbered frames (`dir/radar-sweep-000.bmp`, ..., one every 80 ms), then exits. It runs on a virtual clock that moves 20 ms per loop, with the recorded aircraft and a fixed time (14:32), so every run gives the same images however fast the computer is. Native only; the browser preview ignores it.
+
+Use it through `python tools/release_media.py vX.Y.Z`, which runs the simulator without a window and turns the frames into round PNG files and GIFs under 2 MB in `docs/releases/vX.Y.Z/` (see "Making a release" in the main README). To change which screens are captured, edit `kCaptureScript` in `main.cpp`.
