@@ -160,3 +160,25 @@ Coordinates have at most 4 decimals, otherwise the service answers with an error
 - The memory and time cost of the TLS fetch and the stream parser on the board has not been measured. This belongs to the board test task for the weather screen.
 - Whether `next_1_hours` has a usable rain amount for every hour we show has to be checked against a live answer when the parser is written.
 - Open-Meteo stays the fallback if the 40 KB answer turns out too heavy for the board. Its terms need a paid plan for sale.
+
+## 5. Error handling for online data
+
+Status: accepted (issue #14)
+
+### Context
+
+The radar, the weather and the postcode lookup depend on free web services. Wi-Fi can drop, a server can be down or slow, and adsb.lol without a key allows 500 requests per day per IP. It reports that in every answer: `x-ratelimit-limit: 500, 500;w=86400`, `x-ratelimit-remaining: 290` and `x-ratelimit-reset: 10927` (seconds until the quota is full again). Polling every 10 s uses the quota up in about 83 minutes. The device must not crash, must not hammer a server that is in trouble, and must never pretend the sky is empty when it simply has no data.
+
+### Decision
+
+1. **Every fetcher has a state** (`fetchhealth::State` in `firmware/src/data/fetch_health.h`): idle (nothing to fetch yet), ok, no network (Wi-Fi down, nothing sent), server unreachable (DNS, TLS or timeout), server error (an HTTP error other than 429), rate limited (HTTP 429, or the quota is used up) and bad data (HTTP 200 that could not be read). Each change of state gives one serial log line.
+2. **Exponential backoff with a cap and jitter.** After a failure the next try waits the base delay, then twice as long each time up to the cap. Each delay is shortened by a random part of at most a quarter. A success resets it. Aircraft: every 10 s (`aircraftfetch::kIntervalMs`, the only place to change the poll interval), retries from 10 s up to 5 min. Weather: every 15 min, retries from 1 min up to 15 min. Postcode lookup: retries from 30 s up to 10 min.
+3. **Rate limits.** On HTTP 429 the device waits at least 1 minute, and as long as `Retry-After` asks. For adsb.lol the `x-ratelimit-*` headers are read and logged with every answer; when `x-ratelimit-remaining` is 0, the list of that answer is still shown, but the next request waits until `x-ratelimit-reset`. A 429 without `Retry-After` also uses `x-ratelimit-reset`. A wait is never longer than a day. While rate limited, a new place or range does not get around the wait.
+4. **Never two requests within 2 s**, also not when the place or range changes quickly.
+5. **Old data.** Aircraft stand still between lists. When no new list has arrived for 30 s (`aircraftfetch::kStaleMs`; at 900 km/h an aircraft flies 7.5 km in that time), they are taken off the radar and the list. Weather is kept for 2 hours (`weathercore::kStaleMs`), then the weather screen goes back to its "no weather yet" texts.
+6. **"Geen vliegtuigen in bereik" only when it is true.** The radar only shows it for an empty list from a working fetch. While fetching fails the radar shows no message about the sky. The "Geen gegevens" message with the time of the next try waits for its design (#174); `AircraftClient::status()` already gives the state, the time until the next try and the quota for it.
+
+### Consequences
+
+- With the 10 s interval and the 500 per day quota of adsb.lol, the radar runs out after about 83 minutes and then shows no aircraft until the quota resets. Choosing another source or interval is a separate decision (#182).
+- The rules are in pure headers and covered by native tests (`test_fetch_health.cpp`, plus the schedule tests in `test_aircraft.cpp` and `test_weather.cpp`).

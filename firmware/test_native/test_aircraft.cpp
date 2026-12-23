@@ -158,22 +158,45 @@ static void testAircraftFetch() {
   CHECK(requestPath(52.4386f, 4.8133f, 40) == "/v2/point/52.4386/4.8133/22");
   CHECK(requestPath(-33.9f, 151.2f, 20) == "/v2/point/-33.9000/151.2000/11");
 
+  using fetchhealth::State;
   Schedule s;
   CHECK(s.due(0, 52.4f, 4.8f, 40));  // First fetch right away
-  s.fetched(1000, 52.4f, 4.8f, 40, true);
+  s.fetched(1000, 52.4f, 4.8f, 40, State::Ok);
   CHECK(!s.due(1000 + kIntervalMs - 1, 52.4f, 4.8f, 40));
   CHECK(s.due(1000 + kIntervalMs, 52.4f, 4.8f, 40));
-  CHECK(s.due(2000, 52.4f, 4.8f, 80));     // New range: at once
-  CHECK(s.due(2000, 52.5f, 4.8f, 40));     // New place: at once
-  CHECK(!s.due(2000, 52.405f, 4.8f, 40));  // Same postcode, rounding
-  s.fetched(5000, 52.4f, 4.8f, 40, false);
-  CHECK(s.waitMs() == kRetryMs);
-  CHECK(!s.due(5000 + kIntervalMs, 52.4f, 4.8f, 40));
-  CHECK(s.due(5000 + kRetryMs, 52.4f, 4.8f, 40));
+  CHECK(!s.due(2000, 52.4f, 4.8f, 80));    // New range, but within kMinGapMs
+  CHECK(s.due(1000 + kMinGapMs, 52.4f, 4.8f, 80));  // New range: at once
+  CHECK(s.due(1000 + kMinGapMs, 52.5f, 4.8f, 40));  // New place: at once
+  CHECK(!s.due(5000, 52.405f, 4.8f, 40));  // Same postcode, rounding
+  s.fetched(5000, 52.4f, 4.8f, 40, State::Unreachable);
+  CHECK(s.waitMs() == kRetryBaseMs);
+  CHECK(!s.due(5000 + kRetryBaseMs - 1, 52.4f, 4.8f, 40));
+  CHECK(s.due(5000 + kRetryBaseMs, 52.4f, 4.8f, 40));
+  CHECK(s.retryInMs(5000 + 4000) == kRetryBaseMs - 4000);
+  s.fetched(20000, 52.4f, 4.8f, 40, State::ServerError);
+  CHECK(s.waitMs() == 2 * kRetryBaseMs);  // Backoff doubles
+  // Rate limited: a new place does not get around the wait.
+  s.fetched(30000, 52.4f, 4.8f, 40, State::RateLimited, 120000);
+  CHECK(s.waitMs() == 120000);
+  CHECK(!s.due(30000 + kMinGapMs, 52.5f, 4.8f, 40));
+  CHECK(s.due(30000 + 120000, 52.5f, 4.8f, 40));
   // millis() wraps after 49 days: the difference still works.
-  s.fetched(0xFFFFF000u, 52.4f, 4.8f, 40, true);
+  s.fetched(0xFFFFF000u, 52.4f, 4.8f, 40, State::Ok);
   CHECK(!s.due(0x00000100u, 52.4f, 4.8f, 40));
   CHECK(s.due(0xFFFFF000u + kIntervalMs, 52.4f, 4.8f, 40));
+
+  // The radar may say "Geen vliegtuigen in bereik" only with a list and
+  // while fetching works.
+  CHECK(radarHasData(true, State::Ok));
+  CHECK(!radarHasData(false, State::Ok));
+  CHECK(!radarHasData(true, State::NoNetwork));
+  CHECK(!radarHasData(true, State::RateLimited));
+  CHECK(!radarHasData(true, State::BadData));
+  CHECK(radarHasData(true, State::Idle));
+  // Aircraft go kStaleMs after the last list.
+  CHECK(!listStale(true, kStaleMs - 1));
+  CHECK(listStale(true, kStaleMs));
+  CHECK(!listStale(false, kStaleMs * 10));
 
   // Same place within about 1 km (rounding of the same postcode).
   CHECK(samePlace(52.4f, 4.8f, 52.405f, 4.795f));

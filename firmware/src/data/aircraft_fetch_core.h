@@ -9,11 +9,19 @@
 
 #include <string>
 
+#include "data/fetch_health.h"
+
 namespace aircraftfetch {
 
 constexpr const char* kHost = "api.adsb.lol";
 constexpr uint32_t kIntervalMs = 10UL * 1000UL;  // 1 request per 10 s, see decisions
-constexpr uint32_t kRetryMs = 30UL * 1000UL;     // after a failure (#14 refines this)
+constexpr uint32_t kRetryBaseMs = 10UL * 1000UL;       // first retry after a failure
+constexpr uint32_t kRetryCapMs = 5UL * 60UL * 1000UL;  // longest retry delay
+constexpr uint32_t kMinGapMs = 2UL * 1000UL;           // adsb.lol allows 1 request per second
+// The aircraft on the radar stand still between lists. When no new list has
+// arrived for this long they are taken off the radar: at 900 km/h an
+// aircraft flies 7.5 km in 30 s, too far for a radar of 20 km.
+constexpr uint32_t kStaleMs = 30UL * 1000UL;
 constexpr float kKmPerNm = 1.852f;
 constexpr int kMaxRadiusNm = 250;  // adsb.lol limit for point queries
 
@@ -63,34 +71,52 @@ class PlaceWatch {
   float lon_ = 0.0f;
 };
 
-// Decides when the next fetch is due: every kIntervalMs, after a failure
-// kRetryMs, and at once when the location or the range changes.
+// Whether the radar may treat the list on screen as the real sky
+// (radarSetHasData()), which allows the message "Geen vliegtuigen in bereik"
+// for an empty list. Only with a list for the current place and range
+// (`haveList`) and while fetching works: when the last attempt failed, an
+// empty radar means "we do not know", not "nothing flies" (issue #14; the
+// "Geen gegevens" message itself comes with #174).
+inline bool radarHasData(bool haveList, fetchhealth::State state) {
+  return haveList && !fetchhealth::isFailure(state);
+}
+
+// Whether the aircraft on screen are too old and must go: a list was shown
+// (`ageMs` since it arrived) and no newer one came for kStaleMs.
+inline bool listStale(bool haveList, uint32_t ageMs) { return haveList && ageMs >= kStaleMs; }
+
+// When to fetch: every kIntervalMs; after a failure an exponential backoff
+// from kRetryBaseMs up to kRetryCapMs (with jitter, and honouring
+// Retry-After or the quota reset when rate limited); at once for a new
+// location or range, but never two requests within kMinGapMs and never while
+// rate limited.
+constexpr fetchhealth::Policy kPolicy = {kIntervalMs, kRetryBaseMs, kRetryCapMs, kMinGapMs};
+
 class Schedule {
  public:
   bool due(uint32_t now, float lat, float lon, int rangeKm) const {
-    if (!started_ || changed(lat, lon, rangeKm)) return true;
-    return now - last_ >= wait_;
+    return schedule_.due(now, started_ && changed(lat, lon, rangeKm));
   }
 
-  void fetched(uint32_t now, float lat, float lon, int rangeKm, bool ok) {
+  void fetched(uint32_t now, float lat, float lon, int rangeKm, fetchhealth::State result,
+               uint32_t waitHintMs = 0, uint32_t random = 0) {
     started_ = true;
-    last_ = now;
     lat_ = lat;
     lon_ = lon;
     rangeKm_ = rangeKm;
-    wait_ = ok ? kIntervalMs : kRetryMs;
+    schedule_.fetched(now, result, waitHintMs, random);
   }
 
-  uint32_t waitMs() const { return wait_; }
+  uint32_t waitMs() const { return schedule_.waitMs(); }
+  uint32_t retryInMs(uint32_t now) const { return schedule_.retryInMs(now); }
 
  private:
   bool changed(float lat, float lon, int rangeKm) const {
     return !samePlace(lat, lon, lat_, lon_) || rangeKm != rangeKm_;
   }
 
+  fetchhealth::Schedule schedule_{kPolicy};
   bool started_ = false;
-  uint32_t last_ = 0;
-  uint32_t wait_ = 0;
   float lat_ = 0.0f;
   float lon_ = 0.0f;
   int rangeKm_ = 0;
