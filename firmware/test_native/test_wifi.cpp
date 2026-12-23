@@ -232,6 +232,42 @@ static void testStatusBeforeBeginAndRssi() {
   CHECK(f.wifi.status().rssi == -63);
 }
 
+static void testRetryNowAndCountdown() {
+  puts("retryNow() rescans at once and the countdown shows the wait");
+  Fixture f;
+  f.wifi.retryNow();  // before begin(): nothing happens
+  CHECK(f.wifi.status().state == WifiState::Idle);
+  CHECK(f.driver.scansStarted == 0);
+
+  f.wifi.setNetworks({{"home", "hp"}});
+  f.wifi.begin();
+  f.wifi.update();  // nothing in range
+  CHECK(f.wifi.status().state == WifiState::NoNetwork);
+  CHECK(f.wifi.status().retryInMs == WifiManager::kMinRetryMs);
+  f.clock.now += 500;
+  CHECK(f.wifi.status().retryInMs == WifiManager::kMinRetryMs - 500);
+  f.clock.now += 1500;
+  f.wifi.update();  // rescan after 2 s, backoff doubles to 4 s
+  f.wifi.update();
+  CHECK(f.wifi.status().retryInMs == 4000);
+
+  const int before = f.driver.scansStarted;
+  f.driver.air = {{"home", -55}};
+  f.wifi.retryNow();
+  CHECK(f.driver.scansStarted == before + 1);
+  CHECK(f.wifi.status().state == WifiState::Scanning);
+  CHECK(f.wifi.status().retryInMs == 0);
+  f.wifi.update();
+  f.wifi.update();
+  CHECK(f.wifi.isConnected());
+
+  // The backoff starts again at the minimum after retryNow().
+  f.driver.air = {};
+  f.driver.connected = false;
+  f.wifi.update();
+  CHECK(f.wifi.status().retryInMs == WifiManager::kMinRetryMs);
+}
+
 void runWifiTests() {
   testConnectsToStrongestKnown();
   testWaitsForScan();
@@ -242,4 +278,5 @@ void runWifiTests() {
   testFallbackToSecrets();
   testConfiguredNetworksBeatFallback();
   testStatusBeforeBeginAndRssi();
+  testRetryNowAndCountdown();
 }

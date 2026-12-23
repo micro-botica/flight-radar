@@ -53,9 +53,27 @@ The portal logic (access point name, QR payload, scan list, validation, HTML esc
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
 | Step 4 and connect | Save | Done page shows, AP stops, radar connects to the chosen Wi-Fi |
 | Survives reboot | Reset the board | It connects without showing the portal |
-| Wrong password | Save a wrong password | Known gap: no way back into setup yet. Erase the NVS namespace `setup` (to be handled with #58 or #78) |
+| Wrong password | Save a wrong password | After three failed attempts `Geen wifi` appears and `Instellen` opens the setup again (#79). Known gap: saving the same network again adds a second profile, and the old one with the wrong password is still tried first. Fix the password on the profile page (radar.local) instead, or erase the NVS namespace `setup`. |
 
 Setup data is stored in NVS namespace `setup` as a temporary measure until the postcode lookup and profile editing land. It is saved as the first location profile (#69).
+
+## Status screens for Wi-Fi (issue #79)
+
+Which screen shows when (setup, `Verbinden met wifi`, `Geen wifi`), the 10 s grace period after a lost connection, the three attempts and all texts are covered by native tests (`status_logic.h`, `test_status.cpp`); `WifiManager::retryNow()` and the countdown to the next attempt by `test_wifi.cpp`. The firmware builds with `pio run`. The screens run in the browser preview against the real `WifiManager` with a simulated router (buttons `Router on`, `Router off`, `Finish setup` under the display). They have not run on the board. The Wi-Fi checks are tracked in #92 (T04), the `Instellen` button in #99 (T05). `Locatie geschat` is not built yet: it needs the IP location from #71.
+
+| Check | How | Expected |
+|---|---|---|
+| Connecting at boot | Reset the board with the router on | `Verbinden met wifi` with the network name and a turning blue arc, then the radar by itself once connected |
+| Turning arc is smooth | Watch the connecting screen | The arc turns evenly (one turn in about 1.6 s), no stutter or flicker of the texts |
+| Short drop shows nothing | Switch the router off and on again within a few seconds | The radar stays on screen if the connection is back within 10 s |
+| Long drop | Switch the router off for 2 minutes | After 10 s `Verbinden met wifi` with `Poging 2 van 3` or `3 van 3`, then `Geen wifi` with the network name, a countdown to the next attempt and `Laatst verbonden om HH:MM` |
+| No flashing between screens | Keep the router off and watch `Geen wifi` for a few minutes | It stays on `Geen wifi`; during an attempt the text reads `Bezig met een nieuwe poging.` |
+| Back by itself | Switch the router on again while `Geen wifi` shows | The screen disappears by itself within the next attempt (at most 60 s) |
+| Opnieuw | Tap `Opnieuw` on `Geen wifi` | `Verbinden met wifi` with `Poging 1 van 3` right away, serial shows `WiFi: retry requested` |
+| Instellen | Tap `Instellen` on `Geen wifi` | The setup QR code appears and access point `Radar-XXXX` starts. The network list on the phone is not empty (a background scan of the Wi-Fi manager may still be running at that moment). After saving on the phone the board connects to the new network. |
+| Touch targets | Tap the two buttons near their edges | Both react, 140 x 48 px each |
+
+Known gap: once `Instellen` is open there is no way back to `Geen wifi` without finishing the setup or a reset.
 
 ## Location profiles (issue #69)
 
@@ -145,6 +163,19 @@ The firmware builds with `pio run` and the ring labels are covered by native tes
 | Home point | Look at the center | White dot with an accent ring around it |
 | Swipes still work | Swipe on the radar, also starting on a ring or label | Swipes work as before (see Screen navigation) |
 
+## Radar sweep (issue #18)
+
+The sweep math is covered by native tests (`sweep_logic.h`): angle from the clock at 6 s and 14 s per revolution, the clock wrapping around, LVGL angles, fan opacity, and the area that is redrawn per step (the slice from the tail of the old fan to the new line, across north, at night only the line, and the whole disc after a long pause). The firmware builds with `pio run`; the drawing itself is only checked in the browser preview. Night mode is not switched on anywhere yet: the sweep follows `radarSetLabelMode(RadarLabelMode::Night)`, so the night check can only be done once night mode exists. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Sweep in the day | Open the radar screen | A 2 px accent line turns clockwise from the center to the outer ring, one revolution in 6 s (time it with a stopwatch over 5 turns: 30 s). Behind the line a faint accent fan of 30 degrees and a slightly brighter one of 12 degrees. |
+| Draw order | Watch the line pass the ring labels, aircraft and callsigns | The line and fans pass under the ring labels, aircraft, callsigns and the N; the rings stay visible through the fans |
+| Smooth | Watch for a minute | The line turns evenly, without jumps, stalls or leftover streaks of the old fan |
+| Speed with traffic | 20 or more aircraft in range (80 km range at a busy time) | The sweep stays smooth and aircraft updates and swipes are not slowed down. If it stutters, note the number of aircraft. |
+| Night | Once night mode exists: switch to night | Only the line, in `#1D3A4A`, no fans, one revolution in 14 s |
+| Other screens | Swipe to the clock and back | The clock and weather screens are not slowed down; the sweep continues where it should be when you return |
+
 ## Aircraft on the radar (issues #17 and #22)
 
 The placement rules are covered by native tests (`radarPlaceAircraft()` in `radar_logic.h`): callsign left or right of the icon, at most 4 callsigns (3 at night), a callsign that moves to the other side of its icon when its own side touches a ring label, the home point, another callsign or another icon or leaves the round screen, its place passed on to the next aircraft when both sides are taken, callsigns that keep their aircraft and side between updates, aircraft on the ground left out, icon size with and without a callsign, and the range. The altitude bands are tested in `altitude_band.h`. The firmware builds with `pio run`; the screen code is only checked in the browser preview, with mock aircraft from `simulator/main.cpp`. On the board the aircraft come from the fetch in #11 (see "Aircraft fetch"). Tracked in #102 (T02).
@@ -218,6 +249,17 @@ The texts (temperature, wind, rain chance, hour, description) are covered by nat
 | Before the first fetch | Boot without Wi-Fi | `--°`, `Weer wordt opgehaald`, `--` for wind and rain, no forecast card |
 | Update | Wait for the next fetch (15 minutes) | Values change without flicker |
 | Swipe | Swipe from the clock to the weather and back | The weather screen slides in, the third page dot is active |
+
+## Steady clock and weather screens (issue #159)
+
+The clock and weather screens are refreshed on every pass of the main loop (about 200 times per second). They used to set the text color and the hidden flag each time, which made LVGL redraw them constantly. They now only touch a text, color, icon or the hidden flag when the value changes (`ui/lv_util.h`). The firmware builds with `pio run`; the browser preview is built by CI. It has not run on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Clock is calm | Watch the clock screen for a minute with Wi-Fi connected | Digits, date and button stand still. Only the seconds arc moves, one step per second. No jitter, flicker or stutter. |
+| Weather is calm | Watch the weather screen for a minute | Nothing moves or flickers between fetches |
+| Swipe stays smooth | Swipe between radar, clock and weather a few times | The slide is as smooth as before or smoother |
+| Before the time and weather are known | Boot without Wi-Fi | `--:--` and the waiting texts in grey, no forecast card, the screens stand still |
 
 ## Aircraft fetch (issue #11)
 

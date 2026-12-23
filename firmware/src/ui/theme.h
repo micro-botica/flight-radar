@@ -144,8 +144,18 @@ constexpr int kNorthArrowHeight = 9;
 constexpr int kHomeDotSize = 8;
 constexpr int kHomeRingSize = 20;  // Diameter, 2 px wide, in accent
 constexpr int kHomeRingWidth = 2;
-constexpr int kRadarSweepSeconds = 6;
+// Sweep: a 2 px line in accent from the center to the outer ring (at night in
+// kNightSweepLine), and in the day two fans in accent trailing the line.
+constexpr int kRadarSweepSeconds = 6;  // One revolution
 constexpr int kRadarSweepSecondsNight = 14;
+constexpr int kSweepRadius = 180;
+constexpr int kSweepFanWideDeg = 30;
+constexpr int kSweepFanWideOpaPercent = 7;
+constexpr int kSweepFanNarrowDeg = 12;
+constexpr int kSweepFanNarrowOpaPercent = 12;
+// Time between sweep steps: 40 ms is 25 steps per second. Only the slice the
+// sweep passed over is redrawn per step (see sweepDirtyArea()).
+constexpr int kSweepFrameMs = 40;
 constexpr int kAircraftIconSize = 26;  // With callsign
 constexpr int kAircraftIconSizeNoLabel = 22;
 constexpr int kCallsignOffsetX = 16;     // From the center of the icon
@@ -188,6 +198,30 @@ constexpr int kWeatherCardHeight = 124;
 constexpr int kWeatherHourWidth = 64;
 constexpr int kWeatherHourGap = 4;
 constexpr int kWeatherHourIconSize = 32;
+// Status screens (canvas artboards 7a "Verbinden met wifi" and 7c "Geen
+// wifi", docs/design/schermen/status-*.png). Values are the top y of each
+// element, centered horizontally unless noted.
+constexpr int kStatusIconSize = 80;           // Wi-Fi symbol
+constexpr int kStatusSpinnerRadius = 200;     // Center line of the turning arc
+constexpr int kStatusSpinnerWidth = 5;
+constexpr int kStatusSpinnerSweep = 90;       // Length of the arc in degrees
+constexpr int kStatusSpinnerTurnMs = 1600;    // One full turn
+constexpr int kConnectingIconY = 126;
+constexpr int kConnectingTitleY = 222;
+constexpr int kConnectingNetworkY = 262;
+constexpr int kConnectingHelpY = 300;
+constexpr int kConnectingHelpWidth = 300;
+constexpr int kConnectingAttemptY = 372;
+constexpr int kNoWifiRingRadius = 200;        // Thin ring in Lijn, 1 px
+constexpr int kNoWifiIconY = 108;
+constexpr int kNoWifiTitleY = 202;
+constexpr int kNoWifiTextY = 244;
+constexpr int kNoWifiTextWidth = 280;
+constexpr int kNoWifiButtonsY = 320;
+constexpr int kNoWifiButtonWidth = 140;       // Two buttons, 16 px apart
+constexpr int kNoWifiButtonGap = 16;
+constexpr int kNoWifiFooterY = 394;
+constexpr int kStatusLineSpace = 4;           // Extra space between text lines
 constexpr int kIconSize = 16;  // Home and aircraft icons next to text
 constexpr int kIconGap = 8;
 
