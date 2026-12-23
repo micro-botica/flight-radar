@@ -9,6 +9,7 @@
 #include "../src/ui/clock_logic.h"
 #include "../src/ui/radar_edge_logic.h"
 #include "../src/ui/radar_logic.h"
+#include "../src/ui/radar_notice_logic.h"
 #include "../src/ui/sweep_logic.h"
 #include "test_check.h"
 
@@ -390,11 +391,11 @@ static void testRadarEdgeInfo() {
   puts("radar: edge info, aircraft count and time");
   char text[8];
   radarFormatCount(false, 0, text, sizeof(text));
-  CHECK(strcmp(text, "-") == 0);  // Not known yet
+  CHECK(strcmp(text, "") == 0);  // Not known: only the icon
   radarFormatCount(false, 5, text, sizeof(text));
-  CHECK(strcmp(text, "-") == 0);
+  CHECK(strcmp(text, "") == 0);
   radarFormatCount(true, -1, text, sizeof(text));
-  CHECK(strcmp(text, "-") == 0);
+  CHECK(strcmp(text, "") == 0);
   radarFormatCount(true, 0, text, sizeof(text));
   CHECK(strcmp(text, "0") == 0);
   radarFormatCount(true, 3, text, sizeof(text));
@@ -431,6 +432,131 @@ static void testRadarEdgeInfo() {
   CHECK(strcmp(text, "14:32") == 0);
 }
 
+static void testRadarNoticeChoice() {
+  puts("radar notices: at most one, in order 7g, 7f, card, 7d");
+  RadarNoticeWants w = {false, false, false, false};
+  CHECK(radarChooseNotice(w) == RadarNotice::None);
+  w.noAircraft = true;
+  CHECK(radarChooseNotice(w) == RadarNotice::NoAircraft);
+  w.locationCard = true;  // "Postcode niet gevonden" goes before 7d
+  CHECK(radarChooseNotice(w) == RadarNotice::LocationCard);
+  w.searching = true;
+  CHECK(radarChooseNotice(w) == RadarNotice::Searching);
+  w.noData = true;  // 7g goes before everything, also during a retry
+  CHECK(radarChooseNotice(w) == RadarNotice::NoData);
+  w = {true, false, false, false};
+  CHECK(radarChooseNotice(w) == RadarNotice::NoData);
+
+  // 7g only once no aircraft are left on the radar.
+  CHECK(radarShowsNoData(true, 0));
+  CHECK(!radarShowsNoData(true, 3));
+  CHECK(!radarShowsNoData(false, 0));
+
+  // The count is unknown before data, while 7f holds the aircraft and in 7g.
+  CHECK(!radarCountKnown(false, 0, false, false));
+  CHECK(radarCountKnown(true, 0, false, false));  // A real 0
+  CHECK(radarCountKnown(true, 5, false, false));
+  CHECK(radarCountKnown(false, 5, false, false));  // Failing, aircraft still shown
+  CHECK(!radarCountKnown(true, 5, true, false));   // 7f still has to stay
+  CHECK(!radarCountKnown(false, 0, false, true));  // 7g
+}
+
+static void testRadarSearchTiming() {
+  puts("radar notices: 7f waits 0.8 s, stays 1 s, slow after 4 s");
+  // Data within 0.8 s: 7f never appears.
+  RadarSearch s;
+  s.update(false, 0, 1000);
+  CHECK(!s.shown());
+  s.update(false, 0, 1799);
+  CHECK(!s.shown() && !s.holding());
+  s.update(true, 4, 1799);
+  CHECK(!s.shown() && !s.holding());
+
+  // No data for 0.8 s: 7f appears and stays at least 1 s, also with data.
+  s = RadarSearch();
+  s.update(false, 0, 1000);
+  s.update(false, 0, 1800);
+  CHECK(s.shown() && !s.holding());
+  s.update(true, 4, 2000);  // Data after 0.2 s of 7f: the aircraft wait
+  CHECK(s.shown() && s.holding());
+  s.update(true, 4, 2799);
+  CHECK(s.shown() && s.holding());
+  s.update(true, 4, 2800);
+  CHECK(!s.shown() && !s.holding());
+
+  // Data, but nothing in range: same timing, then 7d (not waiting any more).
+  s = RadarSearch();
+  s.update(false, 0, 0);
+  s.update(false, 0, 900);
+  CHECK(s.shown());
+  s.update(true, 0, 1000);
+  CHECK(s.shown() && s.holding());
+  s.update(true, 0, 1900);
+  CHECK(!s.shown());
+
+  // A new place or range: the data is thrown away, 7f starts over.
+  s.update(false, 0, 5000);
+  CHECK(!s.shown());
+  s.update(false, 0, 5800);
+  CHECK(s.shown());
+
+  // Aircraft still on the radar while there is no data (fetch failing):
+  // no 7f over the aircraft.
+  s = RadarSearch();
+  s.update(false, 3, 0);
+  s.update(false, 3, 10000);
+  CHECK(!s.shown());
+
+  // The second line: postcode, range, and after 4 s of waiting "slow".
+  s = RadarSearch();
+  s.update(false, 0, 100);
+  CHECK(s.line(true, 100) == RadarSearchLine::Postcode);
+  CHECK(s.line(false, 100) == RadarSearchLine::Range);
+  CHECK(s.line(false, 4099) == RadarSearchLine::Range);
+  CHECK(s.line(false, 4100) == RadarSearchLine::Slow);
+  CHECK(s.line(true, 20000) == RadarSearchLine::Postcode);
+
+  // Wraps around with the millisecond counter.
+  s = RadarSearch();
+  s.update(false, 0, 0xFFFFFF00u);
+  s.update(false, 0, 0x00000300u);  // 0x400 ms later
+  CHECK(s.shown());
+
+  char text[48];
+  radarSearchLineText(RadarSearchLine::Postcode, 40, text, sizeof(text));
+  CHECK(strcmp(text, "Postcode opzoeken") == 0);
+  radarSearchLineText(RadarSearchLine::Range, 40, text, sizeof(text));
+  CHECK(strcmp(text, "Binnen 40 km") == 0);
+  radarSearchLineText(RadarSearchLine::Range, 80, text, sizeof(text));
+  CHECK(strcmp(text, "Binnen 80 km") == 0);
+  radarSearchLineText(RadarSearchLine::Slow, 40, text, sizeof(text));
+  CHECK(strcmp(text, "Dit duurt langer dan normaal") == 0);
+}
+
+static void testRadarSearchAnimation() {
+  puts("radar notices: the aircraft of 7f moves in 20 steps, then 2 away");
+  CHECK(radarSearchStep(0, false) == 0);
+  CHECK(radarSearchStep(124, false) == 0);
+  CHECK(radarSearchStep(125, false) == 1);
+  CHECK(radarSearchStep(2749, false) == 21);
+  CHECK(radarSearchStep(2750, false) == 0);  // A round takes 2.75 s
+  CHECK(radarSearchStep(250, true) == 1);    // Night: half as fast
+  CHECK(radarSearchStep(5500, true) == 0);   // 5.5 s a round
+  CHECK(radarSearchPlaneVisible(0) && radarSearchPlaneVisible(19));
+  CHECK(!radarSearchPlaneVisible(20) && !radarSearchPlaneVisible(21));
+  CHECK(radarSearchPlaneX(0) == -78);
+  CHECK(radarSearchPlaneX(19) == 74);
+  CHECK(radarSearchPlaneX(10) - radarSearchPlaneX(9) == 8);
+  // Tail: pieces of 8 px, the first starting 12 px left of the middle.
+  CHECK(radarSearchTailLeft(0, 0) == -20);
+  CHECK(radarSearchTailLeft(0, 3) == -44);
+  // At the left end the pieces outside the line are left out.
+  CHECK(!radarSearchTailVisible(radarSearchPlaneX(0), 0));
+  CHECK(radarSearchTailVisible(radarSearchPlaneX(3), 0));   // -54 - 20 = -74
+  CHECK(!radarSearchTailVisible(radarSearchPlaneX(3), 1));  // -82
+  CHECK(radarSearchTailVisible(radarSearchPlaneX(19), 3));
+}
+
 void runRadarTests() {
   testRadarRings();
   testRadarRingLabelLayout();
@@ -440,4 +566,7 @@ void runRadarTests() {
   testRadarSweep();
   testRadarNoAircraft();
   testRadarEdgeInfo();
+  testRadarNoticeChoice();
+  testRadarSearchTiming();
+  testRadarSearchAnimation();
 }

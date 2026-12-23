@@ -179,8 +179,11 @@ constexpr RadarLabelMode radarEffectiveLabelMode(RadarLabelMode mode, bool estim
 constexpr uint32_t kRadarLocationNoticeMs = 20000;
 
 // Whether the notice card shows: while the location is estimated, for
-// kRadarLocationNoticeMs after `shownAtMs`, and not while "Geen vliegtuigen in
-// bereik" shows, because that message sits in the same place.
+// kRadarLocationNoticeMs after `shownAtMs`, and not while `noAircraftShown`, a
+// notice that goes first, shows in the same place. The radar passes false
+// and lets radarChooseNotice() (radar_notice_logic.h) decide: "Geen gegevens"
+// and "Vliegtuigen zoeken" go before the card, "Geen vliegtuigen in bereik"
+// after it (style guide v5).
 constexpr bool radarShowsLocationNotice(bool estimated, uint32_t shownAtMs, uint32_t nowMs,
                                         bool noAircraftShown) {
   return estimated && !noAircraftShown && nowMs - shownAtMs < kRadarLocationNoticeMs;

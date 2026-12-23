@@ -7,6 +7,7 @@
 #include <SDL.h>
 #include <lvgl.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -181,6 +182,43 @@ constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
 bool noAircraft = false;
 int rangeKm = kRadarDefaultRangeKm;
 
+// Notices on the radar (#174): which data the simulated fetch delivers.
+// Chosen with the "Data" buttons under the preview, or natively with
+// SIM_DATA=searching|postcode|nodata.
+//   Arrives    the aircraft come in after a short wait, like a fetch
+//   Searching  no data ever arrives: "Vliegtuigen zoeken", after 4 s
+//              "Dit duurt langer dan normaal"
+//   Postcode   the same while the postcode is looked up
+//   NoData     fetching fails: "Geen gegevens" (7g). How it looks only: the
+//              reasons, the countdown and the retry come with #14.
+enum class SimData { Arrives, Searching, Postcode, NoData };
+SimData simData = SimData::Arrives;
+// A fetch on the board takes about a second. The simulator holds new data
+// back this long after a new place or range, so "Vliegtuigen zoeken" shows
+// like on the board (it appears after 0.8 s and stays at least 1 s).
+constexpr uint32_t kSimFetchMs = 1500;
+uint32_t dataFromMs = 0;  // No aircraft data before this time
+// "Opnieuw" in the "Geen gegevens" preview: "Bezig met nieuwe poging" with a
+// disabled button for this long, then the notice comes back.
+constexpr uint32_t kSimRetryMs = 3000;
+uint32_t retryUntilMs = 0;
+constexpr const char* kSimNoDataLine = "Geen internet, opnieuw over 30 s";
+
+// Empties the radar as the board does for a new place or range, and holds
+// the data back for `delayMs`.
+void startSearch(uint32_t delayMs) {
+  const uint32_t now = SDL_GetTicks();
+  aircraftList.count = 0;
+  aircraftList.total = 0;
+  radarSetAircraft(aircraftList.items, 0);
+  radarSetHasData(false);
+  listScreenClear();
+  aircraftInRange = -1;
+  dataFromMs = now + delayMs;
+  lastMoveMs = now - kMoveStepMs;  // Show at once when the wait is over
+  if (!live) fakeAircraft = FakeAircraftSource();  // Starts with a frame at once
+}
+
 void showAircraft(const AircraftList& list) {
   radarSetAircraft(list.items, static_cast<int>(list.count));
   listScreenSetAircraft(list.items, static_cast<int>(list.count), rangeKm);
@@ -191,23 +229,36 @@ void showAircraft(const AircraftList& list) {
 void onRangeRequest(int nextRangeKm) {
   rangeKm = nextRangeKm;
   radarSetRange(nextRangeKm);
-  radarSetHasData(false);  // Like the board: wait for the next list
-  aircraftInRange = -1;
-  lastMoveMs = SDL_GetTicks();
+  startSearch(kSimFetchMs);  // Like the board: wait for the next list
 }
 
 void setNoAircraft(bool on) {
   noAircraft = on;
   rangeKm = kRadarDefaultRangeKm;
   radarSetRange(rangeKm);
-  radarSetHasData(false);
-  aircraftInRange = -1;
-  lastMoveMs = SDL_GetTicks() - kMoveStepMs;  // Show at once
-  if (!on && !live) fakeAircraft = FakeAircraftSource();  // Shows a frame at once
+  startSearch(kSimFetchMs);
+}
+
+void setSimData(SimData data) {
+  simData = data;
+  retryUntilMs = 0;
+  radarSetLookingUpPostcode(data == SimData::Postcode);
+  radarSetNoData(data == SimData::NoData, kSimNoDataLine, RadarNoticeButton::Enabled);
+  startSearch(data == SimData::Arrives ? kSimFetchMs : 0);
+}
+
+void onRetry() {
+  retryUntilMs = SDL_GetTicks() + kSimRetryMs;
+  radarSetNoData(true, "Bezig met nieuwe poging", RadarNoticeButton::Disabled);
 }
 
 void updateAircraft() {
   const uint32_t now = SDL_GetTicks();
+  if (retryUntilMs != 0 && static_cast<int32_t>(now - retryUntilMs) >= 0) {
+    retryUntilMs = 0;  // The simulated retry failed again
+    radarSetNoData(simData == SimData::NoData, kSimNoDataLine, RadarNoticeButton::Enabled);
+  }
+  if (simData != SimData::Arrives || static_cast<int32_t>(now - dataFromMs) < 0) return;
   if (noAircraft) {
     // A new (empty) list every second, as if the fetch found nothing.
     if (now - lastMoveMs < kMoveStepMs) return;
@@ -401,13 +452,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, 
           aircraftparser::Result::Ok) {
     return 0;
   }
+  // Another place: the radar empties and searches, as on the board.
+  const bool samePlace = live && std::fabs(lat - liveLat) <= 0.01f && std::fabs(lon - liveLon) <= 0.01f;
   liveBase.count = parsed.count;
   liveBase.total = parsed.total;
   for (size_t i = 0; i < parsed.count; i++) liveBase.items[i] = parsed.items[i];
   liveLat = lat;
   liveLon = lon;
   live = true;
-  if (noAircraft) setNoAircraft(false);
+  if (noAircraft) {
+    setNoAircraft(false);
+  } else if (!samePlace) {
+    startSearch(kSimFetchMs);
+  }
   // The positions are from the moment the file was fetched: start the clock
   // there, so a file of a few minutes old does not show aircraft that far
   // behind. The cap in updateAircraft() limits the drift for very old files.
@@ -448,6 +505,22 @@ extern "C" EMSCRIPTEN_KEEPALIVE void sim_location_estimated(int on) {
 // Called by shell.html for the "Empty sky" button: no aircraft at all, so the
 // radar shows "Geen vliegtuigen in bereik" (#82).
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_no_aircraft() { setNoAircraft(true); }
+
+// Called by shell.html for the "Data" buttons (#174): 0 the data arrives,
+// 1 it never arrives, 2 the same while the postcode is looked up, 3 fetching
+// fails ("Geen gegevens", look only).
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_data(int mode) {
+  setSimData(mode == 1   ? SimData::Searching
+             : mode == 2 ? SimData::Postcode
+             : mode == 3 ? SimData::NoData
+                         : SimData::Arrives);
+}
+
+// Called by shell.html for the "Day" and "Night" buttons: the radar in day
+// or night colors.
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_night(int on) {
+  radarSetLabelMode(on != 0 ? RadarLabelMode::Night : RadarLabelMode::Day);
+}
 #endif
 
 int main(int, char**) {
@@ -486,6 +559,7 @@ int main(int, char**) {
   // Same UI as the firmware.
   navInit();
   radarOnRangeRequest(onRangeRequest);
+  radarOnRetry(onRetry);
 #ifndef __EMSCRIPTEN__
   const char* wifiEnv = std::getenv("SIM_WIFI");
   if (wifiEnv == nullptr) simWifiDriver.scanMs = simWifiDriver.joinMs = 0;
@@ -494,6 +568,9 @@ int main(int, char**) {
   startWifi();
 
 #ifdef __EMSCRIPTEN__
+  // The preview opens with "Vliegtuigen zoeken", as the board does after
+  // connecting: the first aircraft come in after a short wait.
+  dataFromMs = 2000;
   emscripten_set_main_loop(loopOnce, 0, 1);
 #else
   screenshotPath = std::getenv("SIM_SCREENSHOT");
@@ -503,6 +580,11 @@ int main(int, char**) {
     radarSetLocationEstimated(true, "Postcode niet gevonden");
   }
   if (std::getenv("SIM_NIGHT") != nullptr) radarSetLabelMode(RadarLabelMode::Night);
+  if (const char* data = std::getenv("SIM_DATA")) {
+    if (std::strcmp(data, "searching") == 0) setSimData(SimData::Searching);
+    if (std::strcmp(data, "postcode") == 0) setSimData(SimData::Postcode);
+    if (std::strcmp(data, "nodata") == 0) setSimData(SimData::NoData);
+  }
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;
   while (running) {

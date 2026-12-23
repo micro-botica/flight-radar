@@ -50,13 +50,18 @@ static int activeRangeKm() {
 }
 
 // "Bereik vergroten" on the radar: one step larger (20, 40, 80 km). The old
-// list was fetched for the smaller range, so the radar waits for the next one;
-// a new range makes the fetch run at once.
+// list was fetched for the smaller range, so it goes and the radar shows
+// "Vliegtuigen zoeken" until the next one (#174); a new range makes the fetch
+// run at once.
 static void onRangeRequest(int nextRangeKm) {
   Serial.printf("Range: %d km for this session\n", nextRangeKm);
   sessionRangeKm = nextRangeKm;
   radarSetRange(nextRangeKm);
+  aircraftList.count = 0;
+  aircraftList.total = 0;
+  radarSetAircraft(aircraftList.items, 0);
   radarSetHasData(false);
+  listScreenClear();
   aircraftInRange = -1;
 }
 
@@ -171,6 +176,12 @@ static void updateLocation() {
                                       ? postcodeResult[index]
                                       : geocoder::Result::Ok;
   radarSetLocationEstimated(currentHome().estimated, iplocation::noticeTitle(hasPostcode, lookup));
+  // "Postcode opzoeken" under "Vliegtuigen zoeken" (#174) while the postcode
+  // of the active profile has no coordinates yet and was not found to be
+  // unknown. resolveCoordinates() keeps trying meanwhile.
+  const bool lookingUp = wifi.isConnected() && hasPostcode && p->lat == 0.0f && p->lon == 0.0f &&
+                         lookup != geocoder::Result::NotFound;
+  radarSetLookingUpPostcode(lookingUp);
 }
 
 // Feeds the clock screen: local time (once the RTC or NTP gave one) and the

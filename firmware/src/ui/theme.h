@@ -168,16 +168,36 @@ constexpr int kCountBoxX = 65;
 constexpr int kTimeBoxX = 355;
 constexpr int kCornerBoxY = 83;
 
-// "Geen vliegtuigen in bereik" on the radar, measured from
-// docs/design/schermen/status-geen-vliegtuigen.png. Vertical positions are
-// offsets of the element's center from the screen center. Title and subtitle
-// sit in a box in the background color, like the ring labels, so the rings
-// and the sweep behind them do not run through the text.
-constexpr int kNoAircraftTitleY = 66;      // "Geen vliegtuigen in bereik", Inter 600 20 px, white
-constexpr int kNoAircraftSubtitleY = 89;   // "Binnen 40 km is het stil", Inter 600 15 px, Gedempt
-constexpr int kNoAircraftButtonY = 136;    // "Bereik vergroten", pill of 48 px high
-constexpr int kNoAircraftButtonPadX = 22;  // About 172 px wide with the text
-constexpr int kNoAircraftTextPadX = 6;
+// Notices on the radar (style guide v5, "Meldingen op de radar"): 7d "Geen
+// vliegtuigen in bereik", 7f "Vliegtuigen zoeken" and 7g "Geen gegevens" share
+// one panel under the home point. Positions are offsets of the element's
+// center from the screen center (LV_ALIGN_CENTER), positive is right and down.
+constexpr int kNoticePanelY = 105;
+constexpr int kNoticePanelWidth = 280;  // Background color, covers rings and sweep
+constexpr int kNoticePanelHeight = 122;
+constexpr int kNoticePanelRadius = 24;
+constexpr int kNoticeTitleY = 66;         // Inter 600 20 px
+constexpr int kNoticeWarningTitleX = 15;  // 7g: the title moves right of the triangle
+constexpr int kNoticeWarningIconX = -79;  // 7g: warning triangle, 8 px left of the title
+constexpr int kNoticeWarningIconSize = 22;
+constexpr int kNoticeWarningLineWidth = 2;
+constexpr int kNoticeLineY = 91;          // Second line, Inter 600 15 px
+constexpr int kNoticeButtonY = 136;       // 48 px high, radius 24, 2 px border
+constexpr int kNoticeButtonBorder = 2;
+constexpr int kNoticeButtonWidthNoAircraft = 176;  // "Bereik vergroten"
+constexpr int kNoticeButtonWidthNoData = 130;      // "Opnieuw"
+constexpr int kNoticeSearchY = 136;                // 7f: line with the moving aircraft
+constexpr int kNoticeSearchLineWidth = 156;
+constexpr int kNoticeSearchLineHeight = 2;
+constexpr int kNoticeSearchIconSize = 22;  // Radar icon, heading 90 degrees
+
+// Notice colors, day and night (style guide, "Meldingen op de radar", "Kleuren").
+constexpr uint32_t kNoticeWarningNight = 0x8A7436;    // 7g title and triangle at night
+constexpr uint32_t kNoticeButtonBorderNight = 0x4A5462;
+constexpr uint32_t kNoticeButtonDisabledNight = 0x4A5462;
+constexpr uint32_t kNoticeSearchLineNight = 0x1F262E;
+constexpr uint32_t kNoticeTailDay[4] = {0x4CC9F0, 0x3C9AB9, 0x2B6C82, 0x1A3D4A};
+constexpr uint32_t kNoticeTailNight[4] = {0x6E7785, 0x525964, 0x373C42, 0x1C1E21};
 
 // "Locatie geschat" on the radar (#71), from artboard 7e of the design
 // (StatusLocatie): a pill in Let op at the place of "40 km", the home point in

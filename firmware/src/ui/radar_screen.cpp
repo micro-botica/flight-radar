@@ -7,6 +7,8 @@
 #include "lv_util.h"
 #include "radar_edge_logic.h"
 #include "radar_logic.h"
+#include "radar_notice.h"
+#include "radar_notice_logic.h"
 #include "sweep_logic.h"
 #include "theme.h"
 
@@ -66,15 +68,20 @@ struct LabelMemory {
 LabelMemory lastLabels[kRadarMaxLabels] = {};
 int lastLabelCount = 0;
 
-// "Geen vliegtuigen in bereik": shown when data has arrived but no aircraft
-// is on the radar (radarShowsNoAircraft()).
+// Notices under the home point (radar_notice.h): 7d "Geen vliegtuigen in
+// bereik", 7f "Vliegtuigen zoeken" and 7g "Geen gegevens". Which one shows is
+// decided by radarChooseNotice() in refreshNotices().
 bool hasData = false;
-int shownCount = 0;  // Aircraft on the radar after the last update
+int shownCount = 0;  // Aircraft placed on the radar after the last update
+bool lookingUpPostcode = false;
+bool fetchFailing = false;  // 7g, set by radarSetNoData()
+char noDataLine[48] = "";
+RadarNoticeButton noDataButton = RadarNoticeButton::None;
+RadarSearch search;
+RadarNotice notice = RadarNotice::None;
+bool countKnown = false;
 RadarRangeRequestCallback rangeRequest = nullptr;
-lv_obj_t* noAircraftTitle = nullptr;
-lv_obj_t* noAircraftSubtitle = nullptr;
-lv_obj_t* rangeButton = nullptr;
-lv_obj_t* rangeButtonLabel = nullptr;
+RadarRetryCallback retryRequest = nullptr;
 
 // "Locatie geschat" (#71): the pill, the home point in Let op and the notice
 // card. The card shows for kRadarLocationNoticeMs (radarShowsLocationNotice()).
@@ -364,97 +371,93 @@ void createAircraftPool() {
   }
 }
 
-// A label centered on the screen at `offsetY` from the center, in a box in
-// the background color (see theme::kNoAircraftTitleY).
-lv_obj_t* createStatusLabel(lv_obj_t* parent, const lv_font_t* font, int offsetY) {
-  lv_obj_t* label = lv_label_create(parent);
-  lv_obj_set_style_text_font(label, font, 0);
-  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(label, theme::kRingLabelRadius, 0);
-  lv_obj_set_style_pad_hor(label, theme::kNoAircraftTextPadX, 0);
-  lv_obj_align(label, LV_ALIGN_CENTER, 0, offsetY);
-  passTouches(label);
-  lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
-  return label;
+// Edge info and notices are only touched when something changed; this
+// remembers what updateEdgeInfo() last showed.
+int edgeKey = -1;
+void updateEdgeInfo();
+
+// The button of the notice: "Bereik vergroten" (7d) or "Opnieuw" (7g).
+void onNoticeButton() {
+  if (notice == RadarNotice::NoAircraft) {
+    const int next = radarNextRangeKm(rangeKm);
+    if (rangeRequest != nullptr && next > 0) rangeRequest(next);
+  } else if (notice == RadarNotice::NoData) {
+    if (retryRequest != nullptr && noDataButton == RadarNoticeButton::Enabled) retryRequest();
+  }
 }
 
-void onRangeButtonClicked(lv_event_t*) {
-  const int next = radarNextRangeKm(rangeKm);
-  if (rangeRequest != nullptr && next > 0) rangeRequest(next);
-}
-
-// The message, the range line and the "Bereik vergroten" pill (style guide,
-// buttons: 48 px high, Vlak with a 1 px border in Lijn sterk).
-void createNoAircraft(lv_obj_t* parent) {
-  noAircraftTitle = createStatusLabel(parent, theme::kFontValue, theme::kNoAircraftTitleY);
-  lv_label_set_text(noAircraftTitle, "Geen vliegtuigen in bereik");
-  noAircraftSubtitle = createStatusLabel(parent, theme::kFontSmall, theme::kNoAircraftSubtitleY);
-
-  rangeButton = lv_obj_create(parent);
-  lv_obj_remove_style_all(rangeButton);
-  lv_obj_set_size(rangeButton, LV_SIZE_CONTENT, theme::kButtonHeight);
-  lv_obj_set_style_pad_hor(rangeButton, theme::kNoAircraftButtonPadX, 0);
-  lv_obj_set_style_radius(rangeButton, theme::kButtonRadius, 0);
-  lv_obj_set_style_bg_opa(rangeButton, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(rangeButton, 1, 0);
-  lv_obj_add_flag(rangeButton, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_flag(rangeButton, LV_OBJ_FLAG_GESTURE_BUBBLE);  // Swipes still work
-  lv_obj_clear_flag(rangeButton, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_align(rangeButton, LV_ALIGN_CENTER, 0, theme::kNoAircraftButtonY);
-  lv_obj_add_event_cb(rangeButton, onRangeButtonClicked, LV_EVENT_CLICKED, nullptr);
-  lv_obj_add_flag(rangeButton, LV_OBJ_FLAG_HIDDEN);
-
-  rangeButtonLabel = lv_label_create(rangeButton);
-  lv_obj_set_style_text_font(rangeButtonLabel, theme::kFontButton, 0);
-  lv_label_set_text(rangeButtonLabel, "Bereik vergroten");
-  lv_obj_center(rangeButtonLabel);
-  passTouches(rangeButtonLabel);
-}
-
-// Shows or hides the message for the current data, range and mode.
-void updateNoAircraft() {
-  if (noAircraftTitle == nullptr) return;  // Not created yet
-  const bool shown = radarShowsNoAircraft(hasData, shownCount);
-  const bool canGrow = rangeRequest != nullptr && radarNextRangeKm(rangeKm) > 0;
-  ui::setHidden(noAircraftTitle, !shown);
-  ui::setHidden(noAircraftSubtitle, !shown);
-  ui::setHidden(rangeButton, !shown || !canGrow);
-  if (!shown) return;
-
-  const bool night = labelMode == RadarLabelMode::Night;
-  const lv_color_t box = theme::color(night ? theme::kNightBackground : theme::kBackground);
-  char buf[32];
-  radarNoAircraftSubtitle(rangeKm, buf, sizeof(buf));
-  ui::setText(noAircraftSubtitle, buf);
-  ui::setTextColor(noAircraftTitle, theme::color(night ? theme::kNightText : theme::kTextWhite));
-  ui::setTextColor(noAircraftSubtitle, theme::color(night ? theme::kNightMuted : theme::kMuted));
-  ui::setTextColor(rangeButtonLabel, theme::color(night ? theme::kNightText : theme::kText));
-  lv_obj_set_style_bg_color(noAircraftTitle, box, 0);
-  lv_obj_set_style_bg_color(noAircraftSubtitle, box, 0);
-  lv_obj_set_style_bg_color(rangeButton,
-                            theme::color(night ? theme::kNightBackground : theme::kSurface), 0);
-  lv_obj_set_style_bg_color(rangeButton,
-                            theme::color(night ? theme::kNightRing : theme::kSurface2),
-                            LV_STATE_PRESSED);
-  lv_obj_set_style_border_color(rangeButton,
-                                theme::color(night ? theme::kNightRing : theme::kLineStrong), 0);
-}
-
-// Shows or hides the pill and the notice card.
-void updateLocationNotice() {
+// Decides which notice shows (at most one, radarChooseNotice()) and shows it,
+// with the "Locatie geschat" pill and card and the count top left. Called on
+// every update and by noticeTick(), because 7f and the card also change with
+// time.
+void refreshNotices() {
   if (estimatedPill == nullptr) return;  // Not created yet
+  const uint32_t now = lv_tick_get();
+  const bool night = labelMode == RadarLabelMode::Night;
+  search.update(hasData, shownCount, now);
+  RadarNoticeWants wants;
+  wants.noData = radarShowsNoData(fetchFailing, shownCount);
+  wants.searching = search.shown();
+  wants.locationCard = radarShowsLocationNotice(estimated, noticeShownAtMs, now, false);
+  wants.noAircraft = radarShowsNoAircraft(hasData, shownCount);
+  notice = radarChooseNotice(wants);
+
+  RadarNoticeContent content;
+  char line[48];
+  switch (notice) {
+    case RadarNotice::NoData:
+      content.title = kRadarNoDataTitle;
+      content.warning = true;
+      content.line = noDataLine;
+      content.button = noDataButton;
+      content.buttonText = kRadarNoDataButton;
+      content.buttonWidth = theme::kNoticeButtonWidthNoData;
+      break;
+    case RadarNotice::Searching:
+      content.title = kRadarSearchTitle;
+      radarSearchLineText(search.line(lookingUpPostcode, now), rangeKm, line, sizeof(line));
+      content.line = line;
+      content.searching = true;
+      break;
+    case RadarNotice::NoAircraft:
+      content.title = kRadarNoAircraftTitle;
+      radarNoAircraftSubtitle(rangeKm, line, sizeof(line));
+      content.line = line;
+      content.button = rangeRequest != nullptr && radarNextRangeKm(rangeKm) > 0
+                           ? RadarNoticeButton::Enabled
+                           : RadarNoticeButton::None;
+      content.buttonText = kRadarNoAircraftButton;
+      content.buttonWidth = theme::kNoticeButtonWidthNoAircraft;
+      break;
+    default: break;
+  }
+  const bool panel = notice == RadarNotice::NoData || notice == RadarNotice::Searching ||
+                     notice == RadarNotice::NoAircraft;
+  radarNoticeShow(panel ? &content : nullptr, night);
+
   ui::setHidden(estimatedPill, !estimated);
   ui::setText(noticeTitle, noticeTitleText);
-  ui::setHidden(noticeCard, !radarShowsLocationNotice(estimated, noticeShownAtMs, lv_tick_get(),
-                                                      radarShowsNoAircraft(hasData, shownCount)));
+  ui::setHidden(noticeCard, notice != RadarNotice::LocationCard);
+
+  countKnown = radarCountKnown(hasData, shownCount, search.holding(), wants.noData);
+  const int key = (countKnown ? 1 : 0) | (night ? 2 : 0) | (shownCount << 2);
+  if (key != edgeKey) updateEdgeInfo();
 }
 
-void noticeTick(lv_timer_t*) { updateLocationNotice(); }
+void updateAircraft();
+
+// Every animation step of 7f: moves its aircraft, and lets 7f and the card
+// come and go on time. When 7f was holding back aircraft and goes, they show.
+void noticeTick(lv_timer_t*) {
+  const bool wasHolding = search.holding();
+  refreshNotices();
+  if (wasHolding && !search.holding()) updateAircraft();
+  radarNoticeTick(lv_tick_get());
+}
 
 void onPillClicked(lv_event_t*) {
   noticeShownAtMs = lv_tick_get();
-  updateLocationNotice();
+  refreshNotices();
 }
 
 // The pin in the pill: the top of a circle with two lines down to the tip, and
@@ -571,8 +574,6 @@ void createLocationEstimated(lv_obj_t* parent) {
                     "Pas de postcode aan op je telefoon.");
   passTouches(body);
 
-  lv_timer_create(noticeTick, 250, nullptr);
-  updateLocationNotice();
 }
 
 // Draws the moon: a disc with a smaller disc in the night background cut
@@ -637,9 +638,12 @@ void updateEdgeInfo() {
   ui::setTextColor(timeLabel, theme::color(night ? theme::kNightText : theme::kText2));
   ui::setText(timeLabel, timeText);
 
+  edgeKey = (countKnown ? 1 : 0) | (night ? 2 : 0) | (shownCount << 2);
   char buf[8];
-  radarFormatCount(hasData || shownCount > 0, shownCount, buf, sizeof(buf));
+  radarFormatCount(countKnown, shownCount, buf, sizeof(buf));
   ui::setText(countLabel, buf);
+  // Unknown count: only the icon, in Gedempt (style guide v5).
+  ui::setTextColor(countIcon, theme::color(countKnown ? theme::kText2 : theme::kMuted));
   lv_point_t size;
   lv_txt_get_size(&size, night ? "" : buf, theme::kFontCorner, 0, 0, LV_COORD_MAX,
                   LV_TEXT_FLAG_NONE);
@@ -698,14 +702,20 @@ void updateAircraft() {
                                    widths, lv_font_get_line_height(font), obstacles,
                                    obstacleCount, hints, blips, kRadarMaxAircraft);
   shownCount = n;
-  updateNoAircraft();
-  updateEdgeInfo();
+  refreshNotices();
   lastLabelCount = 0;
   for (int i = 0; i < n && lastLabelCount < kRadarMaxLabels; i++) {
     if (!blips[i].labeled) continue;
     LabelMemory& m = lastLabels[lastLabelCount++];
     memcpy(m.icao, aircraft[blips[i].index].icao, sizeof(m.icao));
     m.left = blips[i].labelLeft;
+  }
+
+  // "Vliegtuigen zoeken" has to stay a little longer: the aircraft wait.
+  if (search.holding()) {
+    for (int i = 0; i < kRadarMaxAircraft; i++) hide(icons[i]);
+    for (int i = 0; i < kRadarMaxLabels; i++) hide(callsigns[i]);
+    return;
   }
 
   int labelsUsed = 0;
@@ -753,10 +763,13 @@ void radarCreate(lv_obj_t* screen) {
   createSweep(radarLayer(RadarLayer::Sweep));
   createRingLabels(radarLayer(RadarLayer::RingLabels));
   createNorth(radarLayer(RadarLayer::EdgeInfo));
-  createNoAircraft(radarLayer(RadarLayer::EdgeInfo));
+  radarNoticeCreate(radarLayer(RadarLayer::EdgeInfo), onNoticeButton);
   createLocationEstimated(radarLayer(RadarLayer::EdgeInfo));
   createEdgeInfo(radarLayer(RadarLayer::EdgeInfo));
   createAircraftPool();
+  // One timer for the notices: the steps of the 7f aircraft (125 ms in the
+  // day, every second tick at night) and the timing of 7f and the card.
+  lv_timer_create(noticeTick, kRadarSearchStepMsDay, nullptr);
   updateAircraft();
 }
 
@@ -782,14 +795,33 @@ void radarSetAircraft(const Aircraft* list, int count) {
 }
 
 void radarSetHasData(bool value) {
+  if (value == hasData) return;
   hasData = value;
-  updateNoAircraft();
-  updateEdgeInfo();
-  updateLocationNotice();
+  // The aircraft may have to wait for "Vliegtuigen zoeken" (or may show now).
+  updateAircraft();
 }
 
+void radarSetLookingUpPostcode(bool value) {
+  if (value == lookingUpPostcode) return;  // Called every loop by the firmware
+  lookingUpPostcode = value;
+  refreshNotices();
+}
+
+void radarSetNoData(bool failing, const char* line, RadarNoticeButton button) {
+  fetchFailing = failing;
+  snprintf(noDataLine, sizeof(noDataLine), "%s", line != nullptr ? line : "");
+  noDataButton = button;
+  refreshNotices();
+}
+
+void radarOnRetry(RadarRetryCallback callback) { retryRequest = callback; }
+
 void radarSetLocationEstimated(bool value, const char* title) {
-  snprintf(noticeTitleText, sizeof(noticeTitleText), "%s", title != nullptr ? title : "");
+  // Called every loop by the firmware: only act on a change. The timer
+  // (noticeTick()) hides the card when its time is up.
+  const char* text = title != nullptr ? title : "";
+  if (value == estimated && strncmp(text, noticeTitleText, sizeof(noticeTitleText) - 1) == 0) return;
+  snprintf(noticeTitleText, sizeof(noticeTitleText), "%s", text);
   if (value != estimated) {
     estimated = value;
     noticeShownAtMs = lv_tick_get();
@@ -797,12 +829,12 @@ void radarSetLocationEstimated(bool value, const char* title) {
     updateLabels();
     updateAircraft();  // The home ring is wider, callsigns keep clear of it
   }
-  updateLocationNotice();
+  refreshNotices();
 }
 
 void radarOnRangeRequest(RadarRangeRequestCallback callback) {
   rangeRequest = callback;
-  updateNoAircraft();
+  refreshNotices();
 }
 
 int radarRingLabelAreas(RadarRect* out, int max) {
