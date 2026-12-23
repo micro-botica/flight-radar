@@ -477,6 +477,18 @@ The panel reads its frame buffer from PSRAM about 44 times a second. The LVGL dr
 | No shift with many aircraft | Range 80 km, many aircraft and the sweep running | The picture stays in place, no stripes |
 | Memory stays enough | Watch `free heap` in the serial log for an hour | It stays well above 50 kB and the board does not restart |
 
+### Sweep tearing (issue #205)
+
+On the board the sweep line sometimes broke into pieces: parts of the line lagged behind the rest. The panel reads its single frame buffer in PSRAM top to bottom, about 44 times a second, while LVGL writes a changed area into it in bands of 20 rows. When the panel passed the sweep area halfway through those writes, that frame showed part of the old and part of the new line (tearing). The firmware now starts the RGB panel itself, so it hears the vsync interrupt of every frame, and writes each band just after the panel has read past it: that frame still shows the old picture there and the next frame shows the whole new one. The timing math is covered by native tests (`scanout_logic.h`, `test_display.cpp`), including a simulated sweep redraw for every vsync phase. The firmware builds with `pio run`; nothing of this runs in the browser preview. Pixel clock (12 MHz) and draw buffers (2 x 20 lines in internal RAM) from issue #173 are unchanged. Still to check in T02 (#102):
+
+| Check | How | Expected |
+|---|---|---|
+| Sweep in one piece | Watch the radar for a few minutes, in the day mode, with and without aircraft (80 km range at a busy time) | The sweep line and its fans stay one straight, connected shape; no part lags behind |
+| Rest of the screen | Swipe between radar, clock, weather and list, open the settings and a detail card | Everything draws as before: no stripes, no wrong colors, touch reacts as fast as before |
+| No shift (issue #173) | Leave the board on the radar for an hour | The picture never jumps sideways |
+
+If the sweep still tears now and then: a redraw only stays in one piece when LVGL renders it within about one frame (23 ms). Note how often it happens and how many aircraft are in range.
+
 ### Panel setup over hardware SPI (issue #149)
 
 The ST7701S panel gets its register setup over the ESP32 SPI hardware (GPIO 2 clock, GPIO 1 data), with reset and chip select on the I/O expander. Verified on the board with a test build: a test image of red, green, blue and white stripes showed the right colors, stable over several resets, and the setup screen shows the Wi-Fi QR code. Still to check with the next release, in T01 (#115):

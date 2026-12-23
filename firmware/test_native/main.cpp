@@ -19,6 +19,7 @@ int main() {
   runListTests();
   runProfileTests();
   runWebPinTests();
+  runDisplayTests();
   runLocationTests();
   runFetchHealthTests();
   if (failures) {

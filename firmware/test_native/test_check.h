@@ -26,5 +26,6 @@ void runStatusTests();  // test_status.cpp
 void runListTests();  // test_list.cpp
 void runProfileTests();  // test_profile.cpp
 void runWebPinTests();  // test_webpin.cpp
+void runDisplayTests();  // test_display.cpp
 void runLocationTests();  // test_location.cpp
 void runFetchHealthTests();  // test_fetch_health.cpp
