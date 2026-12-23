@@ -205,6 +205,20 @@ The rules are covered by native tests in `radar_logic.h`: when the message shows
 | Swipes | Start a swipe on the message or the button | The swipe works as anywhere else on the radar; a plain tap on the button changes the range |
 | Back to the profile range | Switch to another location profile | The radar uses that profile's range again |
 
+## Edge info on the radar (issue #80)
+
+Top left on the radar shows the number of aircraft on the radar: a 16 px aircraft icon and the number, centered together in a 60 x 24 px box at (65, 83). Top right shows the time ("14:32") in a 60 x 24 px box at (355, 83). Both are Space Grotesk 500 20 px in Tekst 2 (style guide, "Radarscherm"). The count is the number of aircraft drawn on the radar, so aircraft on the ground are not counted; it reads "-" until the first data for the current place and range has arrived, and "99+" above 99. The time comes from the same data as the clock screen and reads "--:--" until the time is known. At night (`radarSetLabelMode(RadarLabelMode::Night)`) a moon replaces the icon and the number, and the time is in the night text color. Night mode is not switched on anywhere yet, so the moon can only be checked once night mode exists (natively with `SIM_NIGHT=1`). The labels are only redrawn when their text changes: the time once a minute, the count when the number changes.
+
+The text and layout rules are covered by native tests (`radar_edge_logic.h` in `test_radar.cpp`): the count text ("-", the number, "99+"), icon and number centered together in the box, the moon centered alone, the vertical centering and the time text. The firmware builds with `pio run`; how it looks is checked in the browser preview and on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Count | Look at the radar with a few aircraft in range | Top left an aircraft icon pointing up and the number of aircraft on the radar, light grey, centered under the edge of the screen, well inside the round edge |
+| Same as the clock | Compare the count with the button on the clock screen | The radar shows the same number as `X in de buurt` |
+| Before data | Restart the board and watch the radar | The count reads "-" until the first aircraft data arrives, then the number. The time reads "--:--" until the time is known. |
+| Time | Look at the radar | Top right the time, the same as on the clock screen; it changes with the minute, without flicker elsewhere on the radar |
+| Night | Switch on night mode (once it exists) | A small grey moon top left instead of the icon and number; the time in the darker night color |
+
 ## Radar projection (issue #15)
 
 Turning distance and bearing into a point on the screen is pure math and fully covered by native tests (`radarProject()` in `radar_logic.h`): the four directions, a diagonal, the scale at 20, 40 and 80 km, the edge of the range and aircraft without a position. Distance and bearing themselves come from `aircraftDerive()` (haversine). Nothing is drawn with it yet; the aircraft icons in #17 use it. There are no board checks for this story: whether aircraft appear in the right place on the screen is checked with #17.

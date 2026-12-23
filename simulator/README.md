@@ -56,4 +56,6 @@ SDL_VIDEODRIVER=offscreen SIM_SCREENSHOT=shot.bmp SIM_FRAMES=40 simulator/build/
 
 Add `SIM_WIFI=off` to start with the Wi-Fi router off: after three failed attempts (about 9 s, so a high `SIM_FRAMES`) the screenshot shows `Geen wifi`. Without `SIM_WIFI` the simulated router answers at once and the radar shows; `SIM_WIFI=on` connects with the same short delay as the browser preview.
 
+Add `SIM_NIGHT=1` to show the radar in night mode: only two rings, the sweep line without fans and a moon top left instead of the number of aircraft. The browser preview has no night switch yet.
+
 Add `SIM_SWIPE=left` (or `right`, `up`, `down`) and `SIM_FRAMES=200` to drag across the screen first, so the screenshot shows where one swipe leads.

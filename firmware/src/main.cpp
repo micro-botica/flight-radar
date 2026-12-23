@@ -137,6 +137,7 @@ static void updateClock() {
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+  radarSetClock(data);  // The time top right on the radar
 }
 
 // Aircraft around the active profile. The fetch runs in its own task; here we
