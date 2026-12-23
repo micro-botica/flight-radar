@@ -17,6 +17,7 @@ int main() {
   runAircraftTests();
   runStatusTests();
   runListTests();
+  runProfileTests();
   runLocationTests();
   runFetchHealthTests();
   if (failures) {
