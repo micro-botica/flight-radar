@@ -139,6 +139,7 @@ static void updateClock() {
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+  radarSetClock(data);  // The time top right on the radar
 }
 
 #if !defined(FAKE_AIRCRAFT)

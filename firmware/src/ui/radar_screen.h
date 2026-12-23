@@ -2,6 +2,7 @@
 
 #include <lvgl.h>
 
+#include "clock_logic.h"
 #include "radar_logic.h"
 
 // Radar screen (style guide, "Radarscherm" and "Ringlabels"): four range
@@ -35,8 +36,8 @@ void radarSetRange(int rangeKm);
 
 // Shows the ring labels for day, night or "location estimated" (which labels
 // are visible and their colors). Night also switches the sweep to night: only
-// the line, in the night color, 14 s per revolution. Safe to call before
-// radarCreate().
+// the line, in the night color, 14 s per revolution, and shows a moon instead
+// of the aircraft count. Safe to call before radarCreate().
 void radarSetLabelMode(RadarLabelMode mode);
 
 // Writes the screen areas of the visible ring label boxes into `out` (at most
@@ -67,3 +68,9 @@ void radarSetHasData(bool hasData);
 // hidden when there is no larger range or no callback.
 using RadarRangeRequestCallback = void (*)(int nextRangeKm);
 void radarOnRangeRequest(RadarRangeRequestCallback callback);
+
+// Shows the time top right on the radar ("14:32", "--:--" while the time is
+// unknown), from the same data as the clock screen. Cheap to call every loop:
+// the label is only redrawn when the minute changes. Safe to call before
+// radarCreate().
+void radarSetClock(const ClockData& data);
