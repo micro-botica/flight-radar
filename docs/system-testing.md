@@ -145,6 +145,19 @@ The firmware builds with `pio run` and the ring labels are covered by native tes
 | Home point | Look at the center | White dot with an accent ring around it |
 | Swipes still work | Swipe on the radar, also starting on a ring or label | Swipes work as before (see Screen navigation) |
 
+## Radar sweep (issue #18)
+
+The sweep math is covered by native tests (`sweep_logic.h`): angle from the clock at 6 s and 14 s per revolution, the clock wrapping around, LVGL angles, fan opacity, and the area that is redrawn per step (the slice from the tail of the old fan to the new line, across north, at night only the line, and the whole disc after a long pause). The firmware builds with `pio run`; the drawing itself is only checked in the browser preview. Night mode is not switched on anywhere yet: the sweep follows `radarSetLabelMode(RadarLabelMode::Night)`, so the night check can only be done once night mode exists. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Sweep in the day | Open the radar screen | A 2 px accent line turns clockwise from the center to the outer ring, one revolution in 6 s (time it with a stopwatch over 5 turns: 30 s). Behind the line a faint accent fan of 30 degrees and a slightly brighter one of 12 degrees. |
+| Draw order | Watch the line pass the ring labels, aircraft and callsigns | The line and fans pass under the ring labels, aircraft, callsigns and the N; the rings stay visible through the fans |
+| Smooth | Watch for a minute | The line turns evenly, without jumps, stalls or leftover streaks of the old fan |
+| Speed with traffic | 20 or more aircraft in range (80 km range at a busy time) | The sweep stays smooth and aircraft updates and swipes are not slowed down. If it stutters, note the number of aircraft. |
+| Night | Once night mode exists: switch to night | Only the line, in `#1D3A4A`, no fans, one revolution in 14 s |
+| Other screens | Swipe to the clock and back | The clock and weather screens are not slowed down; the sweep continues where it should be when you return |
+
 ## Aircraft on the radar (issues #17 and #22)
 
 The placement rules are covered by native tests (`radarPlaceAircraft()` in `radar_logic.h`): callsign left or right of the icon, at most 4 callsigns (3 at night), a callsign that moves to the other side of its icon when its own side touches a ring label, the home point, another callsign or another icon or leaves the round screen, its place passed on to the next aircraft when both sides are taken, callsigns that keep their aircraft and side between updates, aircraft on the ground left out, icon size with and without a callsign, and the range. The altitude bands are tested in `altitude_band.h`. The firmware builds with `pio run`; the screen code is only checked in the browser preview, with mock aircraft from `simulator/main.cpp`. On the board the aircraft come from the fetch in #11 (see "Aircraft fetch"). Tracked in #102 (T02).
