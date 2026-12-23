@@ -25,10 +25,11 @@ constexpr int kRetryStepCount = sizeof(kRetryStepsMs) / sizeof(kRetryStepsMs[0])
 constexpr uint32_t kRetryBaseMs = kRetryStepsMs[0];                    // first retry
 constexpr uint32_t kRetryCapMs = kRetryStepsMs[kRetryStepCount - 1];  // longest retry delay
 constexpr uint32_t kMinGapMs = 2UL * 1000UL;           // the server allows 1 request per second
-// The aircraft on the radar stand still between lists. When no new list has
-// arrived for this long they are taken off the radar: at 900 km/h an
-// aircraft flies 7.5 km in 30 s, too far for a radar of 20 km.
-constexpr uint32_t kStaleMs = 30UL * 1000UL;
+// After a 429 without Retry-After (style guide version 6).
+constexpr uint32_t kRateLimitNoHintMs = 2UL * 60UL * 1000UL;
+// How long aircraft stay on the radar without a new list (grey after 30 s,
+// gone after 60 s) is decided by radarAircraftAge() in
+// ui/radar_no_data_logic.h, from kIntervalMs.
 constexpr float kKmPerNm = 1.852f;
 constexpr int kMaxRadiusNm = 250;  // adsb.fi limit for distance queries
 
@@ -83,23 +84,28 @@ class PlaceWatch {
 // (radarSetHasData()), which allows the message "Geen vliegtuigen in bereik"
 // for an empty list. Only with a list for the current place and range
 // (`haveList`) and while fetching works: when the last attempt failed, an
-// empty radar means "we do not know", not "nothing flies" (issue #14; the
-// "Geen gegevens" message itself comes with #174).
+// empty radar means "we do not know", not "nothing flies" (issue #14).
 inline bool radarHasData(bool haveList, fetchhealth::State state) {
   return haveList && !fetchhealth::isFailure(state);
 }
-
-// Whether the aircraft on screen are too old and must go: a list was shown
-// (`ageMs` since it arrived) and no newer one came for kStaleMs.
-inline bool listStale(bool haveList, uint32_t ageMs) { return haveList && ageMs >= kStaleMs; }
 
 // When to fetch: every kIntervalMs; after a failure the fixed steps of
 // kRetryStepsMs (no jitter; honouring
 // Retry-After or the quota reset when rate limited); at once for a new
 // location or range, but never two requests within kMinGapMs and never while
 // rate limited.
-constexpr fetchhealth::Policy kPolicy = {kIntervalMs,    kRetryBaseMs,  kRetryCapMs,
-                                         kMinGapMs,      kRetryStepsMs, kRetryStepCount};
+constexpr fetchhealth::Policy kPolicy = {kIntervalMs,   kRetryBaseMs,    kRetryCapMs,
+                                         kMinGapMs,     kRetryStepsMs,   kRetryStepCount,
+                                         kRateLimitNoHintMs};
+
+// The state of an attempt that got no HTTP answer at all: no internet when
+// the name of the server could not be looked up, or when another server (the
+// weather service) cannot be reached either; otherwise only this server does
+// not answer (issue #14).
+inline fetchhealth::State noAnswerState(bool dnsFailed, bool otherServerReachable) {
+  return dnsFailed || !otherServerReachable ? fetchhealth::State::NoInternet
+                                            : fetchhealth::State::Unreachable;
+}
 
 class Schedule {
  public:
@@ -115,6 +121,9 @@ class Schedule {
     rangeKm_ = rangeKm;
     schedule_.fetched(now, result, waitHintMs, random);
   }
+
+  // "Opnieuw" on the radar: fetch again as soon as the server allows.
+  void retryNow() { schedule_.retryNow(); }
 
   uint32_t waitMs() const { return schedule_.waitMs(); }
   uint32_t retryInMs(uint32_t now) const { return schedule_.retryInMs(now); }

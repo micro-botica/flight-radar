@@ -14,6 +14,7 @@ enum class State : uint8_t {
   Idle,         // Nothing to fetch yet (no location)
   Ok,           // The last request succeeded
   NoNetwork,    // Wi-Fi is down, no request was sent
+  NoInternet,   // Wi-Fi is up, but the internet is not reachable (no DNS, no other server)
   Unreachable,  // Wi-Fi is up, but the server did not answer (DNS, TLS, timeout)
   ServerError,  // The server answered with an error code (not 429)
   RateLimited,  // HTTP 429: too many requests
@@ -26,6 +27,7 @@ inline const char* stateName(State s) {
     case State::Idle: return "idle";
     case State::Ok: return "ok";
     case State::NoNetwork: return "no network";
+    case State::NoInternet: return "no internet";
     case State::Unreachable: return "server unreachable";
     case State::ServerError: return "server error";
     case State::RateLimited: return "rate limited";
@@ -137,6 +139,10 @@ struct Policy {
   // shows round numbers.
   const uint32_t* retryStepsMs = nullptr;
   int retryStepCount = 0;
+  // Wait after a 429 when the server gives no Retry-After (style guide
+  // version 6: 2 min for the aircraft). 0: the normal backoff, at least
+  // kRateLimitMinMs.
+  uint32_t rateLimitNoHintMs = 0;
 };
 
 // Exponential backoff with a cap and jitter: retryBaseMs, then twice that,
@@ -166,6 +172,7 @@ class Backoff {
       delay -= random % (delay / 4 + 1);
     }
     if (result == State::RateLimited) {
+      if (retryAfterMs == 0 && delay < policy_.rateLimitNoHintMs) delay = policy_.rateLimitNoHintMs;
       if (delay < kRateLimitMinMs) delay = kRateLimitMinMs;
       if (retryAfterMs > kMaxRetryAfterMs) retryAfterMs = kMaxRetryAfterMs;
       if (retryAfterMs > delay) delay = retryAfterMs;
@@ -181,7 +188,8 @@ class Backoff {
 // Decides when the next request is due: intervalMs after a success, the
 // backoff delay after a failure. A new target (another place or range) is
 // fetched at once, but never sooner than minGapMs after the previous request
-// and never while the server asked us to wait (429).
+// and never while the server asked us to wait (429). retryNow() does the same
+// for the "Opnieuw" button of "Geen gegevens" (#14).
 class Schedule {
  public:
   explicit Schedule(const Policy& policy) : policy_(policy), backoff_(policy) {}
@@ -190,14 +198,22 @@ class Schedule {
   bool due(uint32_t now, bool moved) const {
     if (!started_) return true;
     const uint32_t since = now - last_;
-    if (moved && !rateLimited_) return since >= policy_.minGapMs;
+    if ((moved || retryNow_) && !rateLimited_) return since >= policy_.minGapMs;
     return since >= wait_;
+  }
+
+  // The user asked to try again now: the next request is due as soon as
+  // minGapMs has passed since the previous one. Ignored before the first
+  // request and while rate limited (the server asked us to wait).
+  void retryNow() {
+    if (started_ && !rateLimited_) retryNow_ = true;
   }
 
   // Records the result of a request that ended at `now`.
   void fetched(uint32_t now, State result, uint32_t retryAfterMs, uint32_t random) {
     started_ = true;
     last_ = now;
+    retryNow_ = false;
     rateLimited_ = result == State::RateLimited;
     if (result == State::Ok) {
       backoff_.reset();
@@ -212,7 +228,8 @@ class Schedule {
   uint32_t retryInMs(uint32_t now) const {
     if (!started_) return 0;
     const uint32_t since = now - last_;
-    return since >= wait_ ? 0 : wait_ - since;
+    const uint32_t wait = retryNow_ && policy_.minGapMs < wait_ ? policy_.minGapMs : wait_;
+    return since >= wait ? 0 : wait - since;
   }
   int failures() const { return backoff_.failures(); }
 
@@ -221,6 +238,7 @@ class Schedule {
   Backoff backoff_;
   bool started_ = false;
   bool rateLimited_ = false;
+  bool retryNow_ = false;
   uint32_t last_ = 0;
   uint32_t wait_ = 0;
 };

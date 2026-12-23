@@ -193,6 +193,9 @@ constexpr int kNoticeSearchIconSize = 22;  // Radar icon, heading 90 degrees
 
 // Notice colors, day and night (style guide, "Meldingen op de radar", "Kleuren").
 constexpr uint32_t kNoticeWarningNight = 0x8A7436;    // 7g title and triangle at night
+// Aircraft, callsigns and count without new data for 30 s, at night (style
+// guide, "Vliegtuigen zonder nieuwe gegevens"); by day they use kMuted.
+constexpr uint32_t kStaleNight = 0x4A5462;
 constexpr uint32_t kNoticeButtonBorderNight = 0x4A5462;
 constexpr uint32_t kNoticeButtonDisabledNight = 0x4A5462;
 constexpr uint32_t kNoticeSearchLineNight = 0x1F262E;

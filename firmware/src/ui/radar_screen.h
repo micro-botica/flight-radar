@@ -75,9 +75,17 @@ void radarSetLookingUpPostcode(bool lookingUp);
 // "Geen gegevens" (7g, #14): fetching fails. Shows when `failing` is true and
 // no aircraft are left on the radar, above all other notices, with `line`
 // (for example "Geen internet, opnieuw over 30 s") and an "Opnieuw" button
-// that is hidden, tappable or disabled. Call it again to update the line, and
-// with false once fetching works again. Safe to call before radarCreate().
+// that is hidden, tappable or disabled. radarNoDataView() in
+// radar_no_data_logic.h decides all three. Call it again to update the line
+// (cheap: only a change redraws), and with false once fetching works again.
+// Safe to call before radarCreate().
 void radarSetNoData(bool failing, const char* line, RadarNoticeButton button);
+
+// No new aircraft data for a while (style guide, "Vliegtuigen zonder nieuwe
+// gegevens", rules in radar_no_data_logic.h): the aircraft, their callsigns
+// and the count top left are drawn in Gedempt until fresh data arrives. Safe
+// to call before radarCreate().
+void radarSetStale(bool stale);
 
 // Called when "Opnieuw" of "Geen gegevens" is tapped (only while enabled).
 using RadarRetryCallback = void (*)();

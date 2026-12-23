@@ -75,6 +75,7 @@ bool hasData = false;
 int shownCount = 0;  // Aircraft placed on the radar after the last update
 bool lookingUpPostcode = false;
 bool fetchFailing = false;  // 7g, set by radarSetNoData()
+bool stale = false;  // Aircraft, callsigns and count in Gedempt (radarSetStale())
 char noDataLine[48] = "";
 RadarNoticeButton noDataButton = RadarNoticeButton::None;
 RadarSearch search;
@@ -375,6 +376,10 @@ void createAircraftPool() {
 // remembers what updateEdgeInfo() last showed.
 int edgeKey = -1;
 void updateEdgeInfo();
+int currentEdgeKey() {
+  const bool night = labelMode == RadarLabelMode::Night;
+  return (countKnown ? 1 : 0) | (night ? 2 : 0) | (stale ? 4 : 0) | (shownCount << 3);
+}
 
 // The button of the notice: "Bereik vergroten" (7d) or "Opnieuw" (7g).
 void onNoticeButton() {
@@ -440,8 +445,7 @@ void refreshNotices() {
   ui::setHidden(noticeCard, notice != RadarNotice::LocationCard);
 
   countKnown = radarCountKnown(hasData, shownCount, search.holding(), wants.noData);
-  const int key = (countKnown ? 1 : 0) | (night ? 2 : 0) | (shownCount << 2);
-  if (key != edgeKey) updateEdgeInfo();
+  if (currentEdgeKey() != edgeKey) updateEdgeInfo();
 }
 
 void updateAircraft();
@@ -638,12 +642,16 @@ void updateEdgeInfo() {
   ui::setTextColor(timeLabel, theme::color(night ? theme::kNightText : theme::kText2));
   ui::setText(timeLabel, timeText);
 
-  edgeKey = (countKnown ? 1 : 0) | (night ? 2 : 0) | (shownCount << 2);
+  edgeKey = currentEdgeKey();
   char buf[8];
   radarFormatCount(countKnown, shownCount, buf, sizeof(buf));
   ui::setText(countLabel, buf);
-  // Unknown count: only the icon, in Gedempt (style guide v5).
-  ui::setTextColor(countIcon, theme::color(countKnown ? theme::kText2 : theme::kMuted));
+  // Unknown count: only the icon, in Gedempt (style guide v5). No new data
+  // for a while: icon and number in Gedempt (style guide v6).
+  const lv_color_t countColor =
+      theme::color(countKnown && !stale ? theme::kText2 : theme::kMuted);
+  ui::setTextColor(countIcon, countColor);
+  ui::setTextColor(countLabel, countColor);
   lv_point_t size;
   lv_txt_get_size(&size, night ? "" : buf, theme::kFontCorner, 0, 0, LV_COORD_MAX,
                   LV_TEXT_FLAG_NONE);
@@ -730,7 +738,10 @@ void updateAircraft() {
     const Aircraft& a = aircraft[b.index];
     IconState& state = iconStates[i];
     state.headingDeg = static_cast<float>(a.trackDeg);
-    state.color = theme::aircraftColor(a, night);
+    // No new data for a while: grey (style guide, "Vliegtuigen zonder nieuwe
+    // gegevens").
+    state.color = stale ? theme::color(night ? theme::kStaleNight : theme::kMuted)
+                        : theme::aircraftColor(a, night);
     state.size = b.iconSize;
     lv_obj_set_pos(obj, b.x - half, b.y - half);
     lv_obj_invalidate(obj);  // Heading, color or size may have changed
@@ -739,8 +750,9 @@ void updateAircraft() {
     if (b.labeled && labelsUsed < kRadarMaxLabels) {
       lv_obj_t* label = callsigns[labelsUsed++];
       lv_label_set_text(label, a.callsign);
-      lv_obj_set_style_text_color(label, theme::color(night ? theme::kNightText : theme::kText),
-                                  0);
+      const uint32_t text = stale ? (night ? theme::kStaleNight : theme::kMuted)
+                                  : (night ? theme::kNightText : theme::kText);
+      lv_obj_set_style_text_color(label, theme::color(text), 0);
       lv_obj_set_pos(label, b.label.x1, b.label.y1);
       show(label);
     }
@@ -808,10 +820,22 @@ void radarSetLookingUpPostcode(bool value) {
 }
 
 void radarSetNoData(bool failing, const char* line, RadarNoticeButton button) {
+  // Called every loop by the firmware: only act on a change.
+  const char* text = line != nullptr ? line : "";
+  if (failing == fetchFailing && button == noDataButton &&
+      strncmp(text, noDataLine, sizeof(noDataLine) - 1) == 0) {
+    return;
+  }
   fetchFailing = failing;
-  snprintf(noDataLine, sizeof(noDataLine), "%s", line != nullptr ? line : "");
+  snprintf(noDataLine, sizeof(noDataLine), "%s", text);
   noDataButton = button;
   refreshNotices();
+}
+
+void radarSetStale(bool value) {
+  if (value == stale) return;  // Called every loop by the firmware
+  stale = value;
+  updateAircraft();  // Colors of the aircraft and callsigns, and the count
 }
 
 void radarOnRetry(RadarRetryCallback callback) { retryRequest = callback; }

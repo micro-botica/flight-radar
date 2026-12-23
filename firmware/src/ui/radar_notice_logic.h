@@ -1,6 +1,6 @@
 #pragma once
 
-// Pure rules for the notices on the radar (style guide v5, "Meldingen op de
+// Pure rules for the notices on the radar (style guide v6, "Meldingen op de
 // radar"): which notice shows when, the texts, the timing that keeps "Vliegtuigen
 // zoeken" from flashing, and the steps of its little aircraft. Free of LVGL so
 // it can be tested on a PC.
@@ -14,6 +14,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+
+// The button of a notice.
+enum class RadarNoticeButton : uint8_t {
+  None,
+  Enabled,
+  Disabled,  // Shown but not tappable, text in the disabled color (7g during a retry)
+};
 
 // In order of priority: the first one that applies shows.
 enum class RadarNotice : uint8_t {

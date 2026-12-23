@@ -25,6 +25,7 @@
 #include "ui/display.h"
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
+#include "ui/radar_no_data_logic.h"
 #include "ui/radar_screen.h"
 #include "ui/status_screen.h"
 #include "ui/weather_screen.h"
@@ -238,12 +239,19 @@ static void clearAircraft() {
   aircraftList.total = 0;
   radarSetAircraft(aircraftList.items, 0);
   radarSetHasData(false);  // No "no aircraft" message while the new list loads.
+  radarSetStale(false);
   listScreenClear();
   aircraftInRange = -1;
 }
 
-// When the last list arrived, to take old aircraft off the radar (#14).
+// When the last list arrived, to grey out and then take off old aircraft (#14).
 static fetchhealth::Health aircraftHealth;
+
+// "Opnieuw" in "Geen gegevens" (#14): fetch again now.
+static void onRetryAircraft() {
+  Serial.println("Aircraft: Opnieuw tapped");
+  aircraftClient.retryNow();
+}
 #endif
 
 // Aircraft around the active profile. The fetch runs in its own task; here we
@@ -272,29 +280,48 @@ static void updateAircraft() {
     aircraftHealth.forget();
   }
   aircraftClient.setTarget(wifi.isConnected(), home.valid, home.lat, home.lon, rangeKm);
-  const fetchhealth::State state = aircraftClient.status().state;
-  static bool failing = false;  // The last attempt failed (see below)
-  if (!aircraftClient.takeList(aircraftList)) {
-    // Fetching fails (no Wi-Fi, server unreachable, rate limited): an empty
-    // radar no longer means "nothing flies", so no "Geen vliegtuigen in
-    // bereik" (#14). The aircraft stay for now.
-    const bool nowFailing = fetchhealth::isFailure(state);
-    if (nowFailing && !failing) radarSetHasData(false);
-    failing = nowFailing;
-    // No new list for kStaleMs: the aircraft on screen stand still and are
-    // too far from their real position by now, so they go.
-    if (aircraftfetch::listStale(aircraftHealth.everOk(), aircraftHealth.ageMs(millis()))) {
+  // "Geen gegevens" (7g, #14): the reason, the countdown and the button follow
+  // from what the fetch task reports (rules in radar_no_data_logic.h). The
+  // radar shows it once no aircraft are left. The list is taken first: a
+  // list and its state "ok" are set together, so they always agree here.
+  const bool gotList = aircraftClient.takeList(aircraftList);
+  const AircraftClient::Status status = aircraftClient.status();
+  RadarFetchStatus fetch;
+  fetch.state = status.state;
+  fetch.attempting = status.attempting;
+  fetch.fetchingForMs = status.fetchingForMs;
+  fetch.retryInMs = status.retryInMs;
+  const RadarNoDataView noData = radarNoDataView(fetch);
+  radarSetNoData(noData.failing, noData.line, noData.button);
+  static bool failing = false;  // Fetching fails (see below)
+  if (!gotList) {
+    // Fetching fails (no internet, no answer, rate limited, or 8 s without
+    // an answer): an empty radar no longer means "nothing flies", so no
+    // "Geen vliegtuigen in bereik" (#14). The aircraft stay for now.
+    if (noData.failing && !failing) {
+      radarSetHasData(false);
+      Serial.printf("Aircraft: Geen gegevens (%s)\n", fetchhealth::stateName(status.state));
+    }
+    failing = noData.failing;
+    // No new list: the aircraft on screen stand still and drift away from
+    // their real position. Grey after 30 s, off the radar after 60 s (style
+    // guide, "Vliegtuigen zonder nieuwe gegevens").
+    const RadarAircraftAge age = radarAircraftAge(
+        aircraftHealth.everOk(), aircraftHealth.ageMs(millis()), aircraftfetch::kIntervalMs);
+    radarSetStale(age == RadarAircraftAge::Grey);
+    if (age == RadarAircraftAge::Gone) {
       Serial.printf("Aircraft: no new list for %lu s (%s), radar cleared\n",
-                    (unsigned long)(aircraftfetch::kStaleMs / 1000), fetchhealth::stateName(state));
+                    (unsigned long)(radarGoneAfterMs(aircraftfetch::kIntervalMs) / 1000),
+                    fetchhealth::stateName(status.state));
       clearAircraft();
       aircraftHealth.forget();
     }
     return;
   }
   aircraftHealth.set(fetchhealth::State::Ok, millis());
-  const fetchhealth::State after = aircraftClient.status().state;
-  failing = fetchhealth::isFailure(after);
-  hasData = aircraftfetch::radarHasData(true, after);
+  radarSetStale(false);
+  failing = noData.failing;
+  hasData = aircraftfetch::radarHasData(true, status.state);
 #endif
   radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
   listScreenSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
@@ -364,6 +391,9 @@ void setup() {
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
   radarOnRangeRequest(onRangeRequest);
+#if !defined(FAKE_AIRCRAFT)
+  radarOnRetry(onRetryAircraft);
+#endif
   if (showSetup) setupPortal.begin(saveSetup);
   statusScreenOnRetry(retryWifi);
   statusScreenOnSetup(openSetup);

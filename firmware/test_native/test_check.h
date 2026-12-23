@@ -27,3 +27,4 @@ void runListTests();  // test_list.cpp
 void runLocationTests();  // test_location.cpp
 void runFetchHealthTests();  // test_fetch_health.cpp
 void runBackgroundTests();  // test_background.cpp
+void runNoDataTests();  // test_no_data.cpp

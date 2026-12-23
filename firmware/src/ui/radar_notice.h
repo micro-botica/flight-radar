@@ -2,6 +2,8 @@
 
 #include <lvgl.h>
 
+#include "radar_notice_logic.h"
+
 // One notice on the radar, under the home point (style guide v5, "Meldingen
 // op de radar"). The three notices 7d "Geen vliegtuigen in bereik", 7f
 // "Vliegtuigen zoeken" and 7g "Geen gegevens" use this same component: a
@@ -9,12 +11,6 @@
 // sweep, a title, a second line, and below that either a button or the line
 // with the moving aircraft of 7f. Which notice shows when is decided by the
 // radar with radar_notice_logic.h; this file only draws.
-
-enum class RadarNoticeButton {
-  None,
-  Enabled,
-  Disabled,  // Shown but not tappable, text in the disabled color (7g during a retry)
-};
 
 struct RadarNoticeContent {
   const char* title = "";

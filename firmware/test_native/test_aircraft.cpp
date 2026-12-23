@@ -200,10 +200,45 @@ static void testAircraftFetch() {
     CHECK(r.waitMs() == kIntervalMs);
     r.fetched(t + kIntervalMs, 52.4f, 4.8f, 40, State::BadData, 0, 12345);
     CHECK(r.waitMs() == 10000);
-    // 429 waits at least a minute, also at the first step.
+    // 429 without Retry-After waits 2 minutes (style guide version 6), with
+    // Retry-After what the server asks, at least a minute.
     r.fetched(t + 30000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);
+    CHECK(r.waitMs() == kRateLimitNoHintMs);
+    CHECK(r.waitMs() == 120000);
+    r.fetched(t + 200000, 52.4f, 4.8f, 40, State::RateLimited, 90000, 0);
+    CHECK(r.waitMs() == 90000);
+    r.fetched(t + 400000, 52.4f, 4.8f, 40, State::RateLimited, 5000, 0);
     CHECK(r.waitMs() == fetchhealth::kRateLimitMinMs);
   }
+
+  // "Opnieuw": the next attempt starts at once, but not within kMinGapMs of
+  // the previous one and not while rate limited.
+  {
+    Schedule r;
+    r.retryNow();  // Before the first request: nothing to do
+    CHECK(r.due(0, 52.4f, 4.8f, 40));
+    r.fetched(1000, 52.4f, 4.8f, 40, State::Unreachable);
+    r.fetched(11000, 52.4f, 4.8f, 40, State::Unreachable);  // Now 30 s
+    CHECK(!r.due(12000, 52.4f, 4.8f, 40));
+    CHECK(r.retryInMs(12000) == 29000);
+    r.retryNow();
+    CHECK(r.retryInMs(12000) == 1000);  // Rest of kMinGapMs
+    CHECK(!r.due(12000, 52.4f, 4.8f, 40));
+    CHECK(r.due(11000 + kMinGapMs, 52.4f, 4.8f, 40));
+    r.fetched(14000, 52.4f, 4.8f, 40, State::Unreachable);  // Failed again: 60 s
+    CHECK(r.waitMs() == 60000);
+    CHECK(!r.due(14000 + kMinGapMs, 52.4f, 4.8f, 40));  // The retry was used
+    r.fetched(80000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);
+    r.retryNow();
+    CHECK(!r.due(80000 + kMinGapMs, 52.4f, 4.8f, 40));
+    CHECK(r.retryInMs(80000 + kMinGapMs) == 120000 - kMinGapMs);
+  }
+
+  // No HTTP answer: no internet when the name could not be looked up or the
+  // weather service cannot be reached either.
+  CHECK(noAnswerState(true, true) == State::NoInternet);
+  CHECK(noAnswerState(false, false) == State::NoInternet);
+  CHECK(noAnswerState(false, true) == State::Unreachable);
 
   // The radar may say "Geen vliegtuigen in bereik" only with a list and
   // while fetching works.
@@ -212,11 +247,8 @@ static void testAircraftFetch() {
   CHECK(!radarHasData(true, State::NoNetwork));
   CHECK(!radarHasData(true, State::RateLimited));
   CHECK(!radarHasData(true, State::BadData));
+  CHECK(!radarHasData(true, State::NoInternet));
   CHECK(radarHasData(true, State::Idle));
-  // Aircraft go kStaleMs after the last list.
-  CHECK(!listStale(true, kStaleMs - 1));
-  CHECK(listStale(true, kStaleMs));
-  CHECK(!listStale(false, kStaleMs * 10));
 
   // Same place within about 1 km (rounding of the same postcode).
   CHECK(samePlace(52.4f, 4.8f, 52.405f, 4.795f));

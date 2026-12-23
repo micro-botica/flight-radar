@@ -1,8 +1,10 @@
 #include "aircraft_client.h"
 
 #include <Arduino.h>
+#include <WiFi.h>
 
 #include "data/https_get.h"
+#include "data/weather_core.h"
 
 namespace {
 
@@ -10,6 +12,18 @@ constexpr uint32_t kTaskStackBytes = 12 * 1024;  // TLS needs a large stack
 constexpr UBaseType_t kTaskPriority = 1;         // Same as loop(), below Wi-Fi
 constexpr uint32_t kPollMs = 250;                // How often the task checks the schedule
 constexpr size_t kMaxBodyBytes = 512 * 1024;     // Far above the ~100 kB of a busy 80 km answer
+constexpr int32_t kProbeTimeoutMs = 3000;        // Connect to the other server, see below
+
+// "Geen internet" or "Geen antwoord" (#14): when adsb.fi gave no answer at
+// all, try to open a connection to the weather service, which the board uses
+// anyway. Only a TCP connect, no TLS and no request. When that fails too, the
+// internet is down rather than adsb.fi.
+bool otherServerReachable() {
+  WiFiClient probe;
+  const bool ok = probe.connect(weathercore::kHost, 443, kProbeTimeoutMs) == 1;
+  probe.stop();
+  return ok;
+}
 
 }  // namespace
 
@@ -51,6 +65,13 @@ bool AircraftClient::takeList(AircraftList& out) {
   return fresh;
 }
 
+void AircraftClient::retryNow() {
+  if (lock_ == nullptr) return;
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  retryRequested_ = true;
+  xSemaphoreGive(lock_);
+}
+
 AircraftClient::Status AircraftClient::status() {
   Status out;
   if (lock_ == nullptr) return out;
@@ -60,6 +81,7 @@ AircraftClient::Status AircraftClient::status() {
   out.quotaLimit = quota_.limit;
   out.quotaRemaining = quota_.remaining;
   out.fetchingForMs = fetching_ ? millis() - fetchStart_ : 0;
+  out.attempting = attempting_ || retryRequested_;
   xSemaphoreGive(lock_);
   return out;
 }
@@ -80,12 +102,21 @@ void AircraftClient::run() {
     vTaskDelay(pdMS_TO_TICKS(kPollMs));
     xSemaphoreTake(lock_, portMAX_DELAY);
     const Target target = target_;
+    // "Opnieuw": the schedule makes the next request due at once (or after
+    // the minimum gap). Ignored while rate limited.
+    const bool retry = retryRequested_ && target.active;
+    if (retry) schedule_.retryNow();
+    retryRequested_ = false;
     xSemaphoreGive(lock_);
+    if (retry) Serial.println("Aircraft: retry requested");
     if (!target.active) {
       setState(target.wifi ? State::Idle : State::NoNetwork, millis());
       continue;
     }
     if (!schedule_.due(millis(), target.lat, target.lon, target.rangeKm)) continue;
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    attempting_ = true;
+    xSemaphoreGive(lock_);
 
     const uint32_t start = millis();
     uint32_t retryAfterMs = 0;
@@ -99,6 +130,7 @@ void AircraftClient::run() {
                       fetchhealth::waitHintMs(scheduled, retryAfterMs, quota), esp_random());
     if (quota.known()) quota_ = quota;
     fetching_ = false;
+    attempting_ = false;
     xSemaphoreGive(lock_);
 
     if (answer == State::Ok) {
@@ -162,6 +194,19 @@ fetchhealth::State AircraftClient::fetch(const Target& target, AircraftList& out
                                     request.header("x-ratelimit-remaining").c_str(),
                                     request.header("x-ratelimit-reset").c_str());
     retryAfterMs = fetchhealth::parseRetryAfterMs(request.header("Retry-After").c_str());
+  }
+  // No HTTP answer at all: is it adsb.fi or the internet? A failed name
+  // lookup means no internet. A too large answer or our own lock are no
+  // network problems and stay "Geen antwoord".
+  if (code == HttpsGet::kErrorDns) {
+    Serial.println("Aircraft: name lookup failed, no internet");
+    return aircraftfetch::noAnswerState(true, false);
+  }
+  if (code <= 0 && code != HttpsGet::kErrorTooLarge && code != HttpsGet::kErrorBusy) {
+    Serial.printf("Aircraft: HTTP %d after %lu ms\n", code, (unsigned long)request.elapsedMs());
+    const bool other = otherServerReachable();
+    Serial.printf("Aircraft: weather service %s\n", other ? "reachable" : "not reachable either");
+    return aircraftfetch::noAnswerState(false, other);
   }
   bool ok = false;
   if (code == HTTP_CODE_OK) {

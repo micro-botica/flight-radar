@@ -8,10 +8,11 @@
 #include "data/fetch_health.h"
 
 // Fetches the aircraft around the active location from adsb.fi every 10 s
-// (aircraftfetch::kIntervalMs). After a failure it backs off exponentially;
-// on HTTP 429, or when a server reports a used-up quota in x-ratelimit-*
-// headers (adsb.lol does, adsb.fi sends none), it waits for Retry-After or the
-// quota reset (issue #14).
+// (aircraftfetch::kIntervalMs). After a failure it tries again after 10 s,
+// 30 s, 60 s and then every 2 minutes (style guide version 6); on HTTP 429,
+// or when a server reports a used-up quota in x-ratelimit-* headers (adsb.lol
+// does, adsb.fi sends none), it waits for Retry-After or the quota reset, and
+// 2 minutes without either (issue #14).
 //
 // The HTTPS request blocks until the answer is in (at most
 // fetchbudget::kAttemptMs, see HttpsGet), so it runs in its own
@@ -32,9 +33,14 @@ class AircraftClient {
   // since the last call; returns false otherwise (out is left alone).
   bool takeList(AircraftList& out);
 
-  // What the client is doing, for the radar and a future "Geen gegevens"
-  // message (#174): the state of the last attempt, the time until the next
-  // try and the quota of the last answer (-1 when not reported).
+  // "Opnieuw" on the radar (#14): try again as soon as the server allows
+  // (aircraftfetch::kMinGapMs after the previous request), not while rate
+  // limited.
+  void retryNow();
+
+  // What the client is doing, for "Geen gegevens" on the radar (#14): the
+  // state of the last attempt, the time until the next try and the quota of
+  // the last answer (-1 when not reported).
   struct Status {
     fetchhealth::State state = fetchhealth::State::Idle;
     uint32_t retryInMs = 0;
@@ -44,6 +50,9 @@ class AircraftClient {
     // runs. Past fetchbudget::kAttemptMs (8 s) the screen can show "no
     // answer" without waiting for the request to return (issue #190).
     uint32_t fetchingForMs = 0;
+    // An attempt runs now (also while it waits for its turn), or retryNow()
+    // asked for one that has not started yet.
+    bool attempting = false;
   };
   Status status();
 
@@ -71,5 +80,7 @@ class AircraftClient {
   fetchhealth::Health health_;        // Written by the task, read under lock_
   fetchhealth::Quota quota_;          // Written by the task, read under lock_
   bool fetching_ = false;             // Written by the task, read under lock_
+  bool attempting_ = false;           // Written by the task, read under lock_
+  bool retryRequested_ = false;       // Written by loop(), taken by the task, under lock_
   uint32_t fetchStart_ = 0;           // Written by the task, read under lock_
 };
