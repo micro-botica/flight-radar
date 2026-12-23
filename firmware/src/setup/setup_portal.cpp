@@ -6,6 +6,7 @@
 #include <DNSServer.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_random.h>
 
 #include "portal_pages.h"
 
@@ -23,22 +24,45 @@ void SetupPortal::begin(DoneCallback onDone) {
   uint8_t mac[6];
   WiFi.macAddress(mac);
   apName_ = portal::apName(mac);
-  WiFi.softAP(apName_.c_str());  // open network, no password
+
+  // A public-looking address instead of the default 192.168.4.1: Android
+  // ignores captive portals whose DNS answer is a private address.
+  const uint8_t* ip = portal::kApIp;
+  IPAddress apIp(ip[0], ip[1], ip[2], ip[3]);
+  if (!WiFi.softAPConfig(apIp, apIp, IPAddress(255, 255, 255, 0))) {
+    Serial.println("Setup portal: softAPConfig failed, using the default address");
+  }
+  // A new WPA2 password every time the portal starts, from the hardware
+  // random number generator. It is truly random here because the radio is
+  // already on (WiFi.mode above). The password is shown on the screen and in
+  // the QR code, never in the serial log.
+  password_ = portal::makePassword([]() { return esp_random(); });
+  if (!WiFi.softAP(apName_.c_str(), password_.c_str())) {
+    Serial.println("Setup portal: starting the access point failed");
+  }
   delay(100);
+  address_ = WiFi.softAPIP().toString().c_str();
+  url_ = portal::portalUrl(address_);
 
   // Answer every DNS lookup with our own address: phones then detect the
-  // captive portal and open the setup page by themselves.
+  // captive portal and open the setup page by themselves. A short TTL keeps
+  // phones from caching these fake answers after setup.
+  dns.setTTL(1);
   dns.start(53, "*", WiFi.softAPIP());
 
   server.on("/", [this]() { handleRoot(); });
   server.on("/save", HTTP_POST, [this]() { handleSave(); });
-  server.onNotFound([this]() { handleRedirect(); });  // probe URLs of iOS/Android/Windows
+  // Connectivity checks of Android, iOS, Windows and Firefox: redirecting
+  // them tells the system there is a captive portal.
+  for (const char* path : portal::kProbePaths) {
+    server.on(path, [this]() { handleRedirect(); });
+  }
+  server.onNotFound([this]() { handleRedirect(); });  // any other host or path
   server.begin();
 
   refreshScan();
   active_ = true;
-  Serial.printf("Setup portal: %s at %s\n", apName_.c_str(),
-                WiFi.softAPIP().toString().c_str());
+  Serial.printf("Setup portal: %s at %s, with a password\n", apName_.c_str(), url_.c_str());
 }
 
 void SetupPortal::refreshScan() {
@@ -71,7 +95,10 @@ void SetupPortal::handleSave() {
 }
 
 void SetupPortal::handleRedirect() {
-  server.sendHeader("Location", "http://192.168.4.1/", true);
+  server.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  server.sendHeader("Pragma", "no-cache");
+  server.sendHeader("Expires", "-1");
+  server.sendHeader("Location", url_.c_str(), true);
   server.send(302, "text/plain", "");
 }
 
@@ -87,6 +114,7 @@ void SetupPortal::update() {
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_STA);
     active_ = false;
+    password_.clear();  // the access point is gone, the password is of no use
     if (onDone_) onDone_(pending);
   }
 }
