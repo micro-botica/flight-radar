@@ -236,4 +236,20 @@ constexpr int kStatusLineSpace = 4;           // Extra space between text lines
 constexpr int kIconSize = 16;  // Home and aircraft icons next to text
 constexpr int kIconGap = 8;
 
+// List screen "In de buurt", measured from docs/design/schermen/lijst.png.
+// Rows, scroll bar arc and their positions are in list_logic.h.
+constexpr int kListCloseY = 19;          // Top of the 48 px round close button
+constexpr int kListCloseCross = 14;      // The X inside it, 2 px lines
+constexpr int kListTitleY = 75;          // Top of the title row (26 px high)
+constexpr int kListTitleHeight = 26;
+constexpr int kListTitleGap = 10;        // Between title and count badge
+constexpr int kListBadgePadX = 9;
+constexpr int kListIconCircle = 36;      // Round surface behind the icon
+constexpr int kListIconCircleX = 6;      // From the left of the row
+constexpr int kListIconSize = 20;
+constexpr int kListTextX = 56;           // Callsign and detail line
+constexpr int kListCallsignY = 9;
+constexpr int kListDetailY = 32;
+constexpr int kListDistancePadRight = 6;
+
 }  // namespace theme
