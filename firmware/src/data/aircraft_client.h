@@ -18,7 +18,8 @@ class AircraftClient {
 
   // Call from loop(). The client only fetches while Wi-Fi is up and the
   // active profile has coordinates. A new location or range triggers a
-  // fetch right away.
+  // fetch right away. A list for the previous location that was not taken
+  // yet, or that was still being fetched, is dropped.
   void setTarget(bool wifiConnected, bool hasLocation, float lat, float lon, int rangeKm);
 
   // Copies the newest list into `out` and returns true when a fetch finished
