@@ -4,9 +4,7 @@
 
 #include "data/geocoder.h"
 
-namespace {
-
-String esc(const String& in) {
+String webEscape(const String& in) {
   String out;
   out.reserve(in.length() + 8);
   for (size_t i = 0; i < in.length(); i++) {
@@ -22,6 +20,10 @@ String esc(const String& in) {
   }
   return out;
 }
+
+namespace {
+
+String esc(const String& in) { return webEscape(in); }
 
 // Dutch postcode: 4 digits and 2 letters, with an optional space.
 // Normalised to "1234 AB".
@@ -91,7 +93,7 @@ void ProfileWeb::update(bool wifiConnected) {
   if (running_) server_.handleClient();
 }
 
-void ProfileWeb::sendPage(const String& title, const String& body, int status) {
+String webPage(const String& title, const String& body) {
   String html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
                 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 "<title>";
@@ -103,7 +105,11 @@ void ProfileWeb::sendPage(const String& title, const String& body, int status) {
   html += "</h1>";
   html += body;
   html += "</body></html>";
-  server_.send(status, "text/html; charset=utf-8", html);
+  return html;
+}
+
+void ProfileWeb::sendPage(const String& title, const String& body, int status) {
+  server_.send(status, "text/html; charset=utf-8", webPage(title, body));
 }
 
 void ProfileWeb::redirectHome(const String& message) {
@@ -159,6 +165,7 @@ void ProfileWeb::handleList() {
     body += "<p class=\"sub\">Maximum of " + String((unsigned)PROFILE_MAX_COUNT) +
             " profiles reached.</p>";
   }
+  body += "<p class=\"sub\"><a href=\"/update\" style=\"color:#9aa7b4\">Firmware update</a></p>";
   sendPage("Location profiles", body);
 }
 

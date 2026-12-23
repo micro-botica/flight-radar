@@ -112,6 +112,16 @@ To install:
 
 A release never contains Wi-Fi details or API keys.
 
+### Updating over Wi-Fi
+
+A board that already runs Flight Radar with update support can be updated without a cable:
+
+1. Download `flight-radar-vX.Y.Z-update.bin` from the releases page.
+2. On a phone or computer on the same network, open `http://flightradar.local/update` (or **Firmware update** at the bottom of the profile page).
+3. Choose the file and tap **Install**. The screen stands still while the file is sent, then the board restarts with the new version. Wi-Fi and location profiles are kept.
+
+The page refuses the `-full.bin` file and anything that is not firmware for this board; the running version stays in place when something goes wrong. Developers can also upload a local build from PlatformIO over Wi-Fi with `pio run -d firmware -e waveshare_s3_lcd_21_ota -t upload`. Like the profile page, updating has no login, so only use it on a network you trust.
+
 ### Making a release
 
 1. Go to [Draft a new release](https://github.com/micro-botica/flight-radar/releases/new), type a new tag such as `v0.1.0` and pick `main` as the target.

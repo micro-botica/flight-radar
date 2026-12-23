@@ -106,6 +106,24 @@ Not built or run yet: no `pio run` and no board were available. Needs the board,
 
 Known gap: the page has no login, anyone on the network can edit.
 
+## Firmware update over Wi-Fi (issue #25)
+
+Built with `pio run` and the file checks are covered by native tests (`test_ota.cpp`, checked against the header of a real `firmware.bin` and `bootloader.bin`). Not run on the board yet. Needs the board on Wi-Fi, a phone or PC on the same network and two release files (or two local builds with a different `FW_VERSION`). The board must first get a version with this feature over USB. The default 16 MB partition table already has two app slots of 6.25 MB each; the firmware is about 1.5 MB. Tracked in #178 (T14).
+
+| Check | How | Expected |
+|---|---|---|
+| Page | Open `http://flightradar.local`, tap **Firmware update** at the bottom | Page shows the installed version and a file picker. Serial shows `OTA: PlatformIO upload on flightradar.local port 3232` after Wi-Fi came up. |
+| Update from a release | Choose `flight-radar-vX.Y.Z-update.bin` of a newer release, tap **Install** | Serial shows `OTA: receiving ...`, `from <old> to <new>`, progress per 10 % and `bytes written`. The page says the update is installed, the board restarts and serial shows `Flight Radar <new> starting`. Profiles and Wi-Fi are kept. The page returns to the overview after 20 seconds. |
+| Full image refused | Choose `flight-radar-vX.Y.Z-full.bin` | Error page: choose the file that ends in -update.bin. The board keeps running, no restart. |
+| Renamed full image refused | Rename the `-full.bin` to `test-update.bin` and upload it | Error page: not a Flight Radar firmware file. No restart. |
+| Other file refused | Upload `SHA256SUMS.txt`, or submit without a file | Error page with a clear message. No restart. |
+| Interrupted upload | Start an upload and close the browser tab or switch off the phone's Wi-Fi halfway | Serial shows that the upload was refused or interrupted. The board keeps running the old version, also after a reset. |
+| PlatformIO over Wi-Fi | `pio run -d firmware -e waveshare_s3_lcd_21_ota -t upload` from a PC on the same network | Upload runs over the network, the board restarts with the new build. If `flightradar.local` does not resolve, add `--upload-port <IP>`. |
+| Not during setup | Start the setup portal (QR code) from the "Geen wifi" screen and open the update page if it is still reachable | Uploads are refused with "Finish the setup on the board first" and the PlatformIO receiver is stopped. |
+| Screen during upload | Watch the display while a file is sent | The screen stands still during the upload (expected, the upload runs in the main loop) and comes back after the restart. |
+
+Known gaps: no login, anyone on the network can update (same as the profile page). There is no automatic rollback when a new version boots but does not work; flash an older `-update.bin` the same way, or over USB.
+
 ## Postcode lookup (issue #70)
 
 The request path and the parsing of the PDOK answer are covered by native tests (`geocoder_core.h`). `geocoder.cpp` and its use in `profile_web.cpp` and `main.cpp` were not compiled or run: no `pio` and no board or network were available. Tracked in #109 (T08).

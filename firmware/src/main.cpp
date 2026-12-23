@@ -12,6 +12,7 @@
 #include "data/fake_aircraft_source.h"
 #include "data/arduino_wifi_driver.h"
 #include "data/geocoder.h"
+#include "data/ota_web.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
 #include "data/time_sync.h"
@@ -30,6 +31,7 @@ static ArduinoWifiClock wifiClock;
 static WifiManager wifi(wifiDriver, wifiClock);
 static ProfileStore profiles;
 static ProfileWeb profileWeb(profiles);
+static OtaWeb otaWeb;  // Firmware update over Wi-Fi (#25)
 static TimeSync timeSync;
 static WeatherClient weatherClient;
 static AircraftClient aircraftClient;
@@ -242,6 +244,7 @@ void loop() {
   // The active profile follows the connected network.
   profiles.onWifiChanged(wifi.isConnected() ? String(wifi.status().ssid.c_str()) : String());
   profileWeb.update(wifi.isConnected());
+  otaWeb.update(profileWeb.server(), profileWeb.running(), setupPortal.active());
   resolveCoordinates(wifi.isConnected());
   updateWeather();
   updateAircraft();

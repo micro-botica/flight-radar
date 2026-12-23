@@ -16,6 +16,7 @@ int main() {
   runRadarTests();
   runAircraftTests();
   runStatusTests();
+  runOtaTests();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;
