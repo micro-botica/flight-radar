@@ -201,13 +201,15 @@ static void testAircraftFetch() {
     r.fetched(t + kIntervalMs, 52.4f, 4.8f, 40, State::BadData, 0, 12345);
     CHECK(r.waitMs() == 10000);
     // 429 without Retry-After waits 2 minutes (style guide version 6), with
-    // Retry-After what the server asks, at least a minute.
-    r.fetched(t + 30000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);
+    // Retry-After what the server asks, but never shorter than a minute or
+    // the retry step.
+    r.fetched(t + 30000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);  // Step 2: 30 s
     CHECK(r.waitMs() == kRateLimitNoHintMs);
     CHECK(r.waitMs() == 120000);
-    r.fetched(t + 200000, 52.4f, 4.8f, 40, State::RateLimited, 90000, 0);
+    r.fetched(t + 200000, 52.4f, 4.8f, 40, State::RateLimited, 90000, 0);  // Step 3: 60 s
     CHECK(r.waitMs() == 90000);
-    r.fetched(t + 400000, 52.4f, 4.8f, 40, State::RateLimited, 5000, 0);
+    r.fetched(t + 400000, 52.4f, 4.8f, 40, State::Ok);
+    r.fetched(t + 410000, 52.4f, 4.8f, 40, State::RateLimited, 5000, 0);  // Step 1: 10 s
     CHECK(r.waitMs() == fetchhealth::kRateLimitMinMs);
   }
 
