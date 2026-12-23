@@ -10,7 +10,9 @@
 #include "data/aircraft_fetch_core.h"
 #include "data/arduino_wifi_driver.h"
 #include "data/fake_aircraft_source.h"
+#include "data/fetch_health.h"
 #include "data/geocoder.h"
+#include "data/ip_location.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
 #include "data/time_sync.h"
@@ -58,6 +60,11 @@ static void onRangeRequest(int nextRangeKm) {
   aircraftInRange = -1;
 }
 
+// Estimate of the location from the IP address (#71) and the last postcode
+// lookup result per profile, for the "Locatie geschat" notice.
+static iplocation::Locator ipLocator;
+static geocoder::Result postcodeResult[PROFILE_MAX_COUNT] = {};
+
 static SetupPortal setupPortal;
 static bool showSetup = false;
 static StatusTracker statusTracker;
@@ -98,30 +105,72 @@ static void updateStatus() {
     in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
   }
   statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName(),
-                     setupPortal.address());
+                     setupPortal.password(), setupPortal.address());
 }
 
 // Looks up the coordinates of profiles that have a postcode but no
-// coordinates yet (for example the one from first-time setup). Retries slowly.
+// coordinates yet (for example the one from first-time setup). After a
+// failure it waits 30 s, then twice as long each time up to 10 min (#14).
 static void resolveCoordinates(bool wifiConnected) {
+  static const fetchhealth::Policy policy = {0, 30000, 10UL * 60UL * 1000UL, 30000};
+  static fetchhealth::Backoff backoff(policy);
   static uint32_t lastTry = 0;
-  if (!wifiConnected || (lastTry != 0 && millis() - lastTry < 30000)) return;
+  static uint32_t waitMs = 0;
+  if (!wifiConnected || (lastTry != 0 && millis() - lastTry < waitMs)) return;
   for (size_t i = 0; i < profiles.profiles().size(); i++) {
     Profile p = profiles.profiles()[i];
     if (p.postcode.length() == 0 || p.lat != 0.0f || p.lon != 0.0f) continue;
     lastTry = millis();
     float lat = 0.0f, lon = 0.0f;
-    if (geocodePostcode(p.postcode, lat, lon) == geocoder::Result::Ok) {
+    const geocoder::Result result = geocodePostcode(p.postcode, lat, lon);
+    if (i < PROFILE_MAX_COUNT) postcodeResult[i] = result;
+    if (result == geocoder::Result::Ok) {
       p.lat = lat;
       p.lon = lon;
       profiles.update(i, p);
+      backoff.reset();
+      waitMs = policy.minGapMs;
       Serial.printf("Profile %u: %s is at %.5f, %.5f\n", (unsigned)i,
                     p.postcode.c_str(), lat, lon);
     } else {
-      Serial.printf("Profile %u: postcode lookup failed, will retry\n", (unsigned)i);
+      waitMs = backoff.next(fetchhealth::State::ServerError, 0, esp_random());
+      Serial.printf("Profile %u: postcode lookup failed, retry in %lu s\n", (unsigned)i,
+                    (unsigned long)(waitMs / 1000));
     }
     return;  // one lookup per call keeps the loop responsive
   }
+}
+
+// Location via IP as a fallback (#71): while the active profile has no
+// coordinates (no postcode, or the lookup failed), the radar and the weather
+// use an estimate from the IP address. It is never saved into a profile, and
+// the postcode location takes over as soon as it is known.
+static iplocation::Home currentHome() {
+  const Profile* p = profiles.active();
+  const bool has = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
+  return iplocation::chooseHome(has, has ? p->lat : 0.0f, has ? p->lon : 0.0f, ipLocator);
+}
+
+static void updateLocation() {
+  const iplocation::Home before = currentHome();
+  const bool needed = !before.valid || before.estimated;
+  if (ipLocator.shouldFetch(wifi.isConnected(), needed, millis())) {
+    float lat = 0.0f, lon = 0.0f;
+    const bool ok = fetchIpLocation(lat, lon);
+    ipLocator.onResult(ok, lat, lon, millis());
+    if (ok) {
+      Serial.printf("IP location: about %.2f, %.2f (estimated)\n", lat, lon);
+    } else {
+      Serial.println("IP location: failed, will retry");
+    }
+  }
+  const Profile* p = profiles.active();
+  const int index = profiles.activeIndex();
+  const bool hasPostcode = p != nullptr && p->postcode.length() > 0;
+  const geocoder::Result lookup = index >= 0 && index < static_cast<int>(PROFILE_MAX_COUNT)
+                                      ? postcodeResult[index]
+                                      : geocoder::Result::Ok;
+  radarSetLocationEstimated(currentHome().estimated, iplocation::noticeTitle(hasPostcode, lookup));
 }
 
 // Feeds the clock screen: local time (once the RTC or NTP gave one) and the
@@ -139,6 +188,7 @@ static void updateClock() {
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+  radarSetClock(data);  // The time top right on the radar
 }
 
 #if !defined(FAKE_AIRCRAFT)
@@ -150,15 +200,19 @@ static void clearAircraft() {
   aircraftList.total = 0;
   radarSetAircraft(aircraftList.items, 0);
   radarSetHasData(false);  // No "no aircraft" message while the new list loads.
+  listScreenClear();
   aircraftInRange = -1;
 }
+
+// When the last list arrived, to take old aircraft off the radar (#14).
+static fetchhealth::Health aircraftHealth;
 #endif
 
 // Aircraft around the active profile. The fetch runs in its own task; here we
 // only tell it where to look and hand new lists to the radar.
 static void updateAircraft() {
-  const Profile* p = profiles.active();
   const int rangeKm = activeRangeKm();
+  bool hasData = true;
 #if defined(FAKE_AIRCRAFT)
   // Build flag FAKE_AIRCRAFT (env waveshare_s3_lcd_21_fake): play back the
   // recording around its own center, without network.
@@ -171,19 +225,42 @@ static void updateAircraft() {
     return;
   }
 #else
-  const bool hasLocation = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
-  // Another place (new profile or new postcode): the old aircraft go at once.
+  const iplocation::Home home = currentHome();
+  // Another place (new profile, new postcode, or the postcode replacing the
+  // estimate): the old aircraft go at once.
   static aircraftfetch::PlaceWatch place;
-  if (place.changed(hasLocation, hasLocation ? p->lat : 0.0f, hasLocation ? p->lon : 0.0f)) {
+  if (place.changed(home.valid, home.lat, home.lon)) {
     clearAircraft();
+    aircraftHealth.forget();
   }
-  aircraftClient.setTarget(wifi.isConnected(), hasLocation, hasLocation ? p->lat : 0.0f,
-                           hasLocation ? p->lon : 0.0f, rangeKm);
-  if (!aircraftClient.takeList(aircraftList)) return;
+  aircraftClient.setTarget(wifi.isConnected(), home.valid, home.lat, home.lon, rangeKm);
+  const fetchhealth::State state = aircraftClient.status().state;
+  static bool failing = false;  // The last attempt failed (see below)
+  if (!aircraftClient.takeList(aircraftList)) {
+    // Fetching fails (no Wi-Fi, server unreachable, rate limited): an empty
+    // radar no longer means "nothing flies", so no "Geen vliegtuigen in
+    // bereik" (#14). The aircraft stay for now.
+    const bool nowFailing = fetchhealth::isFailure(state);
+    if (nowFailing && !failing) radarSetHasData(false);
+    failing = nowFailing;
+    // No new list for kStaleMs: the aircraft on screen stand still and are
+    // too far from their real position by now, so they go.
+    if (aircraftfetch::listStale(aircraftHealth.everOk(), aircraftHealth.ageMs(millis()))) {
+      Serial.printf("Aircraft: no new list for %lu s (%s), radar cleared\n",
+                    (unsigned long)(aircraftfetch::kStaleMs / 1000), fetchhealth::stateName(state));
+      clearAircraft();
+      aircraftHealth.forget();
+    }
+    return;
+  }
+  aircraftHealth.set(fetchhealth::State::Ok, millis());
+  const fetchhealth::State after = aircraftClient.status().state;
+  failing = fetchhealth::isFailure(after);
+  hasData = aircraftfetch::radarHasData(true, after);
 #endif
   radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
   listScreenSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
-  radarSetHasData(true);
+  radarSetHasData(hasData);
   aircraftInRange =
       radarCountAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
 }
@@ -193,9 +270,8 @@ static void updateAircraft() {
 // cheap: it only redraws what changed.
 static void updateWeather() {
   const Profile* p = profiles.active();
-  const bool hasLocation = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
-  weatherClient.update(wifi.isConnected(), hasLocation, hasLocation ? p->lat : 0.0f,
-                       hasLocation ? p->lon : 0.0f);
+  const iplocation::Home home = currentHome();
+  weatherClient.update(wifi.isConnected(), home.valid, home.lat, home.lon);
   WeatherScreenData data;
   data.profileName = p != nullptr ? p->name.c_str() : "";
   data.weather = weatherClient.weather();
@@ -268,6 +344,7 @@ void loop() {
   profiles.onWifiChanged(wifi.isConnected() ? String(wifi.status().ssid.c_str()) : String());
   profileWeb.update(wifi.isConnected());
   resolveCoordinates(wifi.isConnected());
+  updateLocation();
   updateWeather();
   updateAircraft();
   updateClock();

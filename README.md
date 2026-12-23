@@ -35,6 +35,7 @@ Planned for the first version:
 - List of nearby aircraft, nearest first, with type, altitude and distance, scrollable with an arc-shaped scroll bar
 - Clock, automatically synchronised over the internet
 - Current weather for your location, with a forecast for the next 4 hours. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), fetched every 15 minutes
+- Without a postcode location (none set, or the lookup failed) the radar still works with a rough location estimated from the internet address of your network, marked "Locatie geschat" until the postcode is known
 - Configuration over Wi-Fi without touching the code, plus over-the-air updates
 
 Ideas for later are listed as optional milestones on the [project board](https://github.com/orgs/micro-botica/projects/1).
@@ -69,6 +70,7 @@ Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/develo
 - **Aircraft data:** [adsb.fi](https://adsb.fi/) open data (`opendata.adsb.fi`), no key, non-commercial use only, parsed with [ArduinoJson](https://arduinojson.org/). adsb.lol allows only 500 requests a day without a key, too few for a fetch every 10 s (#182, see [decisions](docs/decisions.md))
 - **Weather data:** [Open-Meteo](https://open-meteo.com/) (`api.open-meteo.com`)
 - **Postcode to location:** the PDOK Locatieserver (`api.pdok.nl`), so only Dutch postcodes work
+- **IP location fallback:** While no profile has a location, an estimate from the public IP address with [FreeIPAPI](https://freeipapi.com/) (`https://free.freeipapi.com/api/v1/json/`): no key, HTTPS, free for commercial and non-commercial use, 60 requests per minute ([terms](https://freeipapi.com/terms)). The radar asks once per Wi-Fi connection, retries a failure after 5 minutes and never saves the estimate into a profile. The service sees the public IP address of your network.
 - **Time:** NTP (`pool.ntp.org`, `time.google.com`)
 
 None of these services needs an account or an API key.
@@ -153,8 +155,8 @@ The UI also runs without the board, in the [browser preview](https://micro-botic
 
 ### First-time setup
 
-1. Without a saved Wi-Fi network the screen shows a QR code and the name of the board's own network, `Radar-XXXX`.
-2. Scan the QR code with your phone, or join `Radar-XXXX` by hand. The network has no password.
+1. Without a saved Wi-Fi network the screen shows a QR code, the name of the board's own network, `Radar-XXXX`, and its password.
+2. Scan the QR code with your phone, or join `Radar-XXXX` by hand with the password on the screen. The board makes a new random password every time the setup network starts.
 3. The setup page opens by itself. If it does not, open `http://4.3.2.1` in the phone's browser.
 4. Choose your Wi-Fi network, enter its password, then your postcode (for example `1234 AB`) and a name for this location.
 5. The board connects to your Wi-Fi and shows the radar. Later you can manage locations on `http://flightradar.local` (see [Managing location profiles](#managing-location-profiles)).

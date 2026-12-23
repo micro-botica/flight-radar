@@ -256,6 +256,7 @@ void updateClock() {
   data.profileName = "Thuis";
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+  radarSetClock(data);  // The time top right on the radar
 }
 
 // Mock weather: half cloudy, with rain coming up in the forecast.
@@ -362,7 +363,9 @@ void updateStatus() {
   localtime_r(&now, &local);
 #endif
   in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
-  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B", "4.3.2.1");
+  // Fixed fake password: on the board it is random for every start.
+  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B", "kmpxrqht",
+                     "4.3.2.1");
 }
 
 void loopOnce() {
@@ -437,6 +440,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void sim_use_recording() {
   fakeAircraft = FakeAircraftSource();  // Starts again, shows a frame at once
 }
 
+// Called by shell.html for the "Location estimated" buttons (#71): on (1)
+// plays a profile whose postcode was not found, so the location comes from
+// the IP address; off (0) goes back to the postcode location.
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_location_estimated(int on) {
+  radarSetLocationEstimated(on != 0, "Postcode niet gevonden");
+}
+
 // Called by shell.html for the "Empty sky" button: no aircraft at all, so the
 // radar shows "Geen vliegtuigen in bereik" (#82).
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_no_aircraft() { setNoAircraft(true); }
@@ -491,6 +501,10 @@ int main(int, char**) {
   screenshotPath = std::getenv("SIM_SCREENSHOT");
   testSwipe = std::getenv("SIM_SWIPE");
   if (std::getenv("SIM_NO_AIRCRAFT") != nullptr) setNoAircraft(true);
+  if (std::getenv("SIM_LOCATION_ESTIMATED") != nullptr) {
+    radarSetLocationEstimated(true, "Postcode niet gevonden");
+  }
+  if (std::getenv("SIM_NIGHT") != nullptr) radarSetLabelMode(RadarLabelMode::Night);
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;
   while (running) {
