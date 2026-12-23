@@ -5,6 +5,7 @@
 
 #include <string>
 
+#include "../src/data/fake_busy_sky.h"
 #include "../src/ui/altitude_band.h"
 #include "../src/ui/radar_logic.h"
 #include "../src/ui/sweep_logic.h"
@@ -384,12 +385,116 @@ static void testRadarNoAircraft() {
   CHECK(strcmp(text, "Binnen 80 km is het stil") == 0);
 }
 
+// Checks one busy-sky layout: at most `maxLabels` callsigns, and no callsign
+// touches an obstacle, another callsign or any icon, or leaves the screen.
+static void checkBusyLayout(const Aircraft* list, const RadarBlip* blips, int n, int maxLabels,
+                            const RadarRect* obstacles, int obstacleCount) {
+  int labels = 0;
+  for (int i = 0; i < n; i++) {
+    if (!blips[i].labeled) continue;
+    labels++;
+    const RadarRect& r = blips[i].label;
+    CHECK(list[blips[i].index].callsign[0] != '\0');
+    CHECK(radarRectOnScreen(r));
+    CHECK(!radarCallsignBlocked(r, obstacles, obstacleCount));
+    for (int j = 0; j < n; j++) {
+      if (j == i) continue;
+      CHECK(!radarRectsOverlap(r, radarIconRect(blips[j].x, blips[j].y, blips[j].iconSize)));
+      if (blips[j].labeled) CHECK(!radarRectsOverlap(r, blips[j].label));
+    }
+  }
+  CHECK(labels <= maxLabels);
+  CHECK(labels >= 1);  // A busy sky still shows callsigns
+}
+
+static void testRadarBusySky() {
+  puts("radar: busy sky of 20+ aircraft stays readable");
+  static AircraftList list;
+  static RadarBlip blips[kMaxAircraft];
+  int widths[kMaxAircraft];
+  // The ring labels at 40 km by day and the home point, as on the screen.
+  const RadarRect obstacles[] = {
+      {222, 154, 258, 172}, {222, 109, 258, 127}, {212, 64, 268, 82}, {226, 226, 254, 254}};
+  signed char hints[kMaxAircraft];
+  for (int step = 0; step < 120; step += 7) {  // Two minutes, as the aircraft fly
+    fakeBusySky(52.4386f, 4.8133f, static_cast<float>(step), list);
+    const int count = static_cast<int>(list.count);
+    CHECK(count == kBusySkyCount);
+    for (int i = 0; i < count; i++) {
+      widths[i] = 9 * static_cast<int>(strlen(list.items[i].callsign));
+      if (i > 0) CHECK(list.items[i - 1].distanceKm <= list.items[i].distanceKm);
+    }
+    CHECK(radarCountAircraft(list.items, count, 40) >= 20);
+    int n = radarPlaceAircraft(list.items, count, 40, kRadarMaxLabels, false, widths, 22,
+                               obstacles, 4, nullptr, blips, kMaxAircraft);
+    CHECK(n >= 20);
+    checkBusyLayout(list.items, blips, n, kRadarMaxLabels, obstacles, 4);
+    // Hints from this layout, as the screen passes them on the next update.
+    for (int i = 0; i < count; i++) hints[i] = kRadarNoHint;
+    for (int i = 0; i < n; i++) {
+      if (blips[i].labeled) hints[blips[i].index] = blips[i].labelLeft ? kRadarHintLeft : kRadarHintRight;
+    }
+    n = radarPlaceAircraft(list.items, count, 40, kRadarMaxLabels, false, widths, 22, obstacles,
+                           4, hints, blips, kMaxAircraft);
+    checkBusyLayout(list.items, blips, n, kRadarMaxLabels, obstacles, 4);
+    // Night: 3 callsigns.
+    n = radarPlaceAircraft(list.items, count, 40, kRadarMaxLabelsNight, true, widths, 22,
+                           obstacles, 4, nullptr, blips, kMaxAircraft);
+    checkBusyLayout(list.items, blips, n, kRadarMaxLabelsNight, obstacles, 4);
+  }
+  // The same time gives the same sky; later the aircraft have moved.
+  static AircraftList again;
+  fakeBusySky(52.4386f, 4.8133f, 30.0f, list);
+  fakeBusySky(52.4386f, 4.8133f, 30.0f, again);
+  CHECK(strcmp(list.items[0].icao, again.items[0].icao) == 0);
+  CHECK(list.items[0].lat == again.items[0].lat);
+  fakeBusySky(52.4386f, 4.8133f, 90.0f, again);
+  bool moved = false;
+  for (size_t i = 0; i < list.count; i++) {
+    for (size_t j = 0; j < again.count; j++) {
+      if (strcmp(list.items[i].icao, again.items[j].icao) == 0 &&
+          list.items[i].lat != again.items[j].lat) {
+        moved = true;
+      }
+    }
+  }
+  CHECK(moved);
+  // Every aircraft stays inside the range, also after a long time.
+  fakeBusySky(52.4386f, 4.8133f, 3600.0f, list);
+  for (size_t i = 0; i < list.count; i++) CHECK(list.items[i].distanceKm <= 40.0f);
+}
+
+static void testRadarLabelSlots() {
+  puts("radar: callsigns keep their label object");
+  const char* slots[kRadarMaxLabels] = {"AAA111", "BBB222", "", "CCC333"};
+  int slotOf[kRadarMaxLabels];
+  // BBB222 and CCC333 stay, DDD444 takes a free label (the first one free).
+  const char* wanted[] = {"CCC333", "DDD444", "BBB222"};
+  radarAssignLabelSlots(slots, kRadarMaxLabels, wanted, 3, slotOf);
+  CHECK(slotOf[0] == 3 && slotOf[2] == 1);
+  CHECK(slotOf[1] == 0);
+  // Nothing changes: every callsign keeps its label.
+  const char* same[] = {"AAA111", "BBB222", "CCC333"};
+  radarAssignLabelSlots(slots, kRadarMaxLabels, same, 3, slotOf);
+  CHECK(slotOf[0] == 0 && slotOf[1] == 1 && slotOf[2] == 3);
+  // An aircraft without an ICAO address still gets a free label.
+  const char* noIcao[] = {"", "AAA111"};
+  radarAssignLabelSlots(slots, kRadarMaxLabels, noIcao, 2, slotOf);
+  CHECK(slotOf[1] == 0 && slotOf[0] == 1);
+  // More wanted than labels: the rest gets -1.
+  const char* many[] = {"E1", "E2", "E3", "E4", "E5"};
+  radarAssignLabelSlots(slots, 4, many, 5, slotOf);
+  CHECK(slotOf[0] == 0 && slotOf[3] == 3 && slotOf[4] == -1);
+}
+
 void runRadarTests() {
   testRadarRings();
   testRadarRingLabelLayout();
   testRadarProjection();
   testAltitudeBand();
   testRadarPlaceAircraft();
+  testRadarBusySky();
+  testRadarLabelSlots();
   testRadarSweep();
   testRadarNoAircraft();
 }
