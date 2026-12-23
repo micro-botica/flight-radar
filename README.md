@@ -28,6 +28,7 @@ Planned for the first version:
 
 - Live aircraft within an adjustable radius around your location
 - Radar view with range rings, a north indicator and a rotating sweep
+- A clear message when no aircraft are in range, with a button to look further (20, 40 or 80 km)
 - Aircraft icons pointing in their direction of flight, with callsign
 - Tap an aircraft for details: type, altitude, speed and distance
 - Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down for settings

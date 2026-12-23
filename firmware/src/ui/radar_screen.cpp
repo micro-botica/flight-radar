@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "icons.h"
+#include "lv_util.h"
 #include "radar_logic.h"
 #include "sweep_logic.h"
 #include "theme.h"
@@ -62,6 +63,16 @@ struct LabelMemory {
 };
 LabelMemory lastLabels[kRadarMaxLabels] = {};
 int lastLabelCount = 0;
+
+// "Geen vliegtuigen in bereik": shown when data has arrived but no aircraft
+// is on the radar (radarShowsNoAircraft()).
+bool hasData = false;
+int shownCount = 0;  // Aircraft on the radar after the last update
+RadarRangeRequestCallback rangeRequest = nullptr;
+lv_obj_t* noAircraftTitle = nullptr;
+lv_obj_t* noAircraftSubtitle = nullptr;
+lv_obj_t* rangeButton = nullptr;
+lv_obj_t* rangeButtonLabel = nullptr;
 
 // The radar is only decoration: nothing on it may take touches away from the
 // screen, which handles the swipe gestures.
@@ -316,6 +327,83 @@ void createAircraftPool() {
   }
 }
 
+// A label centered on the screen at `offsetY` from the center, in a box in
+// the background color (see theme::kNoAircraftTitleY).
+lv_obj_t* createStatusLabel(lv_obj_t* parent, const lv_font_t* font, int offsetY) {
+  lv_obj_t* label = lv_label_create(parent);
+  lv_obj_set_style_text_font(label, font, 0);
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(label, theme::kRingLabelRadius, 0);
+  lv_obj_set_style_pad_hor(label, theme::kNoAircraftTextPadX, 0);
+  lv_obj_align(label, LV_ALIGN_CENTER, 0, offsetY);
+  passTouches(label);
+  lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+  return label;
+}
+
+void onRangeButtonClicked(lv_event_t*) {
+  const int next = radarNextRangeKm(rangeKm);
+  if (rangeRequest != nullptr && next > 0) rangeRequest(next);
+}
+
+// The message, the range line and the "Bereik vergroten" pill (style guide,
+// buttons: 48 px high, Vlak with a 1 px border in Lijn sterk).
+void createNoAircraft(lv_obj_t* parent) {
+  noAircraftTitle = createStatusLabel(parent, theme::kFontValue, theme::kNoAircraftTitleY);
+  lv_label_set_text(noAircraftTitle, "Geen vliegtuigen in bereik");
+  noAircraftSubtitle = createStatusLabel(parent, theme::kFontSmall, theme::kNoAircraftSubtitleY);
+
+  rangeButton = lv_obj_create(parent);
+  lv_obj_remove_style_all(rangeButton);
+  lv_obj_set_size(rangeButton, LV_SIZE_CONTENT, theme::kButtonHeight);
+  lv_obj_set_style_pad_hor(rangeButton, theme::kNoAircraftButtonPadX, 0);
+  lv_obj_set_style_radius(rangeButton, theme::kButtonRadius, 0);
+  lv_obj_set_style_bg_opa(rangeButton, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(rangeButton, 1, 0);
+  lv_obj_add_flag(rangeButton, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(rangeButton, LV_OBJ_FLAG_GESTURE_BUBBLE);  // Swipes still work
+  lv_obj_clear_flag(rangeButton, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_align(rangeButton, LV_ALIGN_CENTER, 0, theme::kNoAircraftButtonY);
+  lv_obj_add_event_cb(rangeButton, onRangeButtonClicked, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_flag(rangeButton, LV_OBJ_FLAG_HIDDEN);
+
+  rangeButtonLabel = lv_label_create(rangeButton);
+  lv_obj_set_style_text_font(rangeButtonLabel, theme::kFontButton, 0);
+  lv_label_set_text(rangeButtonLabel, "Bereik vergroten");
+  lv_obj_center(rangeButtonLabel);
+  passTouches(rangeButtonLabel);
+}
+
+// Shows or hides the message for the current data, range and mode.
+void updateNoAircraft() {
+  if (noAircraftTitle == nullptr) return;  // Not created yet
+  const bool shown = radarShowsNoAircraft(hasData, shownCount);
+  const bool canGrow = rangeRequest != nullptr && radarNextRangeKm(rangeKm) > 0;
+  ui::setHidden(noAircraftTitle, !shown);
+  ui::setHidden(noAircraftSubtitle, !shown);
+  ui::setHidden(rangeButton, !shown || !canGrow);
+  if (!shown) return;
+
+  const bool night = labelMode == RadarLabelMode::Night;
+  const lv_color_t box = theme::color(night ? theme::kNightBackground : theme::kBackground);
+  char buf[32];
+  radarNoAircraftSubtitle(rangeKm, buf, sizeof(buf));
+  ui::setText(noAircraftSubtitle, buf);
+  ui::setTextColor(noAircraftTitle, theme::color(night ? theme::kNightText : theme::kTextWhite));
+  ui::setTextColor(noAircraftSubtitle, theme::color(night ? theme::kNightMuted : theme::kMuted));
+  ui::setTextColor(rangeButtonLabel, theme::color(night ? theme::kNightText : theme::kText));
+  lv_obj_set_style_bg_color(noAircraftTitle, box, 0);
+  lv_obj_set_style_bg_color(noAircraftSubtitle, box, 0);
+  lv_obj_set_style_bg_color(rangeButton,
+                            theme::color(night ? theme::kNightBackground : theme::kSurface), 0);
+  lv_obj_set_style_bg_color(rangeButton,
+                            theme::color(night ? theme::kNightRing : theme::kSurface2),
+                            LV_STATE_PRESSED);
+  lv_obj_set_style_border_color(rangeButton,
+                                theme::color(night ? theme::kNightRing : theme::kLineStrong), 0);
+}
+
 void hide(lv_obj_t* obj) { lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN); }
 
 void show(lv_obj_t* obj) { lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN); }
@@ -352,6 +440,8 @@ void updateAircraft() {
                                    night ? kRadarMaxLabelsNight : kRadarMaxLabels, night,
                                    widths, lv_font_get_line_height(font), obstacles,
                                    obstacleCount, hints, blips, kRadarMaxAircraft);
+  shownCount = n;
+  updateNoAircraft();
   lastLabelCount = 0;
   for (int i = 0; i < n && lastLabelCount < kRadarMaxLabels; i++) {
     if (!blips[i].labeled) continue;
@@ -405,6 +495,7 @@ void radarCreate(lv_obj_t* screen) {
   createSweep(radarLayer(RadarLayer::Sweep));
   createRingLabels(radarLayer(RadarLayer::RingLabels));
   createNorth(radarLayer(RadarLayer::EdgeInfo));
+  createNoAircraft(radarLayer(RadarLayer::EdgeInfo));
   createAircraftPool();
   updateAircraft();
 }
@@ -414,7 +505,7 @@ lv_obj_t* radarLayer(RadarLayer layer) { return layers[static_cast<int>(layer)];
 void radarSetRange(int km) {
   rangeKm = km;
   updateLabels();
-  updateAircraft();
+  updateAircraft();  // Also updates the "no aircraft" message
 }
 
 void radarSetLabelMode(RadarLabelMode mode) {
@@ -428,6 +519,16 @@ void radarSetAircraft(const Aircraft* list, int count) {
   aircraftCount = count < 0 ? 0 : (count > kRadarMaxAircraft ? kRadarMaxAircraft : count);
   for (int i = 0; i < aircraftCount; i++) aircraft[i] = list[i];
   updateAircraft();
+}
+
+void radarSetHasData(bool value) {
+  hasData = value;
+  updateNoAircraft();
+}
+
+void radarOnRangeRequest(RadarRangeRequestCallback callback) {
+  rangeRequest = callback;
+  updateNoAircraft();
 }
 
 int radarRingLabelAreas(RadarRect* out, int max) {

@@ -343,6 +343,47 @@ static void testRadarSweep() {
   CHECK(r.x1 == 60 && r.y1 == 60 && r.x2 == 420 && r.y2 == 420);
 }
 
+static void testRadarNoAircraft() {
+  puts("radar: no aircraft in range message and the next range");
+  // Next range: 20 -> 40 -> 80, nothing after 80.
+  CHECK(radarNextRangeKm(20) == 40);
+  CHECK(radarNextRangeKm(40) == 80);
+  CHECK(radarNextRangeKm(80) == 0);
+  CHECK(radarNextRangeKm(100) == 0);
+  CHECK(radarNextRangeKm(30) == 40);  // An odd range goes to the next standard one
+  CHECK(radarNextRangeKm(0) == 20);
+
+  // Counting uses the same rule as the radar: in range, with a position and
+  // flying.
+  Aircraft list[4] = {
+      radarTestAircraft("AAA1", 30.0f, 90),
+      radarTestAircraft("BBB2", 60.0f, 180),  // Only inside 80 km
+      radarTestAircraft("CCC3", 10.0f, 0),
+      radarTestAircraft("DDD4", 5.0f, 270),
+  };
+  list[2].onGround = true;     // On the ground: never shown
+  list[3].hasPosition = false;  // No position: never shown
+  CHECK(radarCountAircraft(list, 4, 20) == 0);
+  CHECK(radarCountAircraft(list, 4, 40) == 1);
+  CHECK(radarCountAircraft(list, 4, 80) == 2);
+  CHECK(radarCountAircraft(list, 0, 40) == 0);
+  CHECK(radarCountAircraft(list + 2, 2, 80) == 0);  // Only ground and no position
+
+  // The message: only with data and nothing on the radar.
+  CHECK(!radarShowsNoAircraft(false, 0));  // Before the first data: no message
+  CHECK(radarShowsNoAircraft(true, 0));
+  CHECK(!radarShowsNoAircraft(true, 1));
+  CHECK(radarShowsNoAircraft(true, radarCountAircraft(list, 4, 20)));
+  CHECK(!radarShowsNoAircraft(true, radarCountAircraft(list, 4, 40)));
+  CHECK(radarShowsNoAircraft(true, radarCountAircraft(list + 2, 2, 80)));
+
+  char text[32];
+  radarNoAircraftSubtitle(40, text, sizeof(text));
+  CHECK(strcmp(text, "Binnen 40 km is het stil") == 0);
+  radarNoAircraftSubtitle(80, text, sizeof(text));
+  CHECK(strcmp(text, "Binnen 80 km is het stil") == 0);
+}
+
 void runRadarTests() {
   testRadarRings();
   testRadarRingLabelLayout();
@@ -350,4 +391,5 @@ void runRadarTests() {
   testAltitudeBand();
   testRadarPlaceAircraft();
   testRadarSweep();
+  testRadarNoAircraft();
 }

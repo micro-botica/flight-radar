@@ -190,6 +190,21 @@ The placement rules are covered by native tests (`radarPlaceAircraft()` in `rada
 | Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
 | Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
 
+## No aircraft in range (issue #82)
+
+When aircraft data has arrived but none of it is on the radar, the radar shows "Geen vliegtuigen in bereik", the line "Binnen 40 km is het stil" (with the current range) and a "Bereik vergroten" button (style guide, screen "Geen vliegtuigen in bereik", `docs/design/schermen/status-geen-vliegtuigen.png`). Before the first data arrives the radar stays empty without the message. The button steps the range up one step, 20 to 40 to 80 km, and is hidden at 80 km. There is no range setting yet (#21), so the larger range only lasts for this session: it is not saved, and switching to another location profile goes back to that profile's range. After the tap the message disappears until the next list for the new range arrives, which is fetched at once.
+
+The rules are covered by native tests in `radar_logic.h`: when the message shows (`radarShowsNoAircraft()`), the count of aircraft on the radar (`radarCountAircraft()`, aircraft on the ground and without a position left out), the next range (`radarNextRangeKm()`) and the line with the range. The firmware builds with `pio run`; the screen was checked in the browser preview with the "Empty sky" button, not on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Message | Use a location profile where nothing flies within the range (or wait for a quiet night), with Wi-Fi connected | Under the home point: "Geen vliegtuigen in bereik" in white, "Binnen 40 km is het stil" in grey below it, and a "Bereik vergroten" pill. The sweep keeps turning; the rings and sweep do not run through the text. |
+| Not at startup | Restart the board and watch the radar until the first aircraft data arrives | The radar is empty without the message until the first data has arrived |
+| Bigger range | Tap "Bereik vergroten" | The ring labels change to the next range (40 to 80 km). Serial shows `Range: 80 km for this session`. The message disappears and comes back with "Binnen 80 km is het stil" only if there is still nothing in range. At 80 km the button is gone. |
+| Message goes away | Wait until an aircraft enters the range | The message disappears and the aircraft shows as usual |
+| Swipes | Start a swipe on the message or the button | The swipe works as anywhere else on the radar; a plain tap on the button changes the range |
+| Back to the profile range | Switch to another location profile | The radar uses that profile's range again |
+
 ## Radar projection (issue #15)
 
 Turning distance and bearing into a point on the screen is pure math and fully covered by native tests (`radarProject()` in `radar_logic.h`): the four directions, a diagonal, the scale at 20, 40 and 80 km, the edge of the range and aircraft without a position. Distance and bearing themselves come from `aircraftDerive()` (haversine). Nothing is drawn with it yet; the aircraft icons in #17 use it. There are no board checks for this story: whether aircraft appear in the right place on the screen is checked with #17.
