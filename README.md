@@ -92,6 +92,7 @@ flight-radar/
 └── docs/
     ├── decisions.md     # why we made which choices
     ├── design/          # style guide (colors, fonts, sizes)
+    ├── startup-animation.md # what the board can do for the startup animation, and the test program
     └── system-testing.md # open checks that need the board, and how to run them
 ```
 
@@ -217,6 +218,19 @@ The full working agreements are in [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 - Link your PR to an issue with `Closes #nr` in the description, so the issue moves along the board automatically.
 - The other person reviews the PR before it is merged.
 - Wi-Fi passwords and API keys never go into Git, only into your local `secrets.h`.
+
+### Using @claude on GitHub
+
+Mention `@claude` in an issue, a PR comment or a PR review. The workflow in `.github/workflows/claude.yml` runs on the Claude subscription of whoever wrote the comment.
+
+Each of us adds our own token once:
+
+1. Install Claude Code and run `claude setup-token`. Log in with your own Claude account (Pro or Max).
+2. Copy the token that it prints.
+3. In this repository go to Settings > Secrets and variables > Actions > New repository secret.
+4. Name: `CLAUDE_TOKEN_MICK` (Mick) or `CLAUDE_TOKEN_MAARTEN` (Maarten). Paste the token and save.
+
+Secrets are write-only, so neither of us can see the other's token.
 
 ## Makers
 
