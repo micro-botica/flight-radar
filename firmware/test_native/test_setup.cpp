@@ -58,15 +58,21 @@ struct FixedRandom {
 
 static void testPortalPassword() {
   const std::string alphabet = portal::kApPasswordAlphabet;
-  CHECK(alphabet.size() == 32);
-  for (char c : std::string("0O1lIo")) CHECK(alphabet.find(c) == std::string::npos);
+  CHECK(alphabet.size() == 23);
+  for (char c : alphabet) CHECK(c >= 'a' && c <= 'z');
+  for (char c : std::string("0O1lIoi")) CHECK(alphabet.find(c) == std::string::npos);
   for (char c : alphabet) CHECK(portal::escapeWifiField(std::string(1, c)).size() == 1);
 
-  // Each value picks the character at value % 32.
-  FixedRandom seq{{0, 1, 2, 31, 32, 33, 8, 9, 10, 11}};
-  CHECK(portal::makePassword(seq) == "234Z23ABCD");
+  // Each value picks the character at value % 23.
+  FixedRandom seq{{0, 1, 2, 22, 23, 24, 8, 9}};
+  CHECK(portal::makePassword(seq) == "abczabjk");
 
-  // Default length 10, kept between 8 and 63 for WPA2.
+  // Shown in groups of four.
+  CHECK(portal::displayPassword("abczabjk") == "abcz abjk");
+  CHECK(portal::displayPassword("abc") == "abc");
+  CHECK(portal::displayPassword("").empty());
+
+  // Default length 8, kept between 8 and 63 for WPA2.
   FixedRandom zeros{{0}};
   CHECK(portal::makePassword(zeros).size() == portal::kApPasswordLength);
   CHECK(portal::kApPasswordLength >= 8);

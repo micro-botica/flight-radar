@@ -45,9 +45,9 @@ The portal logic (access point name, access point password, QR payload, scan lis
 |---|---|---|
 | Firmware builds | `cd firmware && pio run` without `include/secrets.h` | Build succeeds (LVGL QR code enabled, `Preferences`, `WebServer`, `DNSServer` found) |
 | Access point starts | Flash a board with no saved setup and no `secrets.h`. | Access point `Radar-XXXX` (last 2 MAC bytes) appears, secured with WPA2 (lock icon in the Wi-Fi list) (#196) |
-| QR code, name and password | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX`, `Password: ` with 10 characters and `Then open 4.3.2.1` are readable and inside the round edge (#196) |
+| QR code, name and password | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX`, `Password: ` with 8 lower case letters in two groups of four (`abcd efgh`), with space between the QR code and the text below it, and `Then open 4.3.2.1` are readable and inside the round edge (#196) |
 | QR joins the network | Scan the QR with iOS and Android camera | Phone joins `Radar-XXXX` without asking for a password (#196) |
-| Password by hand | On a phone or laptop, pick `Radar-XXXX` from the Wi-Fi list and type the password from the screen | It connects and the setup page opens (#196) |
+| Password by hand | On a phone or laptop, pick `Radar-XXXX` from the Wi-Fi list and type the password from the screen without the space | It connects and the setup page opens (#196) |
 | New password every start | Reset the board, or tap `Instellen` on `Geen wifi` | The screen shows a different password, and the QR code still works (#196) |
 | Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/, with a password` (#160). The password itself never appears in the serial log (#196) |
 | Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically (or a "Sign in to network" notification appears) on iOS and Android (#160). If not, browsing to `http://4.3.2.1` works. |

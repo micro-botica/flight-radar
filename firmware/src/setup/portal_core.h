@@ -95,12 +95,12 @@ inline std::string wifiQrPayload(const std::string& ssid, const std::string& pas
   return "WIFI:T:WPA;S:" + escapeWifiField(ssid) + ";P:" + escapeWifiField(password) + ";;";
 }
 
-// Password of the setup access point. Characters that look alike on the
-// screen (0 and O, 1, I and l) are left out, and there are no lower case
-// letters, so it is easy to read and type. 32 characters, so 10 of them give
-// 50 bits of randomness.
-constexpr const char* kApPasswordAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-constexpr size_t kApPasswordLength = 10;
+// Password of the setup access point. Only lower case letters, so it is easy
+// to type on a phone, and without i, l and o, which look like 1, I and 0.
+// 23 letters, so 8 of them give about 36 bits of randomness: enough for a
+// network that is only on for the few minutes of the setup.
+constexpr const char* kApPasswordAlphabet = "abcdefghjkmnpqrstuvwxyz";
+constexpr size_t kApPasswordLength = 8;
 
 // Makes a password of `length` characters from `alphabet`, using `next`, a
 // function that returns uniformly random 32-bit values (esp_random() on the
@@ -122,6 +122,17 @@ std::string makePassword(Random&& next, size_t length = kApPasswordLength,
     const uint64_t r = static_cast<uint32_t>(next());
     if (r >= limit) continue;
     out += alphabet[r % n];
+  }
+  return out;
+}
+
+// The password as shown on the screen: groups of four letters with a space
+// between them, which is easier to read. The space is not typed.
+inline std::string displayPassword(const std::string& password) {
+  std::string out;
+  for (size_t i = 0; i < password.size(); ++i) {
+    if (i > 0 && i % 4 == 0) out += ' ';
+    out += password[i];
   }
   return out;
 }
