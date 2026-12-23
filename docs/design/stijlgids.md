@@ -1,8 +1,15 @@
 # Stijlgids Modern (Flight Radar display)
 
-Versie 3, 7 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
+Versie 4, 23 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
 
-## Wat is er veranderd sinds versie 2
+## Wat is er veranderd sinds versie 3
+
+- Nieuwe sectie "Opstartanimatie": twee animaties (Thuiskomen en Gevonden) met tijdlijn, nachtversie en overgangen naar Verbinden en QR-code.
+- Nieuwe instelling op de telefoon: Thuiskomen, Gevonden, Willekeurig of Uit, plus een naam die in beeld komt.
+- Nieuw vliegtuig in bovenaanzicht, alleen voor de opstartanimatie. Het radaricoon blijft hetzelfde.
+- Aan de bestaande schermen, kleuren en maten is niets veranderd.
+
+## Wat is er veranderd in versie 3 (ten opzichte van versie 2)
 
 - Ringlabels staan gecentreerd op de noordas, net binnen hun ring, in plaats van rechts uitgelijnd links van de as. Het rijtje stond scheef omdat "40 km" breder is dan "20" en "30".
 - Elk ringlabel heeft een eigen vakje in de achtergrondkleur. Daardoor blijft het leesbaar als de sweep of een ringlijn erachter langs gaat.
@@ -76,7 +83,7 @@ Space Grotesk voor cijfers en titels, Inter voor overige tekst. Kleinste tekst: 
 | Space Grotesk 600 | 116 | Klok (alleen cijfers en `:`) |
 | Space Grotesk 600 | 96 | Temperatuur (cijfers, `°`, `-`) |
 | Space Grotesk 600 | 46 | Callsign op detailkaart |
-| Space Grotesk 600 | 26 | Statustitels, waarden op detailkaart |
+| Space Grotesk 600 | 26 | Statustitels, waarden op detailkaart, naam in de opstartanimatie |
 | Space Grotesk 600 | 22 | Schermtitels (Instellingen, In de buurt) |
 | Space Grotesk 600 | 20 | Afstand in de lijst |
 | Space Grotesk 600 | 18 | N-indicator |
@@ -144,6 +151,137 @@ De labels staan onder elkaar op de noordas, onder de N en de noordpijl. Elk labe
 - Instellingen: locatieprofiel met pijltjes links en rechts (48 px) en de naam ertussen. Bereik: keuze uit 20, 40 en 80 km. Helderheid: min en plus (48 px) met balk van 10 px hoog.
 - Klok: secondenboog op straal 200 px, 4 px dik, zonder losse stip.
 
+## Opstartanimatie
+
+Speelt één keer als het apparaat aangaat. Een vliegtuig laat de radar ontstaan. Er zijn twee animaties en de gebruiker kiest zelf. Voorbeelden, losse beelden en het vliegtuig als SVG staan in `docs/design/opstartanimatie/`.
+
+### Keuze van de gebruiker
+
+De keuze staat op de instelpagina op de telefoon (radar.local), niet op het apparaat zelf.
+
+| Optie | Wat er gebeurt |
+|---|---|
+| Thuiskomen (standaard) | Vliegtuig tekent de buitenring, nadert in steeds kleinere bochten en landt op het thuispunt. 3,95 s |
+| Gevonden | De sweep vindt een stipje, dat blijkt een vliegtuig. Het vliegt over het midden en laat de radar achter. 3,2 s |
+| Willekeurig | Elke start een van de twee |
+| Uit | Meteen het lege radarscherm |
+
+Er is ook een veld "Naam in beeld", maximaal 12 tekens, mag leeg blijven. Bij Thuiskomen wordt dat de regel "Welkom, [naam]". Bij Gevonden krijgt het ontdekte vliegtuig de naam als callsign, in hoofdletters. Is het veld leeg, dan vervallen die teksten.
+
+### Regels voor beide
+
+- Reken met verstreken tijd in milliseconden, niet met beeldnummers. Een traag beeld slaat dan een stap over en de animatie duurt nooit langer.
+- Ontworpen op 12 beelden per seconde. Meer mag, het wordt dan vloeiender.
+- Het laatste beeld is precies het lege radarscherm: ringen, thuispunt, N en noordpijl.
+- Een tik op het scherm slaat de animatie over en springt naar het laatste beeld.
+- Wifi verbinden start tegelijk met de animatie, zodat de wachttijd deels verborgen is.
+- De schermverlichting gaat pas aan als het eerste beeld klaarstaat.
+- Kleurovergangen gaan in 4 vaste stappen, zonder doorzichtigheid.
+
+### Vliegtuig
+
+- Eigen bovenaanzicht, twee vormen: recht en hellend in een bocht naar rechts. Thuiskomen gebruikt de hellende vorm in alle bochten.
+- Vaste formaten: 32, 48, 64, 80, 96 en 120 px. Koers in stappen van 5 graden.
+- Vooraf gemaakte plaatjes, 4 bits per pixel met een palet van 16 kleuren inclusief doorzichtigheid (`LV_IMG_CF_INDEXED_4BIT`). Thuiskomen 153, Gevonden 24, samen 177 plaatjes en ongeveer 0,5 MB. In 16 bits kleur met doorzichtigheid is dat ongeveer 2,9 MB.
+- De nachtversie gebruikt dezelfde pixels met een ander palet.
+- Navigatielichten zijn losse stipjes van 6 px (bij 96 px): rood `#FF6B6B` links, groen `#7BE07B` rechts. Per 8 beelden 3 aan en 5 uit.
+
+### Spoor en ringen
+
+- Spoor: 6 stukjes, elk 1/12 s lang, 2 px. Van Accent in gelijke stappen naar de achtergrond. Op de buitenring naar Lijn sterk, zo wordt het spoor de ring.
+- Een ring gaat open vanaf het punt waar het vliegtuig hem passeert, naar twee kanten tegelijk, in 0,42 s. De twee uiteinden zijn Accent (26° lang, 2 px) en doven daarna in 3 stappen naar Lijn sterk.
+- Hoeken: 0° is noord, met de klok mee.
+
+### Tijdlijn Thuiskomen
+
+| Start (s) | Duur (s) | Onderdeel | Van | Naar | Easing |
+|---|---|---|---|---|---|
+| 0,00 | 0,39 | Vliegtuig 96 px vliegt aan, koers 270° | (470, 419), 420 px/s | (240, 419), 760 px/s | gelijkmatig versnellen |
+| 0,39 | 1,48 | Rondje over de buitenring, straal 179 | 180° | 540° | lineair, 760 px/s |
+| 0,39 | 1,48 | Buitenring wordt getekend door het spoor | 0° lang | 360° lang | volgt het vliegtuig |
+| 0,55 | 0,30 | "Flight Radar", y = 207 (zonder naam y = 224) | achtergrond | wit | 4 stappen |
+| 0,65 | 0,30 | "Welkom, [naam]", y = 245 | achtergrond | Tekst 2 | 4 stappen |
+| 1,85 | 0,25 | Beide teksten uit | kleur | achtergrond | 4 stappen |
+| 1,87 | 1,54 | Naderen en landen, zie route | 760 px/s | 160 px/s | gelijkmatig vertragen |
+| 2,08 | - | Formaat van het vliegtuig | 96 px | 80 px | sprong |
+| 2,33 | - | Formaat | 80 px | 64 px | sprong |
+| 2,64 | - | Formaat | 64 px | 48 px | sprong |
+| 3,03 | - | Formaat | 48 px | 32 px | sprong |
+| 2,12 | 0,42 | Ring 135 gaat open vanaf 241° | 0° | 360° | ease-out |
+| 2,26 | 0,42 | Ring 90 gaat open vanaf 281° | 0° | 360° | ease-out |
+| 3,20 | 0,42 | Ring 45 gaat open vanaf 180° | 0° | 360° | ease-out |
+| 3,41 | - | Vliegtuig weg, thuispunt aan | uit | aan | sprong |
+| 3,41 | 0,25 | Kringetje rond het thuispunt | straal 14 | 20, 26, weg | 3 stappen |
+| 3,50 | 0,25 | Streepje van 50 px naar het noorden | y = 222 | y = 62 | 3 stappen |
+| 3,66 | 0,25 | N en noordpijl | achtergrond | wit en Accent | 4 stappen |
+| 3,95 | - | Einde, over naar het volgende scherm | | | |
+
+Route van het naderen (alles met de klok mee, vloeiend aan elkaar): halve cirkel met straal 117,5 en midden (240, 301,5), dan een kwart cirkel met straal 96 en midden (240, 280), dan een halve cirkel met straal 48 en midden (288, 280), dan 40 px recht naar het noorden tot (240, 240).
+
+### Tijdlijn Gevonden
+
+| Start (s) | Duur (s) | Onderdeel | Van | Naar | Easing |
+|---|---|---|---|---|---|
+| 0,00 | 1,00 | Stipje van 8 px op (402, 169) knippert | aan | 0,17 s aan, 0,33 s uit | sprong |
+| 0,10 | 0,30 | "Flight Radar", y = 318 | achtergrond | wit | 4 stappen |
+| 0,33 | 1,00 | Sweeplijn met 3 naloop-lijnen, 7° uit elkaar | 296° | 130° | lineair, 194° per s |
+| 1,08 | 0,25 | Sweep dooft uit | kleur | achtergrond | 4 stappen |
+| 1,00 | 0,25 | Kringetje rond het stipje | straal 24 | 32, 40, weg | 3 stappen |
+| 1,00 | 1,75 | Vliegtuig vertrekt, zie route | 90 px/s | 480 px/s | gelijkmatig versnellen |
+| 1,08 | 0,17 | Naam als callsign, 28 px boven het vliegtuig | achtergrond | Tekst | 4 stappen |
+| 1,70 | - | Callsign weg | Tekst | weg | sprong |
+| 1,35 | 0,25 | "Flight Radar" uit | wit | achtergrond | 4 stappen |
+| 1,25 | - | Formaat van het vliegtuig | 32 px | 48 px | sprong |
+| 1,51 | - | Formaat | 48 px | 64 px | sprong |
+| 1,73 | - | Formaat | 64 px | 80 px | sprong |
+| 1,91 | - | Formaat | 80 px | 96 px | sprong |
+| 2,26 | - | Formaat | 96 px | 120 px | sprong |
+| 1,45 | 0,42 | Ring 135 gaat open vanaf 51° | 0° | 360° | ease-out |
+| 1,67 | 0,42 | Ring 90 gaat open vanaf 50° | 0° | 360° | ease-out |
+| 1,84 | 0,42 | Ring 45 gaat open vanaf 50° | 0° | 360° | ease-out |
+| 1,99 | 0,25 | Thuispunt aan, met kringetje | uit | aan | sprong |
+| 2,48 | 0,42 | Buitenring gaat open vanaf 230° | 0° | 360° | ease-out |
+| 2,65 | 0,25 | Streepje van 50 px naar het noorden | y = 222 | y = 62 | 3 stappen |
+| 2,82 | 0,25 | N en noordpijl | achtergrond | wit en Accent | 4 stappen |
+| 3,20 | - | Einde, over naar het volgende scherm | | | |
+
+Route: bocht naar links met straal 50 en midden (364, 201), van koers 320° naar 230° (klaar op 1,53 s), daarna recht over (240, 240) het scherm uit.
+
+### Nachtversie
+
+Zelfde tijdlijnen, met de kleuren uit "Nachtmodus". Spoor, sweep en uiteinden van de ringen in `#1D3A4A`, romp `#8E97A3`, vleugels `#6E7785`. Navigatielichten branden vast in `#8A5130` en `#467A49`. Alleen de ringen op 90 en 180 px, geen naloop-lijnen, geen kringetje bij het thuispunt en geen noordpijl.
+
+De klok moet bij het opstarten de tijd al weten. Is de tijd onbekend, speel dan de dagversie op de laatst ingestelde helderheid.
+
+### Wat er daarna komt
+
+| Situatie | Volgend scherm | Overgang |
+|---|---|---|
+| Wifi verbonden | Radar | Sweep start op 0° (noord), daarna ringlabels, randinfo en vliegtuigen |
+| Nog geen wifi | Verbinden met wifi | 1,1 s, zie hieronder |
+| Nieuw apparaat | QR-code | 1,1 s, zie hieronder |
+
+Stappen van 1/12 s, vanaf het laatste beeld van de animatie:
+
+| Stap | Beide | Verbinden | QR-code |
+|---|---|---|---|
+| 0 tot 1 | N, noordpijl en ring van het thuispunt doven | | |
+| 1 tot 4 | Ringen 45, 90 en 135 doven een voor een | | |
+| 2 tot 4 | Buitenring groeit: straal 186, 193, 200 | 3, 4, 5 px, naar Vlak 2 | naar Lijn |
+| 2 tot 5 | Thuispunt schuift omhoog | naar y = 190, wordt de stip van het wifi-teken | naar y = 185 |
+| 5 tot 7 | | | Stip groeit uit tot wit vlak: 44, 116, 184 px |
+| 6 tot 10 | | Boogjes van het wifi-teken, van klein naar groot | Stap 8 hoekblokken, stap 9 de hele code |
+| 7 | | Draaiende boog begint, groeit van 15° naar 90° | |
+| 6 tot 13 | | Teksten in 4 kleurstappen | Teksten in 4 kleurstappen, vanaf stap 8 |
+
+### Belasting voor het bord
+
+Geschat, nog niet gemeten.
+
+- Thuiskomen: gemiddeld. Het vliegtuig is hooguit 96 px, ongeveer 4% van het scherm. Verder veranderen alleen korte boogjes. Te zwaar? Koers in stappen van 10 graden halveert de plaatjes.
+- Gevonden: gemiddeld, met de sweep als zwaarste deel. Te zwaar? Laat twee van de drie naloop-lijnen weg.
+- Teken nooit een hele ring opnieuw als er maar een stukje verandert.
+
 ## Aandachtspunten voor LVGL
 
 - Lijndiktes zijn hele pixels. Gebruik geen 1,5 px.
@@ -153,4 +291,4 @@ De labels staan onder elkaar op de noordas, onder de N en de noordpijl. Elk labe
 
 ## Afbeeldingen van de schermen
 
-De ontwerpen staan als PNG en GIF in `docs/design/schermen/`. Het zijn ontwerpen en geen foto's van het apparaat.
+De ontwerpen staan als PNG en GIF in `docs/design/schermen/`. De opstartanimatie staat in `docs/design/opstartanimatie/`. Het zijn ontwerpen en geen foto's van het apparaat.
