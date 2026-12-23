@@ -294,7 +294,7 @@ The clock and weather screens are refreshed on every pass of the main loop (abou
 
 ## Aircraft fetch (issue #11)
 
-The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was sent from a PC to adsb.lol with the same URL the firmware builds (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
+The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was first sent from a PC to adsb.lol (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. Since issue #182 the board uses adsb.fi (`https://opendata.adsb.fi/api/v2/lat/52.4386/lon/4.8133/dist/22`), checked from a PC on 23 December 2026: HTTP 200, same fields, list called `aircraft`. adsb.lol allows only 500 requests a day without a key. Still to check in T11 (#137): the board keeps showing aircraft for a whole day. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
 
 The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does not wait for the HTTPS request. The answer is collected in PSRAM, not in the internal heap. When the active profile moves to another place, the radar and the count on the clock are emptied at once and a list that was still being fetched for the old place is dropped (the place check is covered by native tests, `PlaceWatch` in `aircraft_fetch_core.h`; issue #141).
 

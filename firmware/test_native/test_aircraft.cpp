@@ -155,8 +155,8 @@ static void testAircraftFetch() {
   CHECK(radiusNm(80) == 44);
   CHECK(radiusNm(0) == 1);
   CHECK(radiusNm(1000) == 250);
-  CHECK(requestPath(52.4386f, 4.8133f, 40) == "/v2/point/52.4386/4.8133/22");
-  CHECK(requestPath(-33.9f, 151.2f, 20) == "/v2/point/-33.9000/151.2000/11");
+  CHECK(requestPath(52.4386f, 4.8133f, 40) == "/api/v2/lat/52.4386/lon/4.8133/dist/22");
+  CHECK(requestPath(-33.9f, 151.2f, 20) == "/api/v2/lat/-33.9000/lon/151.2000/dist/11");
 
   Schedule s;
   CHECK(s.due(0, 52.4f, 4.8f, 40));  // First fetch right away

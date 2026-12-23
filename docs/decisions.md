@@ -21,6 +21,8 @@ The radar needs live aircraft positions around the device. We refresh every 5 to
 
 ### Decision
 
+Updated on 23 December 2026: the board now uses **adsb.fi** (issue #182). adsb.lol allows 500 requests a day per IP without a key (response header `x-ratelimit-limit: 500, 500;w=86400`), so a fetch every 10 s runs out after about 83 minutes. A free adsb.lol key gives 1,000 a day, still too few. adsb.fi has no daily limit, only 1 request a second, and the same readsb fields. It is non-commercial only, which fits a gift; selling needs another choice (issue #73). The browser preview still uses adsb.lol data, because GitHub Actions fetches it every 10 minutes from its own IP.
+
 Updated on 7 December 2026: airplanes.live now answers every API request with HTTP 403 and a link to paid plans (from $25 per month, no commercial use). adsb.lol and adsb.fi both still answer without a key.
 
 1. **Primary: adsb.lol.** Free, no key, point and radius query (`/v2/point/lat/lon/nm`, up to 250 nm) with the readsb style JSON.

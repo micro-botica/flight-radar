@@ -63,7 +63,7 @@ Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/develo
 
 - **Framework:** Arduino via [PlatformIO](https://platformio.org/)
 - **UI:** [LVGL](https://lvgl.io/), which can also run as a simulator on a PC
-- **Aircraft data:** [adsb.lol](https://adsb.lol/), with [adsb.fi](https://adsb.fi/) as fallback (see [decisions](docs/decisions.md)), parsed with [ArduinoJson](https://arduinojson.org/)
+- **Aircraft data:** [adsb.fi](https://adsb.fi/) open data, no key, non-commercial use only (see [decisions](docs/decisions.md)). adsb.lol allows only 500 requests a day without a key, too few for a fetch every 10 s (#182), parsed with [ArduinoJson](https://arduinojson.org/)
 - **Weather data:** to be chosen during the kick-off
 
 ## Project structure
