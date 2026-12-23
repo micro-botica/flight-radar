@@ -153,8 +153,8 @@ The UI also runs without the board, in the [browser preview](https://micro-botic
 
 ### First-time setup
 
-1. Without a saved Wi-Fi network the screen shows a QR code and the name of the board's own network, `Radar-XXXX`.
-2. Scan the QR code with your phone, or join `Radar-XXXX` by hand. The network has no password.
+1. Without a saved Wi-Fi network the screen shows a QR code, the name of the board's own network, `Radar-XXXX`, and its password.
+2. Scan the QR code with your phone, or join `Radar-XXXX` by hand with the password on the screen. The board makes a new random password every time the setup network starts.
 3. The setup page opens by itself. If it does not, open `http://4.3.2.1` in the phone's browser.
 4. Choose your Wi-Fi network, enter its password, then your postcode (for example `1234 AB`) and a name for this location.
 5. The board connects to your Wi-Fi and shows the radar. Later you can manage locations on `http://flightradar.local` (see [Managing location profiles](#managing-location-profiles)).
