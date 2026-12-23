@@ -4,6 +4,7 @@
 
 #include "icons.h"
 #include "radar_logic.h"
+#include "sweep_logic.h"
 #include "theme.h"
 
 namespace {
@@ -19,6 +20,13 @@ static_assert(kRadarCallsignOffsetX == theme::kCallsignOffsetX, "callsign offset
 static_assert(kRadarCallsignFlipX == theme::kCallsignFlipX, "callsign flip must match");
 static_assert(kRadarMaxLabels == theme::kRadarLabelCount, "label count must match");
 static_assert(kRadarMaxLabelsNight == theme::kRadarLabelCountNight, "label count must match");
+static_assert(kSweepSecondsDay == theme::kRadarSweepSeconds, "sweep speed must match the theme");
+static_assert(kSweepSecondsNight == theme::kRadarSweepSecondsNight, "sweep speed must match");
+static_assert(kSweepFanWideDeg == theme::kSweepFanWideDeg, "sweep fan must match the theme");
+static_assert(kSweepFanNarrowDeg == theme::kSweepFanNarrowDeg, "sweep fan must match the theme");
+static_assert(kSweepFanWideOpaPercent == theme::kSweepFanWideOpaPercent, "sweep fan must match");
+static_assert(kSweepFanNarrowOpaPercent == theme::kSweepFanNarrowOpaPercent, "sweep fan must match");
+static_assert(theme::kSweepRadius == theme::kContentRadius, "the sweep reaches the outer ring");
 
 constexpr int kLayerCount = static_cast<int>(RadarLayer::EdgeInfo) + 1;
 
@@ -39,6 +47,12 @@ int aircraftCount = 0;
 lv_obj_t* icons[kRadarMaxAircraft] = {};
 IconState iconStates[kRadarMaxAircraft] = {};
 lv_obj_t* callsigns[kRadarMaxLabels] = {};
+
+// Sweep: one object that draws the line and fans itself, and a timer that
+// turns it. `sweepDeg` is the compass angle of the line as last drawn.
+lv_obj_t* sweep = nullptr;
+int sweepDeg = 0;
+constexpr int kSweepPad = theme::kSweepLineWidth + 1;  // Line width and anti-aliasing
 
 // Which aircraft had a callsign in the last update, and on which side, so
 // callsigns stay put while the aircraft move (see radarPlaceAircraft()).
@@ -184,6 +198,88 @@ void createRingLabels(lv_obj_t* parent) {
   updateLabels();
 }
 
+bool sweepNight() { return labelMode == RadarLabelMode::Night; }
+
+// Draws the sweep around the center of its box, so it also moves along while
+// the screen slides in or out. In the day: the 30 degree fan, the 12 degree
+// fan on top of it and then the line; at night only the line. A fan is an arc
+// as wide as its radius, so it is a filled pie slice.
+void drawSweep(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_target(e);
+  lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  const lv_point_t center = {static_cast<lv_coord_t>(area.x1 + kSweepPad + theme::kSweepRadius),
+                             static_cast<lv_coord_t>(area.y1 + kSweepPad + theme::kSweepRadius)};
+  const bool night = sweepNight();
+
+  if (!night) {
+    lv_draw_arc_dsc_t fan;
+    lv_draw_arc_dsc_init(&fan);
+    fan.color = theme::color(theme::kAccent);
+    fan.width = theme::kSweepRadius;
+    fan.rounded = 0;
+    const int end = sweepLvglAngle(sweepDeg);
+    fan.opa = static_cast<lv_opa_t>(sweepOpa(theme::kSweepFanWideOpaPercent));
+    lv_draw_arc(ctx, &fan, &center, theme::kSweepRadius,
+                static_cast<uint16_t>(sweepWrapDeg(end - theme::kSweepFanWideDeg)),
+                static_cast<uint16_t>(end));
+    fan.opa = static_cast<lv_opa_t>(sweepOpa(theme::kSweepFanNarrowOpaPercent));
+    lv_draw_arc(ctx, &fan, &center, theme::kSweepRadius,
+                static_cast<uint16_t>(sweepWrapDeg(end - theme::kSweepFanNarrowDeg)),
+                static_cast<uint16_t>(end));
+  }
+
+  lv_draw_line_dsc_t line;
+  lv_draw_line_dsc_init(&line);
+  line.color = theme::color(night ? theme::kNightSweepLine : theme::kAccent);
+  line.width = theme::kSweepLineWidth;
+  line.opa = LV_OPA_COVER;
+  const SweepPoint tip = sweepPoint(center.x, center.y, theme::kSweepRadius, sweepDeg);
+  const lv_point_t to = {static_cast<lv_coord_t>(tip.x), static_cast<lv_coord_t>(tip.y)};
+  lv_draw_line(ctx, &line, &center, &to);
+}
+
+// Redraws the part of the sweep box given in box coordinates (0 is its top
+// left corner).
+void invalidateSweep(const RadarRect& r) {
+  lv_area_t area;
+  lv_obj_get_coords(sweep, &area);
+  const lv_area_t dirty = {static_cast<lv_coord_t>(area.x1 + r.x1),
+                           static_cast<lv_coord_t>(area.y1 + r.y1),
+                           static_cast<lv_coord_t>(area.x1 + r.x2),
+                           static_cast<lv_coord_t>(area.y1 + r.y2)};
+  lv_obj_invalidate_area(sweep, &dirty);
+}
+
+// Turns the sweep. The angle comes from the clock, so the speed stays right
+// even when a step is late. Only the slice from the tail of the old fan to
+// the new line is redrawn, not the whole screen. LVGL skips this when the
+// radar screen is not shown.
+void sweepTick(lv_timer_t*) {
+  if (sweep == nullptr) return;
+  const bool night = sweepNight();
+  const int next = sweepAngleDeg(lv_tick_get(), sweepPeriodMs(night));
+  if (next == sweepDeg) return;
+  const int c = kSweepPad + theme::kSweepRadius;
+  invalidateSweep(sweepDirtyArea(c, c, theme::kSweepRadius, sweepDeg, next, sweepTrailDeg(night),
+                                 kSweepPad));
+  sweepDeg = next;
+}
+
+void createSweep(lv_obj_t* parent) {
+  sweep = lv_obj_create(parent);
+  lv_obj_remove_style_all(sweep);
+  const int size = 2 * (theme::kSweepRadius + kSweepPad) + 1;
+  lv_obj_set_size(sweep, size, size);
+  lv_obj_set_pos(sweep, theme::kCenter - theme::kSweepRadius - kSweepPad,
+                 theme::kCenter - theme::kSweepRadius - kSweepPad);
+  lv_obj_add_event_cb(sweep, drawSweep, LV_EVENT_DRAW_MAIN, nullptr);
+  passTouches(sweep);
+  sweepDeg = sweepAngleDeg(lv_tick_get(), sweepPeriodMs(sweepNight()));
+  lv_timer_create(sweepTick, theme::kSweepFrameMs, nullptr);
+}
+
 // Draws the aircraft icon in the middle of its 48 x 48 touch area.
 void drawIcon(lv_event_t* e) {
   lv_obj_t* obj = lv_event_get_target(e);
@@ -306,6 +402,7 @@ void radarCreate(lv_obj_t* screen) {
                outer ? theme::kRingWidthOuter : theme::kRingWidthInner, theme::kLineStrong);
   }
   createHome(rings);
+  createSweep(radarLayer(RadarLayer::Sweep));
   createRingLabels(radarLayer(RadarLayer::RingLabels));
   createNorth(radarLayer(RadarLayer::EdgeInfo));
   createAircraftPool();
@@ -322,6 +419,7 @@ void radarSetRange(int km) {
 
 void radarSetLabelMode(RadarLabelMode mode) {
   labelMode = mode;
+  if (sweep != nullptr) lv_obj_invalidate(sweep);  // Fans on or off, other color
   updateLabels();
   updateAircraft();
 }
