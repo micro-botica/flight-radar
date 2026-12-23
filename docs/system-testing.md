@@ -39,15 +39,17 @@ Logic is covered by mock tests (#94). The checks below need a real radio and rou
 
 ## First-time setup via phone (issues #24, #99)
 
-The portal logic (access point name, QR payload, scan list, validation, HTML escaping) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
+The portal logic (access point name, QR payload, scan list, validation, HTML escaping, access point address and the list of connectivity check URLs) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
 
 | Check | How | Expected |
 |---|---|---|
 | Firmware builds | `cd firmware && pio run` without `include/secrets.h` | Build succeeds (LVGL QR code enabled, `Preferences`, `WebServer`, `DNSServer` found) |
 | Access point starts | Flash a board with no saved setup and no `secrets.h`. | Access point `Radar-XXXX` (last 2 MAC bytes) appears, open network |
-| QR code and name | Look at the display | QR code and the text `Wi-Fi: Radar-XXXX` are readable |
+| QR code and name | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX` and `Then open 4.3.2.1` are readable |
 | QR joins the network | Scan the QR with iOS and Android camera | Phone joins `Radar-XXXX` |
-| Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically on iOS and Android. If not, `192.168.4.1` works. |
+| Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/` (#160) |
+| Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically (or a "Sign in to network" notification appears) on iOS and Android (#160). If not, browsing to `http://4.3.2.1` works. |
+| Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
 | Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates |
 | Step 2 password | Type a password, toggle show | Text and dots toggle |
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
@@ -204,6 +206,20 @@ The rules are covered by native tests in `radar_logic.h`: when the message shows
 | Message goes away | Wait until an aircraft enters the range | The message disappears and the aircraft shows as usual |
 | Swipes | Start a swipe on the message or the button | The swipe works as anywhere else on the radar; a plain tap on the button changes the range |
 | Back to the profile range | Switch to another location profile | The radar uses that profile's range again |
+
+## Edge info on the radar (issue #80)
+
+Top left on the radar shows the number of aircraft on the radar: a 16 px aircraft icon and the number, centered together in a 60 x 24 px box at (65, 83). Top right shows the time ("14:32") in a 60 x 24 px box at (355, 83). Both are Space Grotesk 500 20 px in Tekst 2 (style guide, "Radarscherm"). The count is the number of aircraft drawn on the radar, so aircraft on the ground are not counted; it reads "-" until the first data for the current place and range has arrived, and "99+" above 99. The time comes from the same data as the clock screen and reads "--:--" until the time is known. At night (`radarSetLabelMode(RadarLabelMode::Night)`) a moon replaces the icon and the number, and the time is in the night text color. Night mode is not switched on anywhere yet, so the moon can only be checked once night mode exists (natively with `SIM_NIGHT=1`). The labels are only redrawn when their text changes: the time once a minute, the count when the number changes.
+
+The text and layout rules are covered by native tests (`radar_edge_logic.h` in `test_radar.cpp`): the count text ("-", the number, "99+"), icon and number centered together in the box, the moon centered alone, the vertical centering and the time text. The firmware builds with `pio run`; how it looks is checked in the browser preview and on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Count | Look at the radar with a few aircraft in range | Top left an aircraft icon pointing up and the number of aircraft on the radar, light grey, centered under the edge of the screen, well inside the round edge |
+| Same as the clock | Compare the count with the button on the clock screen | The radar shows the same number as `X in de buurt` |
+| Before data | Restart the board and watch the radar | The count reads "-" until the first aircraft data arrives, then the number. The time reads "--:--" until the time is known. |
+| Time | Look at the radar | Top right the time, the same as on the clock screen; it changes with the minute, without flicker elsewhere on the radar |
+| Night | Switch on night mode (once it exists) | A small grey moon top left instead of the icon and number; the time in the darker night color |
 
 ## Aircraft list (issue #53)
 

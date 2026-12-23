@@ -98,7 +98,8 @@ static void updateStatus() {
     localtime_r(&now, &local);
     in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
   }
-  statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName());
+  statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName(),
+                     setupPortal.address());
 }
 
 // Looks up the coordinates of profiles that have a postcode but no
@@ -147,6 +148,7 @@ static void updateClock() {
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+  radarSetClock(data);  // The time top right on the radar
 }
 
 #if !defined(FAKE_AIRCRAFT)

@@ -256,6 +256,7 @@ void updateClock() {
   data.profileName = "Thuis";
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+  radarSetClock(data);  // The time top right on the radar
 }
 
 // Mock weather: half cloudy, with rain coming up in the forecast.
@@ -362,7 +363,7 @@ void updateStatus() {
   localtime_r(&now, &local);
 #endif
   in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
-  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B");
+  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B", "4.3.2.1");
 }
 
 void loopOnce() {
@@ -491,6 +492,7 @@ int main(int, char**) {
   screenshotPath = std::getenv("SIM_SCREENSHOT");
   testSwipe = std::getenv("SIM_SWIPE");
   if (std::getenv("SIM_NO_AIRCRAFT") != nullptr) setNoAircraft(true);
+  if (std::getenv("SIM_NIGHT") != nullptr) radarSetLabelMode(RadarLabelMode::Night);
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;
   while (running) {

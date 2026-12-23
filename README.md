@@ -2,7 +2,7 @@
 
 A live aircraft radar on a round 2.1 inch touchscreen. Over Wi-Fi the display fetches ADS-B data for aircraft around your home location and shows them as blips on a classic radar, alongside the time and the current weather.
 
-> **Status:** work in progress. The firmware builds, but it has not been tested on the board yet.
+> **Status:** work in progress. The first beta releases run on the board and are being tested there.
 
 ## Screens
 
@@ -18,7 +18,7 @@ A live aircraft radar on a round 2.1 inch touchscreen. Over Wi-Fi the display fe
 </tr>
 </table>
 
-These are designs; the firmware is still in development.
+These are the designs that the firmware follows. A photo of the finished board will follow.
 The [live preview](https://micro-botica.github.io/flight-radar/) runs the current firmware UI in your browser (see [simulator](simulator/README.md)).
 All screens are in [docs/design/schermen](docs/design/schermen/README.md).
 
@@ -55,7 +55,9 @@ The whole project runs on a single board, with no extra sensors or modules:
 | Memory | 16 MB flash, 8 MB PSRAM |
 | Display | 2.1 inch round IPS, 480x480, ST7701S driver |
 | Touch | Capacitive, CST820 controller |
-| Other | RTC (PCF85063A), IMU (QMI8658), buzzer, microSD slot |
+| Other | I/O expander (TCA9554), RTC (PCF85063A), IMU (QMI8658), buzzer, microSD slot |
+
+The firmware uses the display, the touch controller, the I/O expander (display reset and backlight) and the RTC (keeps the time across a restart). The IMU, buzzer and microSD slot are not used. You also need a USB-C cable that carries data, not only power.
 
 Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/development-boards/microcontroller-boards/met-wi-fi/waveshare-esp32-s3-met-2.1-inch-rond-ips-display-met-touchscreen-en-imu). The enclosure will be 3D printed; the files will go in `enclosure/`.
 
@@ -63,8 +65,13 @@ Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/develo
 
 - **Framework:** Arduino via [PlatformIO](https://platformio.org/)
 - **UI:** [LVGL](https://lvgl.io/), which can also run as a simulator on a PC
-- **Aircraft data:** [adsb.fi](https://adsb.fi/) open data, no key, non-commercial use only (see [decisions](docs/decisions.md)). adsb.lol allows only 500 requests a day without a key, too few for a fetch every 10 s (#182), parsed with [ArduinoJson](https://arduinojson.org/)
-- **Weather data:** to be chosen during the kick-off
+- **Libraries** (pinned in `firmware/platformio.ini`): platform `espressif32@^6.9.0`, `lvgl/lvgl@~8.4.0`, `moononournation/GFX Library for Arduino@~1.5.9` and `bblanchon/ArduinoJson@^7.4.2`. PlatformIO downloads them on the first build.
+- **Aircraft data:** [adsb.fi](https://adsb.fi/) open data (`opendata.adsb.fi`), no key, non-commercial use only, parsed with [ArduinoJson](https://arduinojson.org/). adsb.lol allows only 500 requests a day without a key, too few for a fetch every 10 s (#182, see [decisions](docs/decisions.md))
+- **Weather data:** [Open-Meteo](https://open-meteo.com/) (`api.open-meteo.com`)
+- **Postcode to location:** the PDOK Locatieserver (`api.pdok.nl`), so only Dutch postcodes work
+- **Time:** NTP (`pool.ntp.org`, `time.google.com`)
+
+None of these services needs an account or an API key.
 
 ## Project structure
 
@@ -72,10 +79,12 @@ Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/develo
 flight-radar/
 ├── firmware/            # PlatformIO project for the board
 │   ├── src/
-│   │   ├── data/        # Wi-Fi, API clients, parsing
+│   │   ├── data/        # Wi-Fi, API clients, parsing, location profiles
+│   │   ├── setup/       # First-time setup: access point and setup page for the phone
 │   │   ├── ui/          # LVGL screens, navigation, radar, touch, theme.h and fonts/
 │   │   └── model/       # Aircraft model and geo calculations
-│   └── include/         # e.g. secrets.example.h
+│   ├── include/         # e.g. secrets.example.h
+│   └── test_native/     # Tests that run on a PC, without the board
 ├── simulator/           # The firmware UI on a PC or in the browser (preview per PR)
 ├── enclosure/           # 3D print files for the enclosure
 └── docs/
@@ -84,16 +93,78 @@ flight-radar/
     └── system-testing.md # open checks that need the board, and how to run them
 ```
 
-This structure will be set up during milestone 1.
-
 ## Getting started
 
-Build and flash instructions will follow once the PlatformIO project is in place. Roughly, it will look like this:
+To install a finished version without building it yourself, see [Releases](#releases). To build the firmware from source:
 
-1. Install [VS Code](https://code.visualstudio.com/) with the PlatformIO extension.
-2. Clone this repository.
-3. Copy `firmware/include/secrets.example.h` to `firmware/include/secrets.h` (for example `cp firmware/include/secrets.example.h firmware/include/secrets.h`) and fill in your Wi-Fi details. `secrets.h` is ignored by Git and is only meant for development; end users set up the display with their phone: without a known Wi-Fi network the display starts an access point `Radar-XXXX` and shows a QR code. Scan it, pick your Wi-Fi network and enter your postcode on the page that opens.
-4. Connect the board over USB-C and click **Upload** in PlatformIO.
+### What you need
+
+- The board and a USB-C data cable (see [Hardware](#hardware)).
+- [PlatformIO](https://platformio.org/): the [VS Code extension](https://platformio.org/install/ide?install=vscode) or the [CLI](https://docs.platformio.org/en/latest/core/installation/index.html). The commands below use the CLI; in VS Code the same actions are in the PlatformIO toolbar.
+- [Git](https://git-scm.com/).
+
+### Build and flash
+
+1. Clone the repository:
+
+   ```
+   git clone https://github.com/micro-botica/flight-radar.git
+   cd flight-radar
+   ```
+
+2. Optional, for development only: copy `firmware/include/secrets.example.h` to `firmware/include/secrets.h` and fill in `WIFI_SSID` and `WIFI_PASSWORD`. `secrets.h` is ignored by Git. When it defines `WIFI_SSID`, the board skips the first-time setup and connects to that network as long as no location profile is saved; aircraft and weather only appear after you add a profile with a postcode on `http://flightradar.local`. Without `secrets.h` the board starts the setup below. `API_KEY` in the example is not used.
+3. Build the firmware:
+
+   ```
+   pio run -d firmware
+   ```
+
+4. Connect the board over USB-C and flash it:
+
+   ```
+   pio run -d firmware -t upload
+   ```
+
+   If the port does not show up or the upload does not start, hold BOOT, press RESET and release BOOT, then try again. Press RESET after flashing.
+5. Watch the serial log (115200 baud):
+
+   ```
+   pio device monitor -d firmware
+   ```
+
+To try the radar without network or setup, flash the version that plays back a recording of real aircraft around Zaandam instead of fetching them:
+
+```
+pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload
+```
+
+### Tests and simulator
+
+The native tests check the Wi-Fi, setup, navigation, clock, weather, radar, aircraft and status logic on your PC. They need a C++ compiler (`g++`) on your `PATH`, for example from MSYS2 on Windows:
+
+```
+pio run -d firmware -e native
+firmware/.pio/build/native/program
+```
+
+On Windows the program is `firmware\.pio\build\native\program.exe`. It prints `all tests passed` when everything is fine.
+
+The UI also runs without the board, in the [browser preview](https://micro-botica.github.io/flight-radar/) or as a program on your PC. See [simulator/README.md](simulator/README.md).
+
+### First-time setup
+
+1. Without a saved Wi-Fi network the screen shows a QR code and the name of the board's own network, `Radar-XXXX`.
+2. Scan the QR code with your phone, or join `Radar-XXXX` by hand. The network has no password.
+3. The setup page opens by itself. If it does not, open `http://4.3.2.1` in the phone's browser.
+4. Choose your Wi-Fi network, enter its password, then your postcode (for example `1234 AB`) and a name for this location.
+5. The board connects to your Wi-Fi and shows the radar. Later you can manage locations on `http://flightradar.local` (see [Managing location profiles](#managing-location-profiles)).
+
+### Troubleshooting
+
+- **The build fails with `No module named 'intelhex'`:** install it into PlatformIO's own Python. `pio system info` shows its path under "Python Executable"; run `<that python> -m pip install intelhex` and build again.
+- **The screen stays black after flashing:** fixed in [v0.1.0-beta2](https://github.com/micro-botica/flight-radar/releases/tag/v0.1.0-beta2). Use that version or newer, and press RESET after flashing.
+- **The setup page does not open by itself:** stay connected to `Radar-XXXX`, even if the phone warns that the network has no internet, and open `http://4.3.2.1`.
+- **No aircraft on the radar:** check the serial log (`pio device monitor -d firmware`). Lines starting with `Aircraft:` show how many aircraft were found or why a fetch failed. Without a location (postcode) the board does not fetch aircraft or weather. A quiet area or the night can also simply mean there are no aircraft within range.
 
 ## Releases
 

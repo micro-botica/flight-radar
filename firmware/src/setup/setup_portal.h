@@ -18,6 +18,8 @@ class SetupPortal {
   void update();
   bool active() const { return active_; }
   const std::string& apName() const { return apName_; }
+  // Address of the setup page without "http://", e.g. "4.3.2.1".
+  const std::string& address() const { return address_; }
 
  private:
   void handleRoot();
@@ -27,6 +29,8 @@ class SetupPortal {
 
   bool active_ = false;
   std::string apName_;
+  std::string address_;
+  std::string url_;
   DoneCallback onDone_;
 };
 
