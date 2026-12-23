@@ -1,0 +1,24 @@
+#pragma once
+
+// Shared by all native test files: a failed CHECK prints the file and line
+// and counts as a failure, main() reports the total.
+
+#include <stdio.h>
+
+extern int failures;
+
+#define CHECK(cond)                                                  \
+  do {                                                               \
+    if (!(cond)) {                                                   \
+      printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
+      failures++;                                                    \
+    }                                                                \
+  } while (0)
+
+void runWifiTests();  // test_wifi.cpp
+void runSetupTests();  // test_setup.cpp
+void runNavigationTests();  // test_navigation.cpp
+void runClockTests();  // test_clock.cpp
+void runWeatherTests();  // test_weather.cpp
+void runRadarTests();  // test_radar.cpp
+void runAircraftTests();  // test_aircraft.cpp
