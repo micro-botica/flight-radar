@@ -1,9 +1,8 @@
 #include "clock_screen.h"
 
 #include <math.h>
-#include <string.h>
-
 #include "icons.h"
+#include "lv_util.h"
 #include "navigation.h"
 #include "theme.h"
 
@@ -16,10 +15,9 @@ lv_obj_t* timeLabel = nullptr;
 lv_obj_t* dateLabel = nullptr;
 lv_obj_t* nearbyLabel = nullptr;
 
-// Sets the label text only when it changed, so LVGL redraws nothing otherwise.
-void setText(lv_obj_t* label, const char* text) {
-  if (strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
-}
+using ui::setHidden;
+using ui::setText;
+using ui::setTextColor;
 
 // 60 minute ticks inside the seconds arc, longer and lighter every 5 minutes.
 void onDrawTicks(lv_event_t* e) {
@@ -145,23 +143,18 @@ void clockScreenUpdate(const ClockData& data) {
   // Unknown time: "--:--" and the waiting text in the muted color.
   clocklogic::formatTime(data, text, sizeof(text));
   setText(timeLabel, text);
-  lv_obj_set_style_text_color(
-      timeLabel, theme::color(data.timeValid ? theme::kTextWhite : theme::kMuted), 0);
+  setTextColor(timeLabel, theme::color(data.timeValid ? theme::kTextWhite : theme::kMuted));
   clocklogic::formatDate(data, text, sizeof(text));
   setText(dateLabel, text);
-  lv_obj_set_style_text_color(dateLabel,
-                              theme::color(data.timeValid ? theme::kText2 : theme::kMuted), 0);
+  setTextColor(dateLabel, theme::color(data.timeValid ? theme::kText2 : theme::kMuted));
   clocklogic::formatNearby(data, text, sizeof(text));
   setText(nearbyLabel, text);
 
   const char* name = data.profileName != nullptr ? data.profileName : "";
   setText(profileLabel, name);
-  if (name[0] == '\0') {
-    lv_obj_add_flag(profileRow, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_clear_flag(profileRow, LV_OBJ_FLAG_HIDDEN);
-  }
+  setHidden(profileRow, name[0] == '\0');
 
+  // Changes once per second at most, so the arc redraws once per second.
   const int value = clocklogic::secondsArcValue(data);
   if (lv_arc_get_value(arc) != value) lv_arc_set_value(arc, value);
 }

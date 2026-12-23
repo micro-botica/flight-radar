@@ -1,8 +1,7 @@
 #include "weather_screen.h"
 
-#include <string.h>
-
 #include "icons.h"
+#include "lv_util.h"
 #include "theme.h"
 
 namespace {
@@ -23,10 +22,9 @@ struct HourColumn {
 };
 HourColumn columns[kWeatherForecastHours] = {};
 
-// Sets the label text only when it changed, so LVGL redraws nothing otherwise.
-void setText(lv_obj_t* label, const char* text) {
-  if (strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
-}
+using ui::setHidden;
+using ui::setText;
+using ui::setTextColor;
 
 lv_obj_t* createLabel(lv_obj_t* parent, const lv_font_t* font, uint32_t rgb) {
   lv_obj_t* label = lv_label_create(parent);
@@ -123,14 +121,13 @@ void weatherScreenUpdate(const WeatherScreenData& data) {
 
   weatherlogic::formatTemperature(w.temperatureC, w.valid, text, sizeof(text));
   setText(temperatureLabel, text);
-  lv_obj_set_style_text_color(
-      temperatureLabel, theme::color(w.valid ? theme::kTextWhite : theme::kMuted), 0);
-  iconWeatherSet(bigIcon, weather::iconFor(w.weatherCode));
-  if (!w.valid) iconWeatherSet(bigIcon, WeatherIcon::Cloudy);
+  setTextColor(temperatureLabel, theme::color(w.valid ? theme::kTextWhite : theme::kMuted));
+  // Pick the icon once: setting a different one and then Cloudy would
+  // redraw the icon twice on every loop while there is no weather yet.
+  iconWeatherSet(bigIcon, w.valid ? weather::iconFor(w.weatherCode) : WeatherIcon::Cloudy);
 
   setText(descriptionLabel, weatherlogic::description(w));
-  lv_obj_set_style_text_color(descriptionLabel,
-                              theme::color(w.valid ? theme::kText2 : theme::kMuted), 0);
+  setTextColor(descriptionLabel, theme::color(w.valid ? theme::kText2 : theme::kMuted));
 
   weatherlogic::formatWind(w, text, sizeof(text));
   setText(windLabel, text);
@@ -138,11 +135,8 @@ void weatherScreenUpdate(const WeatherScreenData& data) {
   setText(chanceLabel, text);
 
   // The forecast card has nothing to show before the first fetch.
-  if (!w.valid) {
-    lv_obj_add_flag(card, LV_OBJ_FLAG_HIDDEN);
-    return;
-  }
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_HIDDEN);
+  setHidden(card, !w.valid);
+  if (!w.valid) return;
   for (int i = 0; i < kWeatherForecastHours; i++) {
     const WeatherHour& h = w.hours[i];
     weatherlogic::formatHour(h.hour, text, sizeof(text));

@@ -219,6 +219,17 @@ The texts (temperature, wind, rain chance, hour, description) are covered by nat
 | Update | Wait for the next fetch (15 minutes) | Values change without flicker |
 | Swipe | Swipe from the clock to the weather and back | The weather screen slides in, the third page dot is active |
 
+## Steady clock and weather screens (issue #159)
+
+The clock and weather screens are refreshed on every pass of the main loop (about 200 times per second). They used to set the text color and the hidden flag each time, which made LVGL redraw them constantly. They now only touch a text, color, icon or the hidden flag when the value changes (`ui/lv_util.h`). The firmware builds with `pio run`; the browser preview is built by CI. It has not run on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Clock is calm | Watch the clock screen for a minute with Wi-Fi connected | Digits, date and button stand still. Only the seconds arc moves, one step per second. No jitter, flicker or stutter. |
+| Weather is calm | Watch the weather screen for a minute | Nothing moves or flickers between fetches |
+| Swipe stays smooth | Swipe between radar, clock and weather a few times | The slide is as smooth as before or smoother |
+| Before the time and weather are known | Boot without Wi-Fi | `--:--` and the waiting texts in grey, no forecast card, the screens stand still |
+
 ## Aircraft fetch (issue #11)
 
 The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was sent from a PC to adsb.lol with the same URL the firmware builds (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
