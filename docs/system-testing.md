@@ -190,6 +190,21 @@ The placement rules are covered by native tests (`radarPlaceAircraft()` in `rada
 | Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
 | Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
 
+## No aircraft in range (issue #82)
+
+When aircraft data has arrived but none of it is on the radar, the radar shows "Geen vliegtuigen in bereik", the line "Binnen 40 km is het stil" (with the current range) and a "Bereik vergroten" button (style guide, screen "Geen vliegtuigen in bereik", `docs/design/schermen/status-geen-vliegtuigen.png`). Before the first data arrives the radar stays empty without the message. The button steps the range up one step, 20 to 40 to 80 km, and is hidden at 80 km. There is no range setting yet (#21), so the larger range only lasts for this session: it is not saved, and switching to another location profile goes back to that profile's range. After the tap the message disappears until the next list for the new range arrives, which is fetched at once.
+
+The rules are covered by native tests in `radar_logic.h`: when the message shows (`radarShowsNoAircraft()`), the count of aircraft on the radar (`radarCountAircraft()`, aircraft on the ground and without a position left out), the next range (`radarNextRangeKm()`) and the line with the range. The firmware builds with `pio run`; the screen was checked in the browser preview with the "Empty sky" button, not on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Message | Use a location profile where nothing flies within the range (or wait for a quiet night), with Wi-Fi connected | Under the home point: "Geen vliegtuigen in bereik" in white, "Binnen 40 km is het stil" in grey below it, and a "Bereik vergroten" pill. The sweep keeps turning; the rings and sweep do not run through the text. |
+| Not at startup | Restart the board and watch the radar until the first aircraft data arrives | The radar is empty without the message until the first data has arrived |
+| Bigger range | Tap "Bereik vergroten" | The ring labels change to the next range (40 to 80 km). Serial shows `Range: 80 km for this session`. The message disappears and comes back with "Binnen 80 km is het stil" only if there is still nothing in range. At 80 km the button is gone. |
+| Message goes away | Wait until an aircraft enters the range | The message disappears and the aircraft shows as usual |
+| Swipes | Start a swipe on the message or the button | The swipe works as anywhere else on the radar; a plain tap on the button changes the range |
+| Back to the profile range | Switch to another location profile | The radar uses that profile's range again |
+
 ## Aircraft list (issue #53)
 
 The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): which aircraft are listed (the same ones as the radar: flying, with a position, inside the range, nearest first), the count next to the title, the altitude text ("1.600 m", rounded to 100 m), the distance text ("17 km", below 10 km "4,5 km"), the row texts and color band, and the length and position of the arc-shaped scroll bar. The firmware builds with `pio run`; the screen is only checked in the browser preview, with the live or recorded aircraft of the simulator. Tapping a row does nothing yet: the detail card (#20) does not exist, the hook `listOnSelect()` is ready for it. Scrolling and swipes are tracked in #104 (T03), the look in #102 (T02).
@@ -203,7 +218,7 @@ The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): wh
 | Scroll bar | Scroll with more than 5 aircraft in range | An arc along the right edge, with an accent part that is as long as the visible share and moves along while scrolling. With 5 aircraft or fewer there is no arc. |
 | Close | Tap the X; open again and swipe down at the top of the list | Both go back to the radar. A swipe down while scrolled further down scrolls the list instead. |
 | Updates | Keep the list open for a minute | Distances and altitudes update without flicker; rows do not jump while you are not touching the screen, apart from aircraft changing order |
-| Empty | Use a moment or range without aircraft | "Geen vliegtuigen in de buurt" in grey and the count 0 |
+| Empty | Use a moment or range without aircraft | "Geen vliegtuigen in de buurt" in grey and the count 0, but not before the first aircraft data has arrived |
 | Speed | 40 or more aircraft at the 80 km range | Opening and scrolling stay smooth. At most 40 rows are listed; the count shows the real number. |
 
 ## Radar projection (issue #15)

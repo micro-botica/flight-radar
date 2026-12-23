@@ -27,6 +27,7 @@ struct IconState {
 Aircraft rowData[kListMaxRows] = {};
 int rowCount = 0;
 int totalCount = 0;
+bool hasData = false;  // Like the radar: no "nothing here" before the first list
 ListSelectFn selectFn = nullptr;
 
 // Objects. Rows are created when first needed and then reused.
@@ -194,7 +195,7 @@ void refresh() {
   char count[8];
   snprintf(count, sizeof(count), "%d", totalCount);
   setText(countLabel, count);
-  setHidden(emptyLabel, rowCount > 0);
+  setHidden(emptyLabel, rowCount > 0 || !hasData);
 
   for (int i = 0; i < kListMaxRows; i++) {
     if (i >= rowCount) {
@@ -307,6 +308,7 @@ void listScreenSetAircraft(const Aircraft* list, int count, int rangeKm) {
   int idx[kListMaxRows];
   totalCount = listCollect(list, count, rangeKm, idx, kListMaxRows);
   rowCount = totalCount < kListMaxRows ? totalCount : kListMaxRows;
+  hasData = true;
   for (int i = 0; i < rowCount; i++) rowData[i] = list[idx[i]];
   refresh();
 }

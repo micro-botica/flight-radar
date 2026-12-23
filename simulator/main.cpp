@@ -174,18 +174,49 @@ float liveLon = 0.0f;
 constexpr uint32_t kMoveStepMs = 1000;  // Move the aircraft once per second
 constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
 
+// "Empty sky" (#82): an empty list, so the radar shows "Geen vliegtuigen in
+// bereik". Chosen with the button under the preview, or SIM_NO_AIRCRAFT=1 on
+// the native simulator. "Bereik vergroten" works like on the board: one step
+// larger for this session, back to 40 km when another place is chosen.
+bool noAircraft = false;
+int rangeKm = kRadarDefaultRangeKm;
+
 void showAircraft(const AircraftList& list) {
   radarSetAircraft(list.items, static_cast<int>(list.count));
-  listScreenSetAircraft(list.items, static_cast<int>(list.count), kRadarDefaultRangeKm);
-  aircraftInRange = 0;
-  for (size_t i = 0; i < list.count; i++) {
-    const Aircraft& a = list.items[i];
-    if (radarShowsAircraft(a, kRadarDefaultRangeKm)) aircraftInRange++;
-  }
+  listScreenSetAircraft(list.items, static_cast<int>(list.count), rangeKm);
+  radarSetHasData(true);
+  aircraftInRange = radarCountAircraft(list.items, static_cast<int>(list.count), rangeKm);
+}
+
+void onRangeRequest(int nextRangeKm) {
+  rangeKm = nextRangeKm;
+  radarSetRange(nextRangeKm);
+  radarSetHasData(false);  // Like the board: wait for the next list
+  aircraftInRange = -1;
+  lastMoveMs = SDL_GetTicks();
+}
+
+void setNoAircraft(bool on) {
+  noAircraft = on;
+  rangeKm = kRadarDefaultRangeKm;
+  radarSetRange(rangeKm);
+  radarSetHasData(false);
+  aircraftInRange = -1;
+  lastMoveMs = SDL_GetTicks() - kMoveStepMs;  // Show at once
+  if (!on && !live) fakeAircraft = FakeAircraftSource();  // Shows a frame at once
 }
 
 void updateAircraft() {
   const uint32_t now = SDL_GetTicks();
+  if (noAircraft) {
+    // A new (empty) list every second, as if the fetch found nothing.
+    if (now - lastMoveMs < kMoveStepMs) return;
+    lastMoveMs = now;
+    aircraftList.count = 0;
+    aircraftList.total = 0;
+    showAircraft(aircraftList);
+    return;
+  }
   if (live) {
     if (now - lastMoveMs < kMoveStepMs) return;
     lastMoveMs = now;
@@ -375,6 +406,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, 
   liveLat = lat;
   liveLon = lon;
   live = true;
+  if (noAircraft) setNoAircraft(false);
   // The positions are from the moment the file was fetched: start the clock
   // there, so a file of a few minutes old does not show aircraft that far
   // behind. The cap in updateAircraft() limits the drift for very old files.
@@ -399,10 +431,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void sim_setup_done() {
 
 // Called by shell.html when live data cannot be loaded: back to the recording.
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_use_recording() {
+  if (noAircraft) setNoAircraft(false);
   if (!live) return;
   live = false;
   fakeAircraft = FakeAircraftSource();  // Starts again, shows a frame at once
 }
+
+// Called by shell.html for the "Empty sky" button: no aircraft at all, so the
+// radar shows "Geen vliegtuigen in bereik" (#82).
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_no_aircraft() { setNoAircraft(true); }
 #endif
 
 int main(int, char**) {
@@ -440,6 +477,7 @@ int main(int, char**) {
 
   // Same UI as the firmware.
   navInit();
+  radarOnRangeRequest(onRangeRequest);
 #ifndef __EMSCRIPTEN__
   const char* wifiEnv = std::getenv("SIM_WIFI");
   if (wifiEnv == nullptr) simWifiDriver.scanMs = simWifiDriver.joinMs = 0;
@@ -452,6 +490,7 @@ int main(int, char**) {
 #else
   screenshotPath = std::getenv("SIM_SCREENSHOT");
   testSwipe = std::getenv("SIM_SWIPE");
+  if (std::getenv("SIM_NO_AIRCRAFT") != nullptr) setNoAircraft(true);
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;
   while (running) {
