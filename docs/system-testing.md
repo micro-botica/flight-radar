@@ -224,6 +224,22 @@ The rules are covered by native tests in `radar_logic.h`: when the message shows
 | Swipes | Start a swipe on the message or the button | The swipe works as anywhere else on the radar; a plain tap on the button changes the range |
 | Back to the profile range | Switch to another location profile | The radar uses that profile's range again |
 
+## Aircraft list (issue #53)
+
+The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): which aircraft are listed (the same ones as the radar: flying, with a position, inside the range, nearest first), the count next to the title, the altitude text ("1.600 m", rounded to 100 m), the distance text ("17 km", below 10 km "4,5 km"), the row texts and color band, and the length and position of the arc-shaped scroll bar. The firmware builds with `pio run`; the screen is only checked in the browser preview, with the live or recorded aircraft of the simulator. Tapping a row does nothing yet: the detail card (#20) does not exist, the hook `listOnSelect()` is ready for it. Scrolling and swipes are tracked in #104 (T03), the look in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Open | On the radar swipe up | The list "In de buurt" slides in from below, scrolled to the top, without page dots |
+| Layout | Look at the list with 5 or more aircraft in range | A round X button at the top, the title with the number of aircraft in a small badge next to it, and exactly 5 rows of 60 px between thin divider lines. Rows are not cut off by the round edge. |
+| Row content | Compare a row with the radar | Icon in the altitude color, turned to the direction of flight, on a dark round surface. Callsign in white, below it type and altitude in grey, distance on the right. Same aircraft and count as the radar. |
+| Scroll | Drag the list up and down, also with a quick flick | The rows follow the finger smoothly and glide on after a flick. The list stops at the first and last row without bouncing. |
+| Scroll bar | Scroll with more than 5 aircraft in range | An arc along the right edge, with an accent part that is as long as the visible share and moves along while scrolling. With 5 aircraft or fewer there is no arc. |
+| Close | Tap the X; open again and swipe down at the top of the list | Both go back to the radar. A swipe down while scrolled further down scrolls the list instead. |
+| Updates | Keep the list open for a minute | Distances and altitudes update without flicker; rows do not jump while you are not touching the screen, apart from aircraft changing order |
+| Empty | Use a moment or range without aircraft | "Geen vliegtuigen in de buurt" in grey and the count 0, but not before the first aircraft data has arrived |
+| Speed | 40 or more aircraft at the 80 km range | Opening and scrolling stay smooth. At most 40 rows are listed; the count shows the real number. |
+
 ## Radar projection (issue #15)
 
 Turning distance and bearing into a point on the screen is pure math and fully covered by native tests (`radarProject()` in `radar_logic.h`): the four directions, a diagonal, the scale at 20, 40 and 80 km, the edge of the range and aircraft without a position. Distance and bearing themselves come from `aircraftDerive()` (haversine). Nothing is drawn with it yet; the aircraft icons in #17 use it. There are no board checks for this story: whether aircraft appear in the right place on the screen is checked with #17.
@@ -299,7 +315,7 @@ The clock and weather screens are refreshed on every pass of the main loop (abou
 
 The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was sent from a PC to adsb.lol with the same URL the firmware builds (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
 
-The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does not wait for the HTTPS request.
+The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does not wait for the HTTPS request. The answer is collected in PSRAM, not in the internal heap. When the active profile moves to another place, the radar and the count on the clock are emptied at once and a list that was still being fetched for the old place is dropped (the place check is covered by native tests, `PlaceWatch` in `aircraft_fetch_core.h`; issue #141).
 
 | Check | How | Expected |
 |---|---|---|
@@ -311,6 +327,8 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | New range | Change the range of the active profile to 80 km | A fetch follows right away, more aircraft appear, the log says `in 80 km` |
 | No internet | Block internet on the router | `Aircraft: fetch failed, retry in 30 s`, no crash, the radar keeps the last aircraft. Better error handling follows in #14. |
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
+| Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
+| Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
 | Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
 
 ## Live aircraft in the browser preview (issue #127)
@@ -333,7 +351,7 @@ A recording of real adsb.lol data around the center of Zaandam (7 frames, 10 s a
 | Check | How | Expected |
 |---|---|---|
 | Preview | Open the browser preview of the PR | 10 to 20 aircraft on the radar that jump a little every 10 s; after about a minute they jump back once |
-| Fake build on the board | `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`, no Wi-Fi needed | The radar shows the recorded aircraft and they move every 10 s, also without network. The clock shows the count. |
+| Fake build on the board | `pio run -d firmware -e waveshare_s3_lcd_21_fake -t upload`, no Wi-Fi needed | The radar shows the recorded aircraft and they move every 10 s, also without network. The clock shows the count. No `Fake aircraft: frame N of the recording could not be read` lines in the serial log (that line appears only when a frame of the recording is broken). |
 
 ## Aircraft JSON parser (issue #12)
 
@@ -356,6 +374,16 @@ The simulator builds and runs natively on Linux (SDL2, screenshot checked). The 
 | Matches the board | Compare the preview with the board once it arrives | Same colors, fonts and layout |
 
 ## Display and touch
+
+### Picture shifting sideways (issue #173)
+
+The panel reads its frame buffer from PSRAM about 44 times a second. The LVGL draw buffers now sit in internal RAM (2 x 20 lines) and the pixel clock is 12 MHz instead of 16 MHz, so the panel gets its pixels in time. Before this the picture jumped to the right and came back in on the left, on the clock and weather screens and on the radar before the first aircraft arrived. Verified on the board by Mick on 23 December 2026: radar after startup, clock and weather no longer shift. Free internal heap after the first aircraft fetch went from about 195 kB to about 150 kB. Still to check in T02 (#102):
+
+| Check | How | Expected |
+|---|---|---|
+| No shift over a longer time | Leave the board on the clock and weather screens for an hour, swipe now and then | The picture never jumps sideways |
+| No shift with many aircraft | Range 80 km, many aircraft and the sweep running | The picture stays in place, no stripes |
+| Memory stays enough | Watch `free heap` in the serial log for an hour | It stays well above 50 kB and the board does not restart |
 
 ### Panel setup over hardware SPI (issue #149)
 
