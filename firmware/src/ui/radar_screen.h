@@ -5,7 +5,8 @@
 #include "radar_logic.h"
 
 // Radar screen (style guide, "Radarscherm" and "Ringlabels"): four range
-// rings with labels, the north indicator and the home point in the center.
+// rings with labels, the north indicator, the home point in the center and
+// the turning sweep.
 //
 // Everything is drawn in fixed layers, from bottom to top: rings, sweep, ring
 // labels, aircraft, callsigns, edge info (N, north arrow, count, time, page
@@ -33,7 +34,9 @@ lv_obj_t* radarLayer(RadarLayer layer);
 void radarSetRange(int rangeKm);
 
 // Shows the ring labels for day, night or "location estimated" (which labels
-// are visible and their colors). Safe to call before radarCreate().
+// are visible and their colors). Night also switches the sweep to night: only
+// the line, in the night color, 14 s per revolution. Safe to call before
+// radarCreate().
 void radarSetLabelMode(RadarLabelMode mode);
 
 // Writes the screen areas of the visible ring label boxes into `out` (at most

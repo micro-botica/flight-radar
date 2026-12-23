@@ -100,7 +100,7 @@ All screens must look the same. The values come from `docs/design/stijlgids.md`,
 - A change to a color or size is made once in `theme.h`.
 - Adding a font size means regenerating it and declaring it in `theme.h`.
 - Version 1 fonts that are no longer used (Space Grotesk 500 17, Inter 600 13, Inter 500 15 and 13) are removed.
-- The sweep fan refreshes a large part of the screen. The expected rate of about 10 frames per second has not been measured yet.
+- The sweep fan would refresh a large part of the screen if it were redrawn whole. Instead the sweep (issue #18) steps every 40 ms (25 steps per second) and only redraws the bounding box of the slice it passed over: the old fan plus the new one, about 30 degrees, at most about a quarter of the radar. Whether that holds 25 steps per second on the board with 20 or more aircraft has not been measured yet (T02, #102).
 
 ## 4. Weather source
 

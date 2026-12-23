@@ -144,8 +144,18 @@ constexpr int kNorthArrowHeight = 9;
 constexpr int kHomeDotSize = 8;
 constexpr int kHomeRingSize = 20;  // Diameter, 2 px wide, in accent
 constexpr int kHomeRingWidth = 2;
-constexpr int kRadarSweepSeconds = 6;
+// Sweep: a 2 px line in accent from the center to the outer ring (at night in
+// kNightSweepLine), and in the day two fans in accent trailing the line.
+constexpr int kRadarSweepSeconds = 6;  // One revolution
 constexpr int kRadarSweepSecondsNight = 14;
+constexpr int kSweepRadius = 180;
+constexpr int kSweepFanWideDeg = 30;
+constexpr int kSweepFanWideOpaPercent = 7;
+constexpr int kSweepFanNarrowDeg = 12;
+constexpr int kSweepFanNarrowOpaPercent = 12;
+// Time between sweep steps: 40 ms is 25 steps per second. Only the slice the
+// sweep passed over is redrawn per step (see sweepDirtyArea()).
+constexpr int kSweepFrameMs = 40;
 constexpr int kAircraftIconSize = 26;  // With callsign
 constexpr int kAircraftIconSizeNoLabel = 22;
 constexpr int kCallsignOffsetX = 16;     // From the center of the icon
