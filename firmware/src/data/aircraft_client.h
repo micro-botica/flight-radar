@@ -7,10 +7,11 @@
 #include "data/aircraft_parser.h"
 #include "data/fetch_health.h"
 
-// Fetches the aircraft around the active location from adsb.lol every 10 s
+// Fetches the aircraft around the active location from adsb.fi every 10 s
 // (aircraftfetch::kIntervalMs). After a failure it backs off exponentially;
-// on HTTP 429, or when the daily quota in the x-ratelimit-* headers is used
-// up, it waits for Retry-After or the quota reset (issue #14).
+// on HTTP 429, or when a server reports a used-up quota in x-ratelimit-*
+// headers (adsb.lol does, adsb.fi sends none), it waits for Retry-After or the
+// quota reset (issue #14).
 //
 // The HTTPS request blocks for a second or more, so it runs in its own
 // FreeRTOS task and the UI loop never waits for it. The loop tells the client
