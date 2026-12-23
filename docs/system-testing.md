@@ -216,6 +216,18 @@ The placement rules are covered by native tests (`radarPlaceAircraft()` in `rada
 | Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
 | Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
 
+## Busy radar (issue #81)
+
+With 20 or more aircraft the radar stays readable: at most 4 callsigns by day (3 at night), for the nearest aircraft whose callsign fits; a callsign that would touch a ring label, the home point, another callsign or any icon is not shown and its place goes to the next aircraft. The rules were already in `radarPlaceAircraft()` (#17, #22, #140); night mode does not exist yet, so the night count (`kRadarMaxLabelsNight`, 3) is passed as a parameter and used as soon as the radar is switched to `RadarLabelMode::Night`. Icons stay tappable: callsigns and the other layers above the icons do not take touches, and where two 48 x 48 touch areas overlap the nearer aircraft is on top. To keep the redraws small (#173), an update only redraws an icon that moved, turned or changed color or size, and a callsign keeps its label object, so a callsign is only redrawn when its text, place or visibility changes.
+
+A made-up busy sky (`data/fake_busy_sky.h`, 28 aircraft that keep flying through the 40 km range) is shown by the "Busy sky" button in the browser preview, by `SIM_BUSY_SKY=1` on the native simulator and on the board by the build `pio run -d firmware -e waveshare_s3_lcd_21_busy -t upload`. Native tests (`test_radar.cpp`) run the placement on that sky at many moments, by day, with the callsigns of the previous update and at night: always 20 or more aircraft on the radar, at most 4 (3) callsigns, none touching a ring label, the home point, another callsign or any icon, none past the round edge. The label reuse (`radarAssignLabelSlots()`) is tested too. All three board builds build with `pio run`; the screen was only checked in the browser preview, not on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Busy radar | Flash `waveshare_s3_lcd_21_busy` and watch the radar for a minute | 28 aircraft, at most 4 callsigns, no callsign touches another callsign, an icon, a ring label or the home point |
+| Smooth when busy | Same | The sweep stays smooth and the aircraft move once a second without flicker; callsigns that stay do not flash |
+| Tap on a busy radar | Same: tap and swipe on icons, also where two icons are close | Swipes work from every icon; nothing on the radar blocks the touch (the detail card itself comes with #20) |
+
 ## No aircraft in range (issue #82)
 
 When aircraft data has arrived but none of it is on the radar, the radar shows "Geen vliegtuigen in bereik", the line "Binnen 40 km is het stil" (with the current range) and a "Bereik vergroten" button (style guide, screen "Geen vliegtuigen in bereik", `docs/design/schermen/status-geen-vliegtuigen.png`). Before the first data arrives the radar stays empty without the message. The button steps the range up one step, 20 to 40 to 80 km, and is hidden at 80 km. There is no range setting yet (#21), so the larger range only lasts for this session: it is not saved, and switching to another location profile goes back to that profile's range. After the tap the message disappears until the next list for the new range arrives, which is fetched at once.

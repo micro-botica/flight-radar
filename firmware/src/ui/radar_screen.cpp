@@ -50,6 +50,7 @@ int aircraftCount = 0;
 lv_obj_t* icons[kRadarMaxAircraft] = {};
 IconState iconStates[kRadarMaxAircraft] = {};
 lv_obj_t* callsigns[kRadarMaxLabels] = {};
+char callsignIcao[kRadarMaxLabels][sizeof(Aircraft::icao)] = {};  // Shown by each label
 
 // Sweep: one object that draws the line and fans itself, and a timer that
 // turns it. `sweepDeg` is the compass angle of the line as last drawn.
@@ -441,6 +442,11 @@ void updateNoAircraft() {
                                 theme::color(night ? theme::kNightRing : theme::kLineStrong), 0);
 }
 
+// Icon object for the i-th aircraft on the radar (nearest first). The pool is
+// filled from the back, so nearer aircraft are drawn on top of farther ones
+// and win a tap where two 48 x 48 touch areas overlap.
+lv_obj_t* iconFor(int i) { return icons[kRadarMaxAircraft - 1 - i]; }
+IconState& iconStateFor(int i) { return iconStates[kRadarMaxAircraft - 1 - i]; }
 // Shows or hides the pill and the notice card.
 void updateLocationNotice() {
   if (estimatedPill == nullptr) return;  // Not created yet
@@ -653,10 +659,6 @@ void updateEdgeInfo() {
                                 lv_font_get_line_height(theme::kFontCorner)));
 }
 
-void hide(lv_obj_t* obj) { lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN); }
-
-void show(lv_obj_t* obj) { lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN); }
-
 void updateAircraft() {
   if (icons[0] == nullptr) return;  // Not created yet
   const bool night = labelMode == RadarLabelMode::Night;
@@ -692,6 +694,7 @@ void updateAircraft() {
     }
   }
 
+  // At most 4 callsigns by day and 3 at night (radarPlaceAircraft()).
   static RadarBlip blips[kRadarMaxAircraft];
   const int n = radarPlaceAircraft(aircraft, aircraftCount, rangeKm,
                                    night ? kRadarMaxLabelsNight : kRadarMaxLabels, night,
@@ -708,34 +711,66 @@ void updateAircraft() {
     m.left = blips[i].labelLeft;
   }
 
-  int labelsUsed = 0;
+  // Icons. Only what changed is redrawn: LVGL already redraws a moved object,
+  // so an icon is only invalidated when it turned, changed color or size.
   const int half = theme::kMinTouchSize / 2;
   for (int i = 0; i < kRadarMaxAircraft; i++) {
-    lv_obj_t* obj = icons[i];
+    lv_obj_t* obj = iconFor(i);
     if (i >= n) {
-      hide(obj);
+      ui::setHidden(obj, true);
       continue;
     }
     const RadarBlip& b = blips[i];
     const Aircraft& a = aircraft[b.index];
-    IconState& state = iconStates[i];
-    state.headingDeg = static_cast<float>(a.trackDeg);
-    state.color = theme::aircraftColor(a, night);
-    state.size = b.iconSize;
+    IconState& state = iconStateFor(i);
+    const IconState next = {static_cast<float>(a.trackDeg), theme::aircraftColor(a, night),
+                            b.iconSize};
+    const bool changed = next.headingDeg != state.headingDeg ||
+                         next.color.full != state.color.full || next.size != state.size;
+    state = next;
     lv_obj_set_pos(obj, b.x - half, b.y - half);
-    lv_obj_invalidate(obj);  // Heading, color or size may have changed
-    show(obj);
-
-    if (b.labeled && labelsUsed < kRadarMaxLabels) {
-      lv_obj_t* label = callsigns[labelsUsed++];
-      lv_label_set_text(label, a.callsign);
-      lv_obj_set_style_text_color(label, theme::color(night ? theme::kNightText : theme::kText),
-                                  0);
-      lv_obj_set_pos(label, b.label.x1, b.label.y1);
-      show(label);
+    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
+      ui::setHidden(obj, false);  // Showing it draws it
+    } else if (changed) {
+      lv_obj_invalidate(obj);
     }
   }
-  for (int i = labelsUsed; i < kRadarMaxLabels; i++) hide(callsigns[i]);
+
+  // Callsigns. Each one keeps its label object between updates
+  // (radarAssignLabelSlots()), so an unchanged callsign is not touched.
+  const char* wanted[kRadarMaxLabels];
+  int wantedBlip[kRadarMaxLabels];
+  int wantedCount = 0;
+  for (int i = 0; i < n && wantedCount < kRadarMaxLabels; i++) {
+    if (!blips[i].labeled) continue;
+    wantedBlip[wantedCount] = i;
+    wanted[wantedCount++] = aircraft[blips[i].index].icao;
+  }
+  const char* slotIcao[kRadarMaxLabels];
+  for (int k = 0; k < kRadarMaxLabels; k++) slotIcao[k] = callsignIcao[k];
+  int slotOf[kRadarMaxLabels];
+  radarAssignLabelSlots(slotIcao, kRadarMaxLabels, wanted, wantedCount, slotOf);
+
+  bool slotUsed[kRadarMaxLabels] = {};
+  const lv_color_t textColor = theme::color(night ? theme::kNightText : theme::kText);
+  for (int j = 0; j < wantedCount; j++) {
+    const int k = slotOf[j];
+    if (k < 0) continue;
+    const RadarBlip& b = blips[wantedBlip[j]];
+    const Aircraft& a = aircraft[b.index];
+    lv_obj_t* label = callsigns[k];
+    slotUsed[k] = true;
+    memcpy(callsignIcao[k], a.icao, sizeof(callsignIcao[k]));
+    ui::setText(label, a.callsign);
+    ui::setTextColor(label, textColor);
+    lv_obj_set_pos(label, b.label.x1, b.label.y1);
+    ui::setHidden(label, false);
+  }
+  for (int k = 0; k < kRadarMaxLabels; k++) {
+    if (slotUsed[k]) continue;
+    callsignIcao[k][0] = '\0';
+    ui::setHidden(callsigns[k], true);
+  }
 }
 
 }  // namespace
