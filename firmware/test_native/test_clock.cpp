@@ -76,7 +76,29 @@ static void testClockLogic() {
   CHECK(strcmp(text, "3 in de buurt") == 0);
 }
 
+static void testClockPin() {
+  puts("clock shows the web PIN after a long press");
+  ClockData d;
+  char text[48];
+  CHECK(!clocklogic::pinVisible(d, 1000, 2000));  // no PIN known
+  d.webPin = "482913";
+  CHECK(!clocklogic::pinVisible(d, 0, 2000));  // no long press
+  CHECK(clocklogic::pinVisible(d, 1000, 2000));
+  CHECK(clocklogic::pinVisible(d, 1000, 1000 + clocklogic::kPinShowMs - 1));
+  CHECK(!clocklogic::pinVisible(d, 1000, 1000 + clocklogic::kPinShowMs));
+  CHECK(clocklogic::pinVisible(d, 0xFFFFFF00u, 0x100u));  // millis wrap
+  clocklogic::formatPin(d, text, sizeof(text));
+  CHECK(strcmp(text, "Pincode 482 913") == 0);
+  d.webPin = "012345";
+  clocklogic::formatPin(d, text, sizeof(text));
+  CHECK(strcmp(text, "Pincode 012 345") == 0);
+  d.webPin = "12";
+  clocklogic::formatPin(d, text, sizeof(text));
+  CHECK(strcmp(text, "Pincode onbekend") == 0);
+}
+
 void runClockTests() {
   testTimeCore();
   testClockLogic();
+  testClockPin();
 }

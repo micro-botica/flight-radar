@@ -14,6 +14,7 @@ lv_obj_t* profileLabel = nullptr;
 lv_obj_t* timeLabel = nullptr;
 lv_obj_t* dateLabel = nullptr;
 lv_obj_t* nearbyLabel = nullptr;
+uint32_t pinShownAt = 0;  // lv_tick_get() of the last long press, 0 if none
 
 using ui::setHidden;
 using ui::setText;
@@ -44,6 +45,14 @@ void onDrawTicks(lv_event_t* e) {
 }
 
 void onNearbyClicked(lv_event_t*) { navGoTo(Screen::Radar); }
+
+// Long press anywhere on the clock: show the PIN of the web page, or hide it
+// again when it is already showing.
+void onLongPressed(lv_event_t*) {
+  const uint32_t now = lv_tick_get();
+  const bool showing = pinShownAt != 0 && now - pinShownAt < clocklogic::kPinShowMs;
+  pinShownAt = showing ? 0 : (now != 0 ? now : 1);
+}
 
 lv_obj_t* createLabel(lv_obj_t* parent, const lv_font_t* font, uint32_t rgb) {
   lv_obj_t* label = lv_label_create(parent);
@@ -132,6 +141,7 @@ void clockScreenCreate(lv_obj_t* screen) {
   lv_obj_align(dateLabel, LV_ALIGN_CENTER, 0, theme::kClockDateY);
 
   createNearbyButton(screen);
+  lv_obj_add_event_cb(screen, onLongPressed, LV_EVENT_LONG_PRESSED, nullptr);
 
   clockScreenUpdate(ClockData());
 }
@@ -144,9 +154,16 @@ void clockScreenUpdate(const ClockData& data) {
   clocklogic::formatTime(data, text, sizeof(text));
   setText(timeLabel, text);
   setTextColor(timeLabel, theme::color(data.timeValid ? theme::kTextWhite : theme::kMuted));
-  clocklogic::formatDate(data, text, sizeof(text));
-  setText(dateLabel, text);
-  setTextColor(dateLabel, theme::color(data.timeValid ? theme::kText2 : theme::kMuted));
+  if (clocklogic::pinVisible(data, pinShownAt, lv_tick_get())) {
+    clocklogic::formatPin(data, text, sizeof(text));
+    setText(dateLabel, text);
+    setTextColor(dateLabel, theme::color(theme::kText2));
+  } else {
+    pinShownAt = 0;
+    clocklogic::formatDate(data, text, sizeof(text));
+    setText(dateLabel, text);
+    setTextColor(dateLabel, theme::color(data.timeValid ? theme::kText2 : theme::kMuted));
+  }
   clocklogic::formatNearby(data, text, sizeof(text));
   setText(nearbyLabel, text);
 

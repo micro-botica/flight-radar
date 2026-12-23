@@ -14,6 +14,7 @@
 #include "data/profile_store.h"
 #include "data/profile_web.h"
 #include "data/time_sync.h"
+#include "data/web_pin.h"
 #include "data/weather_client.h"
 #include "data/wifi_manager.h"
 #include "fw_version.h"
@@ -30,7 +31,8 @@ static ArduinoWifiDriver wifiDriver;
 static ArduinoWifiClock wifiClock;
 static WifiManager wifi(wifiDriver, wifiClock);
 static ProfileStore profiles;
-static ProfileWeb profileWeb(profiles);
+static WebPin webPin;  // PIN for the web pages (#200)
+static ProfileWeb profileWeb(profiles, webPin);
 static TimeSync timeSync;
 static WeatherClient weatherClient;
 static AircraftClient aircraftClient;
@@ -138,6 +140,7 @@ static void updateClock() {
   const Profile* profile = profiles.active();
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
   data.aircraftCount = aircraftInRange;
+  data.webPin = webPin.pin();
   clockScreenUpdate(data);
 }
 
@@ -232,6 +235,7 @@ void setup() {
   // No profile and no secrets.h fallback: first-time setup via phone.
   showSetup = profiles.profiles().empty();
 #endif
+  webPin.begin();  // Before Wi-Fi: a new PIN uses the entropy source on its own.
   profileWeb.onProfilesChanged([]() { wifi.setNetworks(profiles.networks()); });
   if (!showSetup) {
     wifi.setNetworks(profiles.networks());

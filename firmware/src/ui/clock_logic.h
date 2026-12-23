@@ -3,7 +3,9 @@
 // Pure logic of the clock screen, free of LVGL so it can be tested on a PC:
 // the data the screen shows and the Dutch text for time, date and button.
 
+#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 // Everything the clock screen shows. Filled by main.cpp on the board and by
@@ -18,6 +20,7 @@ struct ClockData {
   int month = 1;           // 1..12
   const char* profileName = "";  // active location profile, "" hides the row
   int aircraftCount = -1;        // aircraft in range, -1 while unknown
+  const char* webPin = "";       // PIN of the web page (#200), "" when unknown
 };
 
 namespace clocklogic {
@@ -66,6 +69,26 @@ inline void formatNearby(const ClockData& data, char* out, size_t size) {
     return;
   }
   snprintf(out, size, "%d in de buurt", data.aircraftCount);
+}
+
+// How long the PIN of the web page stays on screen after a long press.
+constexpr uint32_t kPinShowMs = 30000;
+
+// True while the PIN should replace the date: a long press at shownAtMs
+// (0 when there was none) less than kPinShowMs ago, and a PIN to show.
+inline bool pinVisible(const ClockData& data, uint32_t shownAtMs, uint32_t nowMs) {
+  if (shownAtMs == 0 || data.webPin == nullptr || data.webPin[0] == '\0') return false;
+  return nowMs - shownAtMs < kPinShowMs;
+}
+
+// "Pincode 482 913": the six digits in two groups, easy to read and type.
+inline void formatPin(const ClockData& data, char* out, size_t size) {
+  const char* p = data.webPin != nullptr ? data.webPin : "";
+  if (strlen(p) != 6) {
+    snprintf(out, size, "Pincode onbekend");
+    return;
+  }
+  snprintf(out, size, "Pincode %.3s %.3s", p, p + 3);
 }
 
 // Value of the seconds arc, 0..60 (60 is a full circle).
