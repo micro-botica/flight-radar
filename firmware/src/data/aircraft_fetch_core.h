@@ -17,7 +17,7 @@ constexpr const char* kHost = "api.adsb.lol";
 constexpr uint32_t kIntervalMs = 10UL * 1000UL;  // 1 request per 10 s, see decisions
 constexpr uint32_t kRetryBaseMs = 10UL * 1000UL;       // first retry after a failure
 constexpr uint32_t kRetryCapMs = 5UL * 60UL * 1000UL;  // longest retry delay
-constexpr uint32_t kMinGapMs = 2UL * 1000UL;           // adsb.lol allows 1 request per second
+constexpr uint32_t kMinGapMs = 2UL * 1000UL;           // the server allows 1 request per second
 // The aircraft on the radar stand still between lists. When no new list has
 // arrived for this long they are taken off the radar: at 900 km/h an
 // aircraft flies 7.5 km in 30 s, too far for a radar of 20 km.

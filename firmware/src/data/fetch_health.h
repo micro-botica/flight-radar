@@ -50,7 +50,7 @@ inline State classify(int httpCode, bool dataOk) {
 }
 
 // A Retry-After or quota reset longer than this is not believed: the device
-// tries again after a day at the latest (the adsb.lol quota is per day).
+// tries again after a day at the latest (the adsb.lol quota, for example, is per day).
 constexpr uint32_t kMaxRetryAfterMs = 24UL * 60UL * 60UL * 1000UL;
 // After a 429 the device waits at least this long, also without Retry-After.
 constexpr uint32_t kRateLimitMinMs = 60UL * 1000UL;
@@ -89,7 +89,8 @@ inline long parseLeadingInt(const char* header) {
 // The request quota a server reports in its x-ratelimit-* headers. adsb.lol
 // without a key allows 500 requests per day per IP and answers with
 // "x-ratelimit-limit: 500, 500;w=86400", "x-ratelimit-remaining: 290" and
-// "x-ratelimit-reset: 10927" (seconds until the quota is full again).
+// "x-ratelimit-reset: 10927" (seconds until the quota is full again). All
+// headers are optional: adsb.fi sends none, and then nothing is known.
 struct Quota {
   long limit = -1;      // -1: not reported
   long remaining = -1;  // -1: not reported
