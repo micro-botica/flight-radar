@@ -316,6 +316,14 @@ The texts (temperature, wind, rain chance, hour, description) are covered by nat
 | Update | Wait for the next fetch (15 minutes) | Values change without flicker |
 | Swipe | Swipe from the clock to the weather and back | The weather screen slides in, the third page dot is active |
 
+## Seconds arc starts over at once (issue #198)
+
+At the full minute the seconds arc used to wipe away from top to bottom, as if it fell. LVGL redrew the whole square around the ring when the arc went back, and the board draws such a large area in strips. The clock screen now redraws only the part of the ring that was lit, in twelve small boxes, so the arc is empty again in one step and then grows on. The split into pieces is covered by native tests (`secondsArcPiece` in `clock_logic.h`). The firmware builds with `pio run`; the browser preview is built by CI. It has not run on the board. Tracked in #111 (T09).
+
+| Check | How | Expected |
+|---|---|---|
+| New minute | Watch the clock screen across a few full minutes | At second 0 the arc is empty at once and grows on from the top. No wipe from top to bottom, no flicker of the digits or the ticks. |
+
 ## Steady clock and weather screens (issue #159)
 
 The clock and weather screens are refreshed on every pass of the main loop (about 200 times per second). They used to set the text color and the hidden flag each time, which made LVGL redraw them constantly. They now only touch a text, color, icon or the hidden flag when the value changes (`ui/lv_util.h`). The firmware builds with `pio run`; the browser preview is built by CI. It has not run on the board. Tracked in #102 (T02).
