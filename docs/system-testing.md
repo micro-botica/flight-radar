@@ -39,15 +39,17 @@ Logic is covered by mock tests (#94). The checks below need a real radio and rou
 
 ## First-time setup via phone (issues #24, #99)
 
-The portal logic (access point name, QR payload, scan list, validation, HTML escaping) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
+The portal logic (access point name, QR payload, scan list, validation, HTML escaping, access point address and the list of connectivity check URLs) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
 
 | Check | How | Expected |
 |---|---|---|
 | Firmware builds | `cd firmware && pio run` without `include/secrets.h` | Build succeeds (LVGL QR code enabled, `Preferences`, `WebServer`, `DNSServer` found) |
 | Access point starts | Flash a board with no saved setup and no `secrets.h`. | Access point `Radar-XXXX` (last 2 MAC bytes) appears, open network |
-| QR code and name | Look at the display | QR code and the text `Wi-Fi: Radar-XXXX` are readable |
+| QR code and name | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX` and `Then open 4.3.2.1` are readable |
 | QR joins the network | Scan the QR with iOS and Android camera | Phone joins `Radar-XXXX` |
-| Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically on iOS and Android. If not, `192.168.4.1` works. |
+| Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/` (#160) |
+| Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically (or a "Sign in to network" notification appears) on iOS and Android (#160). If not, browsing to `http://4.3.2.1` works. |
+| Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
 | Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates |
 | Step 2 password | Type a password, toggle show | Text and dots toggle |
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |

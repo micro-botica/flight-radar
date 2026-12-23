@@ -36,6 +36,48 @@ inline std::string apName(const uint8_t mac[6]) {
   return name;
 }
 
+// Address of the access point. Deliberately not a private range such as
+// 192.168.x.x: recent Android versions ignore a captive portal whose DNS
+// answer is a private address, so the setup page would not open by itself.
+constexpr uint8_t kApIp[4] = {4, 3, 2, 1};
+
+// Dotted form of an IPv4 address, e.g. "4.3.2.1".
+inline std::string ipToString(const uint8_t ip[4]) {
+  std::string out;
+  for (int i = 0; i < 4; i++) {
+    if (i > 0) out += '.';
+    out += std::to_string(ip[i]);
+  }
+  return out;
+}
+
+// Absolute URL of the setup page, used as the redirect target.
+inline std::string portalUrl(const std::string& host) {
+  return "http://" + host + "/";
+}
+
+// URLs that phones and computers fetch right after joining a network to
+// check for internet access. Answering them with a redirect makes the
+// system open the setup page by itself.
+constexpr const char* kProbePaths[] = {
+    "/generate_204",               // Android
+    "/gen_204",                    // Android
+    "/hotspot-detect.html",        // iOS and macOS
+    "/library/test/success.html",  // older iOS
+    "/connecttest.txt",            // Windows 10 and 11
+    "/ncsi.txt",                   // older Windows
+    "/redirect",                   // Windows
+    "/canonical.html",             // Firefox
+    "/success.txt",                // Firefox
+};
+
+inline bool isProbePath(const std::string& path) {
+  for (const char* p : kProbePaths) {
+    if (path == p) return true;
+  }
+  return false;
+}
+
 // Escapes a value for the WIFI: QR payload (\ ; , : " are special).
 inline std::string escapeWifiField(const std::string& in) {
   std::string out;

@@ -181,7 +181,8 @@ void setup() {
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
   if (showSetup) {
     setupPortal.begin(saveSetup);
-    showSetupScreen(navStatusLayer(), setupPortal.apName());
+    showSetupScreen(navStatusLayer(), setupPortal.apName(),
+                    setupPortal.address());
     navShowStatus(true);
   }
   lv_timer_handler();  // Draw the first frame before the backlight comes on.

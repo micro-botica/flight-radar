@@ -78,6 +78,30 @@ static void testPortalPageEscapes() {
   CHECK(portal::donePage("A&B").find("A&amp;B") != std::string::npos);
 }
 
+static void testPortalAddress() {
+  CHECK(portal::ipToString(portal::kApIp) == "4.3.2.1");
+  const uint8_t ip[4] = {192, 168, 4, 1};
+  CHECK(portal::ipToString(ip) == "192.168.4.1");
+  CHECK(portal::portalUrl("4.3.2.1") == "http://4.3.2.1/");
+  // The AP address must not be in a private range (10/8, 172.16/12, 192.168/16).
+  CHECK(portal::kApIp[0] != 10);
+  CHECK(!(portal::kApIp[0] == 172 && portal::kApIp[1] >= 16 && portal::kApIp[1] <= 31));
+  CHECK(!(portal::kApIp[0] == 192 && portal::kApIp[1] == 168));
+}
+
+static void testPortalProbePaths() {
+  CHECK(portal::isProbePath("/generate_204"));
+  CHECK(portal::isProbePath("/gen_204"));
+  CHECK(portal::isProbePath("/hotspot-detect.html"));
+  CHECK(portal::isProbePath("/connecttest.txt"));
+  CHECK(portal::isProbePath("/ncsi.txt"));
+  CHECK(portal::isProbePath("/canonical.html"));
+  CHECK(portal::isProbePath("/success.txt"));
+  CHECK(!portal::isProbePath("/"));
+  CHECK(!portal::isProbePath("/save"));
+  CHECK(!portal::isProbePath("/generate_204/x"));
+}
+
 void runSetupTests() {
   testGeocoder();
   testPortalApName();
@@ -86,4 +110,6 @@ void runSetupTests() {
   testPortalPostcode();
   testPortalValidate();
   testPortalPageEscapes();
+  testPortalAddress();
+  testPortalProbePaths();
 }
