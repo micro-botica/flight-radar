@@ -97,7 +97,8 @@ static void updateStatus() {
     localtime_r(&now, &local);
     in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
   }
-  statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName());
+  statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName(),
+                     setupPortal.address());
 }
 
 // Looks up the coordinates of profiles that have a postcode but no
