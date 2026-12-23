@@ -539,7 +539,11 @@ int radarRingLabelAreas(RadarRect* out, int max) {
     lv_obj_update_layout(label);
     lv_area_t area;
     lv_obj_get_coords(label, &area);
-    out[count++] = {area.x1, area.y1, area.x2, area.y2};
+    // Relative to the radar, which moves while you swipe between pages.
+    lv_area_t origin;
+    lv_obj_get_coords(radarLayer(RadarLayer::RingLabels), &origin);
+    out[count++] = {area.x1 - origin.x1, area.y1 - origin.y1, area.x2 - origin.x1,
+                    area.y2 - origin.y1};
   }
   return count;
 }
