@@ -316,7 +316,10 @@ void setup() {
     displaySetBacklight(100);
   }
   if (isPowerOn) {
-    powerOn = {kPowerOnMarker, programMs, displayMs, static_cast<uint32_t>(esp_rtc_get_time_us() / 1000), ""};
+    powerOn.marker = kPowerOnMarker;
+    powerOn.programMs = programMs;
+    powerOn.displayMs = displayMs;
+    powerOn.pictureMs = esp_rtc_get_time_us() / 1000;
     checkClockChip(powerOn.clock, sizeof(powerOn.clock));
   }
 

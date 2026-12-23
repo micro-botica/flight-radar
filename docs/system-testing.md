@@ -269,6 +269,19 @@ The parser for the adsb.lol and adsb.fi answers is covered by native tests, whic
 | Memory | Log free heap before and after 100 parses | Free heap stays the same: no leak |
 | Busy sky | Use a range of 80 km around Schiphol at a busy hour | Parsing takes well under a second and the list holds the 64 nearest aircraft |
 
+## Startup animation test program (issue #148)
+
+A separate program (`firmware/bench/startup_animation/`, environment `bench_startup`) measures if the board can play the startup animation. It builds with `pio run` and the pictures were checked on a PC against LVGL 8.4 and compared with the GIFs in `docs/design/opstartanimatie/`. It has not run on the board. The steps and how to read the report are in [startup-animation.md](startup-animation.md). Tracked in #161 (T13).
+
+| Check | How | Expected |
+|---|---|---|
+| Speed of tests 1 and 4 | Run the program, first table in the report | `longest` under 83.3 ms, preferably under 60 ms |
+| Other ways of drawing | Compare tests 2, 3 and 5 with test 1 | The differences are known, so we can choose |
+| Wi-Fi at the same time | Test 6, with the network filled in in `secrets.h` | No visible stops while scanning and connecting |
+| Saving at the same time | Test 7 | The time of saving is known. The picture does not jump or flash |
+| Tearing | Film tests 1 to 4 in slow motion | No horizontal cuts in the airplane or the trail |
+| Power-on | Unplug for a minute, plug in, look at the display and then at the report | No flash of light before the first picture. The report has the start times and says if the clock chip kept running |
+
 ## Browser preview (issue #19)
 
 The simulator builds and runs natively on Linux (SDL2, screenshot checked). The browser build runs in GitHub Actions.
