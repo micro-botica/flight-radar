@@ -54,8 +54,15 @@ jobs:
         run: |
           if [ "$EVENT" = "push" ]; then
             # Only release what was reviewed and merged.
-            git merge-base --is-ancestor HEAD origin/main || {
-              echo "::error::Tag $TAG is not on main"; exit 1; }
+            # A release branch (release/*) holds fixes for a release that is
+            # already in testing; those are reviewed and merged as well.
+            on_branch=false
+            git merge-base --is-ancestor HEAD origin/main && on_branch=true
+            for b in $(git for-each-ref --format='%(refname)' refs/remotes/origin/release/); do
+              git merge-base --is-ancestor HEAD "$b" && on_branch=true
+            done
+            [ "$on_branch" = true ] || {
+              echo "::error::Tag $TAG is not on main or a release branch"; exit 1; }
             version="$TAG"
           else
             version="v0.0.0-test"
