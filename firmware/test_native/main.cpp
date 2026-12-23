@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../src/data/aircraft_fetch_core.h"
+#include "../src/data/aircraft_motion.h"
 #include "../src/data/aircraft_parser.h"
 #include "../src/data/fake_aircraft_source.h"
 #include "../src/data/geocoder_core.h"
@@ -780,6 +781,10 @@ static void testRadarPlaceAircraft() {
   CHECK(r.x2 == 304 && r.x1 == 245);
   r = radarCallsignRect(319, 100, 60, 22);
   CHECK(r.x1 == 335);
+  r = radarCallsignRectSide(200, 100, 60, 22, true);
+  CHECK(r.x2 == 184 && r.x1 == 125);
+  CHECK(radarRectOnScreen({200, 200, 280, 280}));
+  CHECK(!radarRectOnScreen({380, 60, 400, 80}));  // Corner past the 230 px circle
 
   // Six aircraft, nearest first. One without position, one out of range,
   // one without a callsign.
@@ -795,12 +800,12 @@ static void testRadarPlaceAircraft() {
   int widths[7] = {50, 50, 0, 50, 50, 50, 50};
   RadarBlip blips[8];
   int n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, nullptr, 0,
-                             blips, 8);
+                             nullptr, blips, 8);
   CHECK(n == 6);  // FFF6 is out of range
   CHECK(blips[0].index == 0 && blips[0].x == 240 && blips[0].y == 285);
   CHECK(blips[0].labeled && blips[0].iconSize == kRadarIconSizeLabeled);
-  CHECK(blips[0].label.x1 == 256);  // Right of the icon
-  CHECK(blips[1].labeled && blips[1].label.x2 == 330 - 16);  // Left of the icon
+  CHECK(blips[0].label.x1 == 256 && !blips[0].labelLeft);  // Right of the icon
+  CHECK(blips[1].labeled && blips[1].labelLeft && blips[1].label.x2 == 330 - 16);
   CHECK(!blips[2].labeled && blips[2].iconSize == kRadarIconSize);
   CHECK(blips[3].labeled && blips[4].labeled);
   CHECK(!blips[5].labeled && blips[5].iconSize == kRadarIconSize);  // Only 4 labels
@@ -810,7 +815,7 @@ static void testRadarPlaceAircraft() {
 
   // Night: 3 labels and small icons.
   n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabelsNight, true, widths, 22, nullptr, 0,
-                         blips, 8);
+                         nullptr, blips, 8);
   labels = 0;
   for (int i = 0; i < n; i++) {
     labels += blips[i].labeled ? 1 : 0;
@@ -820,31 +825,94 @@ static void testRadarPlaceAircraft() {
 
   // The scale follows the range: at 80 km FFF6 (50 km) is visible too.
   n = radarPlaceAircraft(list, 7, 80, kRadarMaxLabels, false, widths, 22, nullptr, 0,
-                         blips, 8);
+                         nullptr, blips, 8);
   CHECK(n == 7);
 
-  // A label that would cover a ring label is dropped, the icon becomes small.
-  const RadarRect ringLabel = {250, 280, 300, 300};
-  n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, &ringLabel, 1,
-                         blips, 8);
-  CHECK(!blips[0].labeled && blips[0].iconSize == kRadarIconSize);
+  // Taken on its own side: the callsign moves to the other side.
+  const RadarRect rightOfAaa = {250, 280, 300, 300};
+  n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, &rightOfAaa, 1,
+                         nullptr, blips, 8);
+  CHECK(blips[0].labeled && blips[0].labelLeft && blips[0].label.x2 == 240 - 16);
 
-  // Two aircraft close together: the nearer one keeps its label, the label
-  // of the second would cover the first icon and is dropped.
+  // Taken on both sides: the place goes to the next aircraft. With 1 label
+  // the second aircraft gets it; with 4 the four after the blocked one.
+  const RadarRect bothSides = {150, 270, 330, 300};
+  n = radarPlaceAircraft(list, 7, 40, 1, false, widths, 22, &bothSides, 1, nullptr, blips, 8);
+  CHECK(!blips[0].labeled && blips[0].iconSize == kRadarIconSize);
+  CHECK(blips[1].labeled);
+  n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, &bothSides, 1,
+                         nullptr, blips, 8);
+  labels = 0;
+  for (int i = 0; i < n; i++) labels += blips[i].labeled ? 1 : 0;
+  CHECK(labels == 4);
+  CHECK(!blips[0].labeled && blips[5].labeled);  // EEE5 now gets a callsign
+
+  // Two aircraft close together: the nearer one keeps its own side. The
+  // callsign of the second would cover the first icon on the right, so it
+  // goes to the left.
   Aircraft close[2] = {
       radarTestAircraft("NEAR", 10.0f, 270),  // (195, 240), label 211..270
-      radarTestAircraft("FAR", 11.0f, 266),   // About (191, 243): label over NEAR's icon
+      radarTestAircraft("FAR", 12.5f, 270),   // (184, 240): right label 200.. over NEAR
   };
   int closeWidths[2] = {60, 60};
   n = radarPlaceAircraft(close, 2, 40, kRadarMaxLabels, false, closeWidths, 22, nullptr, 0,
-                         blips, 2);
+                         nullptr, blips, 2);
   CHECK(n == 2);
-  CHECK(blips[0].labeled);
-  CHECK(!blips[1].labeled);
+  CHECK(blips[0].labeled && !blips[0].labelLeft);
+  CHECK(blips[1].labeled && blips[1].labelLeft && blips[1].label.x2 == 184 - 16);
+
+  // The home point as an obstacle: just west of home the callsign would
+  // cover it on the right, so it goes to the left.
+  Aircraft west[1] = {radarTestAircraft("WEST", 4.0f, 270)};  // (222, 240)
+  int westWidth[1] = {50};
+  const RadarRect home = radarIconRect(240, 240, 20);
+  n = radarPlaceAircraft(west, 1, 40, kRadarMaxLabels, false, westWidth, 22, &home, 1, nullptr,
+                         blips, 1);
+  CHECK(n == 1 && blips[0].labeled && blips[0].labelLeft);
+
+  // Near the round edge: on the right the callsign would leave the screen.
+  Aircraft edge[1] = {radarTestAircraft("EDGE", 40.0f, 25)};  // (316, 77)
+  int edgeWidth[1] = {60};
+  n = radarPlaceAircraft(edge, 1, 40, kRadarMaxLabels, false, edgeWidth, 22, nullptr, 0,
+                         nullptr, blips, 1);
+  CHECK(n == 1 && blips[0].labeled && blips[0].labelLeft);
+
+  // Sticky callsigns: an aircraft that had its callsign on the left keeps it
+  // there, even though right is its own side and free.
+  signed char hints[7] = {kRadarHintLeft, kRadarNoHint, kRadarNoHint, kRadarNoHint,
+                          kRadarNoHint,   kRadarNoHint, kRadarNoHint};
+  n = radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, nullptr, 0, hints,
+                         blips, 8);
+  CHECK(blips[0].labeled && blips[0].labelLeft);
+  // And a farther aircraft that had the only callsign keeps it, instead of
+  // it jumping to a nearer one.
+  signed char hintsFar[7] = {kRadarNoHint, kRadarNoHint, kRadarNoHint, kRadarNoHint,
+                             kRadarHintRight, kRadarNoHint, kRadarNoHint};
+  n = radarPlaceAircraft(list, 7, 40, 1, false, widths, 22, nullptr, 0, hintsFar, blips, 8);
+  CHECK(!blips[0].labeled && blips[4].labeled && !blips[4].labelLeft);
+  // A sticky callsign that is taken on both sides gives its place away.
+  n = radarPlaceAircraft(list, 7, 40, 1, false, widths, 22, &bothSides, 1, hints, blips, 8);
+  CHECK(!blips[0].labeled && blips[1].labeled);
+
+  // Aircraft on the ground are not shown and do not take a callsign.
+  Aircraft withGround[3] = {
+      radarTestAircraft("GND1", 5.0f, 180),
+      radarTestAircraft("FLY1", 10.0f, 90),
+      radarTestAircraft("FLY2", 20.0f, 0),
+  };
+  withGround[0].onGround = true;
+  int groundWidths[3] = {40, 40, 40};
+  n = radarPlaceAircraft(withGround, 3, 40, 1, false, groundWidths, 22, nullptr, 0, nullptr,
+                         blips, 8);
+  CHECK(n == 2);
+  CHECK(blips[0].index == 1 && blips[0].labeled);  // The label goes to FLY1
+  CHECK(!radarShowsAircraft(withGround[0], 40));
+  CHECK(radarShowsAircraft(withGround[1], 40));
+  CHECK(!radarShowsAircraft(withGround[2], 10));  // Outside the range
 
   // maxOut limits the output.
-  CHECK(radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, nullptr, 0, blips,
-                           2) == 2);
+  CHECK(radarPlaceAircraft(list, 7, 40, kRadarMaxLabels, false, widths, 22, nullptr, 0,
+                           nullptr, blips, 2) == 2);
 }
 
 static void testAircraftFetch() {
@@ -926,6 +994,64 @@ static void testFakeAircraftSource() {
   CHECK(fake.frame() == 0);
 }
 
+static void testAircraftMotion() {
+  puts("aircraft move along their track between updates");
+  // 360 kt is 666.72 km/h: 11.1 km per minute.
+  Aircraft a = {};
+  a.hasPosition = true;
+  a.lat = 52.0f;
+  a.lon = 4.0f;
+  a.groundSpeedKt = 360;
+  a.trackDeg = 0;  // North
+  aircraftAdvance(a, 60.0f);
+  aircraftDerive(a, 52.0f, 4.0f);
+  CHECK(fabsf(a.distanceKm - 11.11f) < 0.1f);
+  CHECK(a.bearingDeg == 0 || a.bearingDeg == 359);
+  CHECK(a.lon == 4.0f);
+
+  a.lat = 52.0f;
+  a.lon = 4.0f;
+  a.trackDeg = 90;  // East: same distance, bearing 90
+  aircraftAdvance(a, 60.0f);
+  aircraftDerive(a, 52.0f, 4.0f);
+  CHECK(fabsf(a.distanceKm - 11.11f) < 0.1f);
+  CHECK(a.bearingDeg >= 89 && a.bearingDeg <= 90);
+
+  a.lat = 52.0f;
+  a.lon = 4.0f;
+  a.trackDeg = 225;  // South-west
+  aircraftAdvance(a, 30.0f);
+  aircraftDerive(a, 52.0f, 4.0f);
+  CHECK(fabsf(a.distanceKm - 5.56f) < 0.1f);
+  CHECK(a.bearingDeg >= 224 && a.bearingDeg <= 226);
+
+  // Standing still, no position or no time: nothing moves.
+  Aircraft still = a;
+  still.groundSpeedKt = 0;
+  aircraftAdvance(still, 60.0f);
+  CHECK(still.lat == a.lat && still.lon == a.lon);
+  Aircraft noPos = a;
+  noPos.hasPosition = false;
+  aircraftAdvance(noPos, 60.0f);
+  CHECK(noPos.lat == a.lat);
+  Aircraft noTime = a;
+  aircraftAdvance(noTime, 0.0f);
+  CHECK(noTime.lat == a.lat);
+
+  // Sorting: nearest first, no position last.
+  Aircraft list[4] = {};
+  list[0].hasPosition = true;
+  list[0].distanceKm = 30.0f;
+  list[1].hasPosition = false;
+  list[2].hasPosition = true;
+  list[2].distanceKm = 5.0f;
+  list[3].hasPosition = true;
+  list[3].distanceKm = 12.0f;
+  aircraftSortByDistance(list, 4);
+  CHECK(list[0].distanceKm == 5.0f && list[1].distanceKm == 12.0f);
+  CHECK(list[2].distanceKm == 30.0f && !list[3].hasPosition);
+}
+
 int main() {
   testGeocoder();
   testConnectsToStrongestKnown();
@@ -957,6 +1083,7 @@ int main() {
   testAircraftParserKeepsNearest();
   testAircraftFetch();
   testFakeAircraftSource();
+  testAircraftMotion();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;
