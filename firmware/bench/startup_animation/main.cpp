@@ -16,7 +16,14 @@
 
 #include "../../src/ui/display.h"
 #include "scene.h"
+
+#if __has_include("secrets.h")
 #include "secrets.h"
+#endif
+#ifndef WIFI_SSID  // No network filled in: test 6 only scans
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+#endif
 
 LV_FONT_DECLARE(font_space_grotesk_600_26);
 LV_FONT_DECLARE(font_inter_600_18);
@@ -154,7 +161,7 @@ void wifiPoll(float t) {
   if (!wifiRun.connecting && WiFi.scanComplete() >= 0) {
     note("Wi-Fi: scan ready at %.2f s, connecting", t);
     WiFi.scanDelete();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    if (WIFI_SSID[0] != 0) WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     wifiRun.connecting = true;
   }
   if (wifiRun.connecting && !wifiRun.connected && WiFi.status() == WL_CONNECTED) {

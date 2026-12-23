@@ -52,7 +52,7 @@ The first row needs at most 17 separate areas for one picture. LVGL can remember
 5. Open the monitor again and wait for "Klaar". Copy everything from `REPORT START` to `REPORT END` and put it in #161. The report has no Wi-Fi names or passwords in it.
 6. Put the real firmware back with `pio run -d firmware -t upload`. Wi-Fi and profiles are still there.
 
-Test 6 connects with the network from `firmware/include/secrets.h`. Without that file filled in it still scans, but the report says "not connected".
+Test 6 connects with the network from `firmware/include/secrets.h`. Without that file it still scans, but the report says "not connected".
 
 ### What to look at
 
