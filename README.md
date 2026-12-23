@@ -264,3 +264,5 @@ Inspired by the [ESP32 Plane Radar](https://makerworld.com/nl/models/2872376-esp
 ## License
 
 [MIT](LICENSE)
+
+Third-party libraries, fonts and data services have their own licenses and terms. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the notices that ship with the device and [docs/licenses.md](docs/licenses.md) for what is needed before giving the radar away or selling it.
