@@ -3,6 +3,7 @@
 #include "clock_screen.h"
 #include "radar_screen.h"
 #include "theme.h"
+#include "weather_screen.h"
 
 namespace {
 
@@ -92,6 +93,11 @@ lv_obj_t* createScreen(Screen s) {
   }
   if (s == Screen::Clock) {
     clockScreenCreate(scr);
+    return scr;
+  }
+
+  if (s == Screen::Weather) {
+    weatherScreenCreate(scr);
     return scr;
   }
 

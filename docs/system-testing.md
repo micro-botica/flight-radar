@@ -204,6 +204,19 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
 | Pause in the UI | Swipe during a weather fetch | The fetch blocks the loop for about 1 to 2 s (TLS). Note how long. If it is noticeable, move the fetch to its own task. |
 
+## Weather screen (issue #33)
+
+The texts (temperature, wind, rain chance, hour, description) are covered by native tests (`weather_logic.h`). The screen code and the icons follow the same pattern as the clock screen and are added to the browser preview, with mock data in `simulator/main.cpp`. They were not compiled or rendered in this run (no LVGL, SDL or `pio` available), so the first CI build and the preview are the first check. It has not run on the board. Tracked in #129 (T10). The place name next to the profile name in the design ("Thuis · Zaandam") is not shown: profiles only store a postcode, no place name.
+
+| Check | How | Expected |
+|---|---|---|
+| Layout matches the design | Open the weather screen and compare with `docs/design/schermen/weer.png` | Profile name on top, icon and big temperature, description, wind and rain chance side by side, card with four hours. Nothing is cut off by the round edge. |
+| Icons | Look at the big icon and the four small ones in different weather | Sun, half cloudy, cloudy and rain are recognisable and not jagged |
+| Values | Compare with a weather app | Temperature, description, wind (for example `ZW 4 Bft`) and rain chance roughly match, hours are the next four whole hours |
+| Before the first fetch | Boot without Wi-Fi | `--°`, `Weer wordt opgehaald`, `--` for wind and rain, no forecast card |
+| Update | Wait for the next fetch (15 minutes) | Values change without flicker |
+| Swipe | Swipe from the clock to the weather and back | The weather screen slides in, the third page dot is active |
+
 ## Aircraft fetch (issue #11)
 
 The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was sent from a PC to adsb.lol with the same URL the firmware builds (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
