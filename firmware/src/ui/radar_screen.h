@@ -69,6 +69,14 @@ void radarSetHasData(bool hasData);
 using RadarRangeRequestCallback = void (*)(int nextRangeKm);
 void radarOnRangeRequest(RadarRangeRequestCallback callback);
 
+// "Locatie geschat" (#71): the location comes from the IP address because no
+// profile has a postcode location. Shows the pill "Locatie geschat" at the
+// place of "40 km" (that ring label is hidden), the home point in Let op with
+// a 46 px ring, and for kRadarLocationNoticeMs a card under the home point
+// with `title` (why it is estimated) and how accurate it is. Tapping the pill
+// shows the card again. Safe to call before radarCreate().
+void radarSetLocationEstimated(bool estimated, const char* title);
+
 // Shows the time top right on the radar ("14:32", "--:--" while the time is
 // unknown), from the same data as the clock screen. Cheap to call every loop:
 // the label is only redrawn when the minute changes. Safe to call before
