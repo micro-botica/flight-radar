@@ -31,6 +31,7 @@ Planned for the first version:
 - Aircraft icons pointing in their direction of flight, with callsign
 - Tap an aircraft for details: type, altitude, speed and distance
 - Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down for settings
+- List of nearby aircraft, nearest first, with type, altitude and distance, scrollable with an arc-shaped scroll bar
 - Clock, automatically synchronised over the internet
 - Current weather for your location, with a forecast for the next 4 hours. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), fetched every 15 minutes
 - Configuration over Wi-Fi without touching the code, plus over-the-air updates

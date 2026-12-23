@@ -39,6 +39,7 @@ file(GLOB FONT_SOURCES ${FIRMWARE_DIR}/src/ui/fonts/*.c)
 set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/clock_screen.cpp
   ${FIRMWARE_DIR}/src/ui/icons.cpp
+  ${FIRMWARE_DIR}/src/ui/list_screen.cpp
   ${FIRMWARE_DIR}/src/ui/navigation.cpp
   ${FIRMWARE_DIR}/src/ui/radar_screen.cpp
   ${FIRMWARE_DIR}/src/ui/setup_screen.cpp

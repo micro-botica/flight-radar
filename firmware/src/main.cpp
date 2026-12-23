@@ -21,6 +21,7 @@
 #include "ui/clock_screen.h"
 #include "ui/weather_screen.h"
 #include "ui/display.h"
+#include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
 #include "ui/status_screen.h"
@@ -137,6 +138,7 @@ static void updateAircraft() {
   if (!aircraftClient.takeList(aircraftList)) return;
 #endif
   radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
+  listScreenSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
   aircraftInRange = 0;
   for (size_t i = 0; i < aircraftList.count; i++) {
     const Aircraft& a = aircraftList.items[i];

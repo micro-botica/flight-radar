@@ -190,6 +190,22 @@ The placement rules are covered by native tests (`radarPlaceAircraft()` in `rada
 | Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
 | Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
 
+## Aircraft list (issue #53)
+
+The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): which aircraft are listed (the same ones as the radar: flying, with a position, inside the range, nearest first), the count next to the title, the altitude text ("1.600 m", rounded to 100 m), the distance text ("17 km", below 10 km "4,5 km"), the row texts and color band, and the length and position of the arc-shaped scroll bar. The firmware builds with `pio run`; the screen is only checked in the browser preview, with the live or recorded aircraft of the simulator. Tapping a row does nothing yet: the detail card (#20) does not exist, the hook `listOnSelect()` is ready for it. Scrolling and swipes are tracked in #104 (T03), the look in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Open | On the radar swipe up | The list "In de buurt" slides in from below, scrolled to the top, without page dots |
+| Layout | Look at the list with 5 or more aircraft in range | A round X button at the top, the title with the number of aircraft in a small badge next to it, and exactly 5 rows of 60 px between thin divider lines. Rows are not cut off by the round edge. |
+| Row content | Compare a row with the radar | Icon in the altitude color, turned to the direction of flight, on a dark round surface. Callsign in white, below it type and altitude in grey, distance on the right. Same aircraft and count as the radar. |
+| Scroll | Drag the list up and down, also with a quick flick | The rows follow the finger smoothly and glide on after a flick. The list stops at the first and last row without bouncing. |
+| Scroll bar | Scroll with more than 5 aircraft in range | An arc along the right edge, with an accent part that is as long as the visible share and moves along while scrolling. With 5 aircraft or fewer there is no arc. |
+| Close | Tap the X; open again and swipe down at the top of the list | Both go back to the radar. A swipe down while scrolled further down scrolls the list instead. |
+| Updates | Keep the list open for a minute | Distances and altitudes update without flicker; rows do not jump while you are not touching the screen, apart from aircraft changing order |
+| Empty | Use a moment or range without aircraft | "Geen vliegtuigen in de buurt" in grey and the count 0 |
+| Speed | 40 or more aircraft at the 80 km range | Opening and scrolling stay smooth. At most 40 rows are listed; the count shows the real number. |
+
 ## Radar projection (issue #15)
 
 Turning distance and bearing into a point on the screen is pure math and fully covered by native tests (`radarProject()` in `radar_logic.h`): the four directions, a diagonal, the scale at 20, 40 and 80 km, the edge of the range and aircraft without a position. Distance and bearing themselves come from `aircraftDerive()` (haversine). Nothing is drawn with it yet; the aircraft icons in #17 use it. There are no board checks for this story: whether aircraft appear in the right place on the screen is checked with #17.

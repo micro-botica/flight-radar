@@ -17,6 +17,7 @@
 #include "data/wifi_manager.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
+#include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
 #include "ui/status_screen.h"
@@ -175,6 +176,7 @@ constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
 
 void showAircraft(const AircraftList& list) {
   radarSetAircraft(list.items, static_cast<int>(list.count));
+  listScreenSetAircraft(list.items, static_cast<int>(list.count), kRadarDefaultRangeKm);
   aircraftInRange = 0;
   for (size_t i = 0; i < list.count; i++) {
     const Aircraft& a = list.items[i];

@@ -1,0 +1,30 @@
+#pragma once
+
+#include <lvgl.h>
+
+#include "list_logic.h"
+
+// Aircraft list "In de buurt" (issue #53, docs/design/schermen/lijst.png):
+// the aircraft around the profile, nearest first, in rows of 60 px with the
+// icon in its altitude color turned to its heading, callsign, type and
+// altitude, and distance. The number of aircraft sits next to the title. The
+// rows scroll with touch; an arc along the right edge shows where you are.
+// The X button or a swipe down (at the top of the list) goes back to the radar.
+
+// Builds the screen inside `screen`. Called once by navInit().
+void listScreenCreate(lv_obj_t* screen);
+
+// Shows a new aircraft list. `list` must be sorted nearest first; only the
+// aircraft the radar shows at `rangeKm` are listed (listCollect()). Cheap to
+// call often: only rows that changed are redrawn. Safe to call before
+// listScreenCreate(): the list is then shown when the screen is built.
+void listScreenSetAircraft(const Aircraft* list, int count, int rangeKm);
+
+// Jumps back to the first row. Navigation calls this when the list opens.
+void listScreenScrollToTop();
+
+// Called with the aircraft of a row when that row is tapped. Meant to open
+// the detail card (issue #20). Not connected yet: without a callback a tap
+// does nothing.
+using ListSelectFn = void (*)(const Aircraft& aircraft);
+void listOnSelect(ListSelectFn fn);
