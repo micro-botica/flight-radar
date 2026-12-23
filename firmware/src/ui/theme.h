@@ -168,6 +168,17 @@ constexpr int kCountBoxX = 65;
 constexpr int kTimeBoxX = 355;
 constexpr int kCornerBoxY = 83;
 
+// "Geen vliegtuigen in bereik" on the radar, measured from
+// docs/design/schermen/status-geen-vliegtuigen.png. Vertical positions are
+// offsets of the element's center from the screen center. Title and subtitle
+// sit in a box in the background color, like the ring labels, so the rings
+// and the sweep behind them do not run through the text.
+constexpr int kNoAircraftTitleY = 66;      // "Geen vliegtuigen in bereik", Inter 600 20 px, white
+constexpr int kNoAircraftSubtitleY = 89;   // "Binnen 40 km is het stil", Inter 600 15 px, Gedempt
+constexpr int kNoAircraftButtonY = 136;    // "Bereik vergroten", pill of 48 px high
+constexpr int kNoAircraftButtonPadX = 22;  // About 172 px wide with the text
+constexpr int kNoAircraftTextPadX = 6;
+
 // Clock screen. Vertical positions are offsets of the element's center from
 // the screen center, measured from docs/design/schermen/klok.png.
 constexpr int kClockArcRadius = 200;  // Center line of the seconds arc
