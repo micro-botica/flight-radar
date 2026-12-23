@@ -24,3 +24,4 @@ void runRadarTests();  // test_radar.cpp
 void runAircraftTests();  // test_aircraft.cpp
 void runStatusTests();  // test_status.cpp
 void runOtaTests();  // test_ota.cpp
+void runListTests();  // test_list.cpp
