@@ -7,6 +7,8 @@
 #include <esp_heap_caps.h>
 #include <lvgl.h>
 
+#include "st7701_init.h"
+
 namespace {
 
 // I2C bus, shared by the I/O expander, touch controller, RTC and IMU.
@@ -42,112 +44,6 @@ constexpr int kBacklightResolutionBits = 10;
 // LVGL draw buffers: 60 lines of 480 pixels, two of them, kept in PSRAM.
 constexpr uint32_t kDrawBufferLines = 60;
 constexpr uint32_t kDrawBufferPixels = kDisplayWidth * kDrawBufferLines;
-
-// Register setup for the ST7701S of this panel (from the Waveshare reference
-// design). Command 0xFF selects the register bank: 0x10 is bank 0 (command
-// 2), 0x11 is bank 1, 0x13 is bank 3 and 0x00 is the normal command set.
-const uint8_t kSt7701InitOperations[] = {
-    BEGIN_WRITE,
-    WRITE_COMMAND_8, 0xFF,
-    WRITE_BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x10,
-
-    WRITE_C8_D16, 0xC0, 0x3B, 0x00,
-    WRITE_C8_D16, 0xC1, 0x0B, 0x02,
-    WRITE_C8_D16, 0xC2, 0x07, 0x02,
-    WRITE_C8_D8, 0xCC, 0x10,
-    WRITE_C8_D8, 0xCD, 0x08,
-
-    WRITE_COMMAND_8, 0xB0,  // Positive gamma
-    WRITE_BYTES, 16,
-    0x00, 0x11, 0x16, 0x0E, 0x11, 0x06, 0x05, 0x09,
-    0x08, 0x21, 0x06, 0x13, 0x10, 0x29, 0x31, 0x18,
-
-    WRITE_COMMAND_8, 0xB1,  // Negative gamma
-    WRITE_BYTES, 16,
-    0x00, 0x11, 0x16, 0x0E, 0x11, 0x07, 0x05, 0x09,
-    0x09, 0x21, 0x05, 0x13, 0x11, 0x2A, 0x31, 0x18,
-
-    WRITE_COMMAND_8, 0xFF,
-    WRITE_BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x11,
-
-    WRITE_C8_D8, 0xB0, 0x6D,  // VOP
-    WRITE_C8_D8, 0xB1, 0x37,  // VCOM
-    WRITE_C8_D8, 0xB2, 0x81,  // VGH
-    WRITE_C8_D8, 0xB3, 0x80,
-    WRITE_C8_D8, 0xB5, 0x43,  // VGL
-    WRITE_C8_D8, 0xB7, 0x85,
-    WRITE_C8_D8, 0xB8, 0x20,
-    WRITE_C8_D8, 0xC1, 0x78,
-    WRITE_C8_D8, 0xC2, 0x78,
-    WRITE_C8_D8, 0xD0, 0x88,
-
-    WRITE_COMMAND_8, 0xE0,
-    WRITE_BYTES, 3, 0x00, 0x00, 0x02,
-
-    WRITE_COMMAND_8, 0xE1,
-    WRITE_BYTES, 11,
-    0x03, 0xA0, 0x00, 0x00, 0x04, 0xA0, 0x00, 0x00, 0x00, 0x20, 0x20,
-
-    WRITE_COMMAND_8, 0xE2,
-    WRITE_BYTES, 13,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00,
-
-    WRITE_COMMAND_8, 0xE3,
-    WRITE_BYTES, 4, 0x00, 0x00, 0x11, 0x00,
-
-    WRITE_C8_D16, 0xE4, 0x22, 0x00,
-
-    WRITE_COMMAND_8, 0xE5,
-    WRITE_BYTES, 16,
-    0x05, 0xEC, 0xA0, 0xA0, 0x07, 0xEE, 0xA0, 0xA0,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-
-    WRITE_COMMAND_8, 0xE6,
-    WRITE_BYTES, 4, 0x00, 0x00, 0x11, 0x00,
-
-    WRITE_C8_D16, 0xE7, 0x22, 0x00,
-
-    WRITE_COMMAND_8, 0xE8,
-    WRITE_BYTES, 16,
-    0x06, 0xED, 0xA0, 0xA0, 0x08, 0xEF, 0xA0, 0xA0,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-
-    WRITE_COMMAND_8, 0xEB,
-    WRITE_BYTES, 7, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x00,
-
-    WRITE_COMMAND_8, 0xED,
-    WRITE_BYTES, 16,
-    0xFF, 0xFF, 0xFF, 0xBA, 0x0A, 0xBF, 0x45, 0xFF,
-    0xFF, 0x54, 0xFB, 0xA0, 0xAB, 0xFF, 0xFF, 0xFF,
-
-    WRITE_COMMAND_8, 0xEF,
-    WRITE_BYTES, 6, 0x10, 0x0D, 0x04, 0x08, 0x3F, 0x1F,
-
-    WRITE_COMMAND_8, 0xFF,
-    WRITE_BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x13,
-
-    WRITE_C8_D8, 0xEF, 0x08,
-
-    WRITE_COMMAND_8, 0xFF,
-    WRITE_BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x00,
-
-    WRITE_C8_D8, 0x36, 0x00,  // Memory access control
-    WRITE_C8_D8, 0x3A, 0x66,  // 18 bit pixels on the RGB bus
-
-    WRITE_COMMAND_8, 0x11,  // Sleep out
-    END_WRITE,
-    DELAY, 120,
-
-    BEGIN_WRITE,
-    WRITE_COMMAND_8, 0x20,  // Display inversion off
-    END_WRITE,
-    DELAY, 120,
-
-    BEGIN_WRITE,
-    WRITE_COMMAND_8, 0x29,  // Display on
-    END_WRITE,
-};
 
 spi_device_handle_t lcdSpi = nullptr;
 Arduino_ESP32RGBPanel* rgbPanel = nullptr;
@@ -199,25 +95,9 @@ bool lcdSend(bool isData, uint8_t value) {
   return spi_device_polling_transmit(lcdSpi, &t) == ESP_OK;
 }
 
-// Runs the register setup in kSt7701InitOperations (Arduino_GFX batch
-// format) over the hardware SPI bus. The chip stays selected throughout.
-bool lcdRunInit() {
-  spi_bus_config_t busCfg = {};
-  busCfg.mosi_io_num = kPinLcdMosi;
-  busCfg.miso_io_num = -1;
-  busCfg.sclk_io_num = kPinLcdSck;
-  busCfg.quadwp_io_num = -1;
-  busCfg.quadhd_io_num = -1;
-  if (spi_bus_initialize(SPI2_HOST, &busCfg, SPI_DMA_DISABLED) != ESP_OK) return false;
-  spi_device_interface_config_t devCfg = {};
-  devCfg.command_bits = 1;  // Command or data
-  devCfg.address_bits = 8;  // The byte itself
-  devCfg.mode = 0;
-  devCfg.clock_speed_hz = kLcdSpiClockHz;
-  devCfg.spics_io_num = -1;  // Chip select is on the expander
-  devCfg.queue_size = 1;
-  if (spi_bus_add_device(SPI2_HOST, &devCfg, &lcdSpi) != ESP_OK) return false;
-
+// Sends the register setup in kSt7701InitOperations (Arduino_GFX batch
+// format) to the panel. Needs the SPI device from lcdRunInit().
+bool lcdSendInitOperations() {
   bool ok = true;
   const size_t len = sizeof(kSt7701InitOperations);
   for (size_t i = 0; i < len; i++) {
@@ -250,6 +130,39 @@ bool lcdRunInit() {
         return false;
     }
   }
+  return ok;
+}
+
+// Runs the panel register setup over the hardware SPI bus, then releases the
+// bus again so GPIO 1 and 2 are free and a later displayInit() can retry.
+// The chip stays selected throughout.
+bool lcdRunInit() {
+  spi_bus_config_t busCfg = {};
+  busCfg.mosi_io_num = kPinLcdMosi;
+  busCfg.miso_io_num = -1;
+  busCfg.sclk_io_num = kPinLcdSck;
+  busCfg.quadwp_io_num = -1;
+  busCfg.quadhd_io_num = -1;
+  if (spi_bus_initialize(SPI2_HOST, &busCfg, SPI_DMA_DISABLED) != ESP_OK) return false;
+  spi_device_interface_config_t devCfg = {};
+  devCfg.command_bits = 1;  // Command or data
+  devCfg.address_bits = 8;  // The byte itself
+  devCfg.mode = 0;
+  devCfg.clock_speed_hz = kLcdSpiClockHz;
+  devCfg.spics_io_num = -1;  // Chip select is on the expander
+  devCfg.queue_size = 1;
+  if (spi_bus_add_device(SPI2_HOST, &devCfg, &lcdSpi) != ESP_OK) {
+    spi_bus_free(SPI2_HOST);
+    return false;
+  }
+
+  bool ok = lcdSendInitOperations();
+  // Deselect the panel before the pins are released, so a level change on
+  // the clock line cannot reach it as a stray bit.
+  ok = expanderSetBit(kExpanderLcdCs, true) && ok;
+  spi_bus_remove_device(lcdSpi);
+  lcdSpi = nullptr;
+  spi_bus_free(SPI2_HOST);
   return ok;
 }
 
@@ -322,7 +235,6 @@ bool displayInit() {
     return false;
   }
   const bool initOk = lcdRunInit();
-  expanderSetBit(kExpanderLcdCs, true);  // Register setup done: deselect.
   if (!initOk) {
     Serial.println("Display: panel register setup failed");
     return false;
