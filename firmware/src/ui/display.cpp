@@ -156,7 +156,10 @@ bool lcdRunInit() {
     return false;
   }
 
-  const bool ok = lcdSendInitOperations();
+  bool ok = lcdSendInitOperations();
+  // Deselect the panel before the pins are released, so a level change on
+  // the clock line cannot reach it as a stray bit.
+  ok = expanderSetBit(kExpanderLcdCs, true) && ok;
   spi_bus_remove_device(lcdSpi);
   lcdSpi = nullptr;
   spi_bus_free(SPI2_HOST);
@@ -232,7 +235,6 @@ bool displayInit() {
     return false;
   }
   const bool initOk = lcdRunInit();
-  expanderSetBit(kExpanderLcdCs, true);  // Register setup done: deselect.
   if (!initOk) {
     Serial.println("Display: panel register setup failed");
     return false;
