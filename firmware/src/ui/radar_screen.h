@@ -67,3 +67,11 @@ void radarSetHasData(bool hasData);
 // hidden when there is no larger range or no callback.
 using RadarRangeRequestCallback = void (*)(int nextRangeKm);
 void radarOnRangeRequest(RadarRangeRequestCallback callback);
+
+// "Locatie geschat" (#71): the location comes from the IP address because no
+// profile has a postcode location. Shows the pill "Locatie geschat" at the
+// place of "40 km" (that ring label is hidden), the home point in Let op with
+// a 46 px ring, and for kRadarLocationNoticeMs a card under the home point
+// with `title` (why it is estimated) and how accurate it is. Tapping the pill
+// shows the card again. Safe to call before radarCreate().
+void radarSetLocationEstimated(bool estimated, const char* title);

@@ -59,7 +59,7 @@ Setup data is stored in NVS namespace `setup` as a temporary measure until the p
 
 ## Status screens for Wi-Fi (issue #79)
 
-Which screen shows when (setup, `Verbinden met wifi`, `Geen wifi`), the 10 s grace period after a lost connection, the three attempts and all texts are covered by native tests (`status_logic.h`, `test_status.cpp`); `WifiManager::retryNow()` and the countdown to the next attempt by `test_wifi.cpp`. The firmware builds with `pio run`. The screens run in the browser preview against the real `WifiManager` with a simulated router (buttons `Router on`, `Router off`, `Finish setup` under the display). They have not run on the board. The Wi-Fi checks are tracked in #92 (T04), the `Instellen` button in #99 (T05). `Locatie geschat` is not built yet: it needs the IP location from #71.
+Which screen shows when (setup, `Verbinden met wifi`, `Geen wifi`), the 10 s grace period after a lost connection, the three attempts and all texts are covered by native tests (`status_logic.h`, `test_status.cpp`); `WifiManager::retryNow()` and the countdown to the next attempt by `test_wifi.cpp`. The firmware builds with `pio run`. The screens run in the browser preview against the real `WifiManager` with a simulated router (buttons `Router on`, `Router off`, `Finish setup` under the display). They have not run on the board. The Wi-Fi checks are tracked in #92 (T04), the `Instellen` button in #99 (T05). `Locatie geschat` is built with the IP location, see "Location via IP" (issue #71).
 
 | Check | How | Expected |
 |---|---|---|
@@ -122,6 +122,25 @@ The request path and the parsing of the PDOK answer are covered by native tests 
 | No internet | Block internet on the router, then save | Form shows "Could not look up the postcode. Try again later." |
 | Setup portal | Finish first-time setup, wait for Wi-Fi | Serial shows `Profile 0: <postcode> is at ...` within 30 s and the coordinates survive a reboot |
 | TLS | Check the request works to `api.pdok.nl` | Works with `setInsecure()`. Decide later whether to pin a certificate. |
+
+## Location via IP (issue #71)
+
+While the active profile has no coordinates (no postcode, or the postcode lookup failed), the radar and the weather use a rough location from the public IP address of the network. The service is FreeIPAPI (`https://free.freeipapi.com/api/v1/json/`, no key, HTTPS, 60 requests per minute). The board asks once per Wi-Fi connection and only while it is needed, retries a failure after 5 minutes, and never writes the estimate into a profile. As soon as the postcode has coordinates, those are used again.
+
+On the radar the estimated location shows as "Locatie geschat" (design artboard 7e, `docs/design/schermen/status-locatie-geschat.png`): a yellow pill with a pin at the place of "40 km" (that ring label is hidden), the home point in yellow with a 46 px ring, and for 20 seconds a card under the home point with why (`Postcode niet gevonden`, `Geen postcode ingesteld` or `Postcode nog niet opgezocht`) and "Positie via internet, tot ca. 5 km nauwkeurig. Pas de postcode aan op je telefoon." Tapping the pill shows the card again. When "Geen vliegtuigen in bereik" shows, the card stays hidden because both sit in the same place.
+
+Parsing the answer, when to ask, the choice between profile and estimate, the card title, the ring labels and when the card shows are covered by native tests (`ip_location_core.h`, `radar_logic.h`, `test_location.cpp`). The firmware builds with `pio run`. The screen was checked in the browser preview with the "Location estimated" button, not on the board. Tracked in #109 (T08).
+
+| Check | How | Expected |
+|---|---|---|
+| Estimate without postcode | Use a profile without a postcode (or with the secrets.h fallback and no profile), reboot with Wi-Fi | Serial shows `IP location: about 52.xx, 4.xx (estimated)` once after connecting. The radar shows aircraft around that point, the weather screen shows weather, the radar shows "Locatie geschat" and the card "Geen postcode ingesteld" for 20 s |
+| Unknown postcode | Set a postcode that PDOK does not know, reboot | Same as above, card title "Postcode niet gevonden" |
+| Postcode wins | Fix the postcode on the profile page | Within 30 s the coordinates are found, the pill and yellow home point disappear and the radar centers on the postcode |
+| Profile untouched | After the steps above, open the profile page | The profile shows only what was entered; no coordinates from the IP estimate were saved |
+| Once per connection | Watch the serial log for 15 minutes with the estimate in use | Only one `IP location` line per Wi-Fi connection |
+| No internet | Block internet on the router at boot | `IP location: failed, will retry`, a new try after 5 minutes, no "Locatie geschat" until an estimate arrives |
+| Tap the pill | Wait until the card is gone, tap the pill | The card shows again for 20 s; swipes that start on the pill still work |
+| Accuracy | Compare the estimated point with where the board really is | Within a few km in most cases. If it is often much further off, note it in the task: the text "tot ca. 5 km nauwkeurig" may need to change |
 
 ## UI theme and fonts (issue #76, style guide version 2)
 

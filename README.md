@@ -34,6 +34,7 @@ Planned for the first version:
 - Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down for settings
 - Clock, automatically synchronised over the internet
 - Current weather for your location, with a forecast for the next 4 hours. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), fetched every 15 minutes
+- Without a postcode location (none set, or the lookup failed) the radar still works with a rough location estimated from the internet address of your network, marked "Locatie geschat" until the postcode is known
 - Configuration over Wi-Fi without touching the code, plus over-the-air updates
 
 Ideas for later are listed as optional milestones on the [project board](https://github.com/orgs/micro-botica/projects/1).
@@ -63,7 +64,8 @@ Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/develo
 - **Framework:** Arduino via [PlatformIO](https://platformio.org/)
 - **UI:** [LVGL](https://lvgl.io/), which can also run as a simulator on a PC
 - **Aircraft data:** [adsb.lol](https://adsb.lol/), with [adsb.fi](https://adsb.fi/) as fallback (see [decisions](docs/decisions.md)), parsed with [ArduinoJson](https://arduinojson.org/)
-- **Weather data:** to be chosen during the kick-off
+- **Weather data:** [Open-Meteo](https://open-meteo.com/) (CC BY 4.0)
+- **Location:** postcode to coordinates with the [PDOK Locatieserver](https://api.pdok.nl/bzk/locatieserver/search/v3_1/ui/). As a fallback while no profile has a location, an estimate from the public IP address with [FreeIPAPI](https://freeipapi.com/) (`https://free.freeipapi.com/api/v1/json/`): no key, HTTPS, free for commercial and non-commercial use, 60 requests per minute ([terms](https://freeipapi.com/terms)). The radar asks once per Wi-Fi connection, retries a failure after 5 minutes and never saves the estimate into a profile. The service sees the public IP address of your network.
 
 ## Project structure
 
