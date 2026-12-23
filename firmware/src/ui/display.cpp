@@ -248,6 +248,13 @@ bool displayInit() {
   }
 
   // Pin order: DE, VSYNC, HSYNC, PCLK, R0-R4, G0-G5, B0-B4.
+  //
+  // bounce_buffer_size_px is 0 on purpose: Arduino core 2.0.17 (ESP-IDF 4.4)
+  // has no bounce buffer and Arduino_GFX only passes the value on with core 3
+  // or newer, so any other value would be ignored here. The shifting picture
+  // is fixed another way (internal draw buffers, lower pixel clock). After a
+  // move to core 3 (ESP-IDF 5) a bounce buffer of a few lines could help
+  // against flash writes disturbing the picture.
   rgbPanel = new Arduino_ESP32RGBPanel(
       40 /* DE */, 39 /* VSYNC */, 38 /* HSYNC */, 41 /* PCLK */,
       46 /* R0 */, 3 /* R1 */, 8 /* R2 */, 18 /* R3 */, 17 /* R4 */,
@@ -260,7 +267,7 @@ bool displayInit() {
       3 /* vsync_pulse_width */, 8 /* vsync_back_porch */,
       0 /* pclk_active_neg */, kPixelClockHz /* prefer_speed */,
       false /* useBigEndian */, 0 /* de_idle_high */, 0 /* pclk_idle_high */,
-      kDisplayWidth * 10 /* bounce_buffer_size_px */);
+      0 /* bounce_buffer_size_px, see above */);
 
   gfx = new Arduino_RGB_Display(
       kDisplayWidth, kDisplayHeight, rgbPanel, 0 /* rotation */,

@@ -88,6 +88,9 @@ Not built or run yet. Needs the board and `pio run`. Tracked in #116 (T06).
 | Follows Wi-Fi | Connect to the network of profile B while A is active | Serial shows `Profile: switched to ... (B)` |
 | Manual switch | Call `setActive()` on another profile | Change callback fires once. It stays until the Wi-Fi network changes. |
 | No profiles | Erase NVS and boot | `secrets.h` fallback connects, no crash |
+| No flash write on reconnect (#141) | With profile A active, switch the router off and on (or walk out of range and back) so the board reconnects to A's network | Serial shows no `Profiles: saved` line and the picture does not jump. Switching to profile B shows `Profiles: saved, active <B>` once. |
+
+Since #141 the active profile is only written to flash when the stored index really changes. The decision (`profilecore::activeChange()` in `data/profile_core.h`) is covered by native tests in `test_profile.cpp`; the firmware builds with `pio run`. Not run on the board.
 
 ## Profile web page (issue #78)
 
@@ -360,7 +363,7 @@ The simulator builds and runs natively on Linux (SDL2, screenshot checked). The 
 
 ### Picture shifting sideways (issue #173)
 
-The panel reads its frame buffer from PSRAM about 44 times a second. The LVGL draw buffers now sit in internal RAM (2 x 20 lines) and the pixel clock is 12 MHz instead of 16 MHz, so the panel gets its pixels in time. Before this the picture jumped to the right and came back in on the left, on the clock and weather screens and on the radar before the first aircraft arrived. Verified on the board by Mick on 23 December 2026: radar after startup, clock and weather no longer shift. Free internal heap after the first aircraft fetch went from about 195 kB to about 150 kB. Still to check in T02 (#102):
+The panel reads its frame buffer from PSRAM about 44 times a second. The LVGL draw buffers now sit in internal RAM (2 x 20 lines) and the pixel clock is 12 MHz instead of 16 MHz, so the panel gets its pixels in time. Before this the picture jumped to the right and came back in on the left, on the clock and weather screens and on the radar before the first aircraft arrived. Verified on the board by Mick on 23 December 2026: radar after startup, clock and weather no longer shift. Free internal heap after the first aircraft fetch went from about 195 kB to about 150 kB. The panel setup passed a bounce buffer size, but Arduino core 2.0.17 (ESP-IDF 4.4) has no bounce buffer and Arduino_GFX ignores the value there; since #141 it is 0, so the code matches what really runs. Nothing changes on the board, the checks below cover it. Still to check in T02 (#102):
 
 | Check | How | Expected |
 |---|---|---|
