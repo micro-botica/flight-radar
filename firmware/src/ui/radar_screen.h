@@ -40,3 +40,12 @@ void radarSetLabelMode(RadarLabelMode mode);
 // `max`) and returns how many were written. Callsign placement passes these
 // to radarCallsignBlocked(), so a callsign never covers a ring label.
 int radarRingLabelAreas(RadarRect* out, int max);
+
+// Shows the aircraft on the radar: an icon turned to its track and colored by
+// altitude, and the callsign of the nearest ones. `list` must be sorted
+// nearest first (aircraftparser::parse() does that); only the first
+// kRadarMaxAircraft are used. The same objects are moved on every update, so
+// the radar does not flicker. Safe to call before radarCreate(): the list is
+// then shown when the screen is built.
+constexpr int kRadarMaxAircraft = 64;
+void radarSetAircraft(const Aircraft* list, int count);

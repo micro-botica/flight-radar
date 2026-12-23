@@ -1,0 +1,70 @@
+#pragma once
+
+// Pure logic of the aircraft fetch (no hardware, runs on a PC): the adsb.lol
+// request and when to fetch again. See docs/decisions.md, "Aircraft data".
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include <string>
+
+namespace aircraftfetch {
+
+constexpr const char* kHost = "api.adsb.lol";
+constexpr uint32_t kIntervalMs = 10UL * 1000UL;  // 1 request per 10 s, see decisions
+constexpr uint32_t kRetryMs = 30UL * 1000UL;     // after a failure (#14 refines this)
+constexpr float kKmPerNm = 1.852f;
+constexpr int kMaxRadiusNm = 250;  // adsb.lol limit for point queries
+
+// Query radius in nautical miles for a range in km, rounded up so the whole
+// radar is covered: 20 km is 11 nm, 40 km is 22 nm, 80 km is 44 nm.
+inline int radiusNm(int rangeKm) {
+  if (rangeKm <= 0) return 1;
+  const int nm = static_cast<int>(ceilf(static_cast<float>(rangeKm) / kKmPerNm - 0.001f));
+  return nm < 1 ? 1 : (nm > kMaxRadiusNm ? kMaxRadiusNm : nm);
+}
+
+// Request path for a point and range: /v2/point/{lat}/{lon}/{radius nm}.
+// Four decimals (about 10 m) are plenty for a radar of tens of km.
+inline std::string requestPath(float lat, float lon, int rangeKm) {
+  char buf[64];
+  snprintf(buf, sizeof(buf), "/v2/point/%.4f/%.4f/%d", lat, lon, radiusNm(rangeKm));
+  return buf;
+}
+
+// Decides when the next fetch is due: every kIntervalMs, after a failure
+// kRetryMs, and at once when the location or the range changes.
+class Schedule {
+ public:
+  bool due(uint32_t now, float lat, float lon, int rangeKm) const {
+    if (!started_ || changed(lat, lon, rangeKm)) return true;
+    return now - last_ >= wait_;
+  }
+
+  void fetched(uint32_t now, float lat, float lon, int rangeKm, bool ok) {
+    started_ = true;
+    last_ = now;
+    lat_ = lat;
+    lon_ = lon;
+    rangeKm_ = rangeKm;
+    wait_ = ok ? kIntervalMs : kRetryMs;
+  }
+
+  uint32_t waitMs() const { return wait_; }
+
+ private:
+  // About 1 km: smaller changes are rounding of the same postcode.
+  bool changed(float lat, float lon, int rangeKm) const {
+    return fabsf(lat - lat_) > 0.01f || fabsf(lon - lon_) > 0.01f || rangeKm != rangeKm_;
+  }
+
+  bool started_ = false;
+  uint32_t last_ = 0;
+  uint32_t wait_ = 0;
+  float lat_ = 0.0f;
+  float lon_ = 0.0f;
+  int rangeKm_ = 0;
+};
+
+}  // namespace aircraftfetch

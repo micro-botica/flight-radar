@@ -15,6 +15,8 @@
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
 #include "ui/navigation.h"
+#include "data/fake_aircraft_source.h"
+#include "ui/radar_screen.h"
 #include "ui/theme.h"
 #include "ui/weather_screen.h"
 
@@ -150,8 +152,29 @@ void saveScreenshot() {
   SDL_FreeSurface(surface);
 }
 
-// Mock data for the clock: the PC's local time, a profile name and a fixed
-// number of aircraft, as the board would show them.
+// Aircraft from the fake source: a recording of real adsb.lol data around
+// Zaandam, a new frame every 10 s (issue #13). Live data follows in #127.
+FakeAircraftSource fakeAircraft;
+AircraftList aircraftList;
+int aircraftInRange = -1;  // -1 until the first frame, like on the board
+
+void updateAircraft() {
+  if (!fakeAircraft.update(SDL_GetTicks(), FakeAircraftSource::kLat, FakeAircraftSource::kLon,
+                           aircraftList)) {
+    return;
+  }
+  radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
+  aircraftInRange = 0;
+  for (size_t i = 0; i < aircraftList.count; i++) {
+    const Aircraft& a = aircraftList.items[i];
+    if (a.hasPosition && a.distanceKm <= static_cast<float>(kRadarDefaultRangeKm)) {
+      aircraftInRange++;
+    }
+  }
+}
+
+// Mock data for the clock: the PC's local time, a profile name and the
+// number of aircraft in range from the recording, as the board would show them.
 void updateClock() {
   const time_t now = std::time(nullptr);
   tm local{};
@@ -163,7 +186,7 @@ void updateClock() {
   ClockData data;
   clocklogic::setTime(data, local);
   data.profileName = "Thuis";
-  data.aircraftCount = 3;
+  data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
 }
 
@@ -192,6 +215,7 @@ void updateWeather() {
 
 void loopOnce() {
   handleEvents();
+  updateAircraft();
   updateClock();
   updateWeather();
   runTestSwipe();

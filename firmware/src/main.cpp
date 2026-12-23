@@ -6,6 +6,8 @@
 #include "secrets.h"
 #endif
 
+#include "data/aircraft_client.h"
+#include "data/fake_aircraft_source.h"
 #include "data/arduino_wifi_driver.h"
 #include "data/geocoder.h"
 #include "data/profile_store.h"
@@ -28,6 +30,9 @@ static ProfileStore profiles;
 static ProfileWeb profileWeb(profiles);
 static TimeSync timeSync;
 static WeatherClient weatherClient;
+static AircraftClient aircraftClient;
+static AircraftList aircraftList;  // Newest list, nearest first
+static int aircraftInRange = -1;  // -1 until the first list arrives
 
 static SetupPortal setupPortal;
 static bool showSetup = false;
@@ -83,7 +88,34 @@ static void updateClock() {
   }
   const Profile* profile = profiles.active();
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
+  data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+}
+
+// Aircraft around the active profile. The fetch runs in its own task; here we
+// only tell it where to look and hand new lists to the radar.
+static void updateAircraft() {
+  const Profile* p = profiles.active();
+  const int rangeKm = p != nullptr ? p->rangeKm : kRadarDefaultRangeKm;
+#if defined(FAKE_AIRCRAFT)
+  // Build flag FAKE_AIRCRAFT (env waveshare_s3_lcd_21_fake): play back the
+  // recording around its own center, without network.
+  static FakeAircraftSource fake;
+  if (!fake.update(millis(), FakeAircraftSource::kLat, FakeAircraftSource::kLon, aircraftList)) {
+    return;
+  }
+#else
+  const bool hasLocation = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
+  aircraftClient.setTarget(wifi.isConnected(), hasLocation, hasLocation ? p->lat : 0.0f,
+                           hasLocation ? p->lon : 0.0f, rangeKm);
+  if (!aircraftClient.takeList(aircraftList)) return;
+#endif
+  radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
+  aircraftInRange = 0;
+  for (size_t i = 0; i < aircraftList.count; i++) {
+    const Aircraft& a = aircraftList.items[i];
+    if (a.hasPosition && a.distanceKm <= static_cast<float>(rangeKm)) aircraftInRange++;
+  }
 }
 
 // Weather for the active profile, once its postcode has coordinates, and the
@@ -139,6 +171,9 @@ void setup() {
     Serial.println("Display init failed");
     return;
   }
+#if !defined(FAKE_AIRCRAFT)
+  aircraftClient.begin();
+#endif
   timeSync.begin();  // I2C is up now, read the RTC
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
@@ -161,6 +196,7 @@ void loop() {
   profileWeb.update(wifi.isConnected());
   resolveCoordinates(wifi.isConnected());
   updateWeather();
+  updateAircraft();
   updateClock();
   displayUpdate();
   static uint32_t lastLog = 0;
