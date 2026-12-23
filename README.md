@@ -116,6 +116,8 @@ A release never contains Wi-Fi details or API keys.
 
 ### Making a release
 
+**What goes into which release.** Each release matches milestones on the project board: v0.1.0 is what works on the board now, v0.2.0 completes milestones 02 and 03 (data and radar), v0.3.0 milestone 05 (interaction) and v1.0.0 milestone 06 (finishing). Once a release has its first test version (`-beta1`), only fixes for that release are merged into `main`. Pull requests for a later release may be ready, but they wait until the current release is out.
+
 Every release gets short release notes in Dutch with screenshots and a few GIFs of the screens. The images live in the repository under `docs/releases/<version>/`, not as files on the release: a release has exactly three files, `-full.bin`, `-update.bin` and `SHA256SUMS.txt`.
 
 1. Build the native simulator ([simulator/README.md](simulator/README.md)) and make the images:
