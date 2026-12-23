@@ -22,6 +22,7 @@
 #include "ui/radar_screen.h"
 #include "ui/status_screen.h"
 #include "ui/theme.h"
+#include "ui/touch_feel.h"
 #include "ui/weather_screen.h"
 
 #ifdef __EMSCRIPTEN__
@@ -473,6 +474,7 @@ int main(int, char**) {
   lv_indev_drv_init(&indevDrv);
   indevDrv.type = LV_INDEV_TYPE_POINTER;
   indevDrv.read_cb = readPointer;
+  ui::applyTouchFeel(&indevDrv);  // Same glide as the board.
   lv_indev_drv_register(&indevDrv);
 
   // Same UI as the firmware.
