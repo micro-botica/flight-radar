@@ -97,8 +97,42 @@ static void testClockPin() {
   CHECK(strcmp(text, "Pincode onbekend") == 0);
 }
 
+// The seconds arc going back is redrawn in small pieces, not as one square.
+static void testSecondsArcPieces() {
+  puts("Seconds arc pieces");
+  CHECK(clocklogic::secondsArcGoesBack(59, 0));
+  CHECK(clocklogic::secondsArcGoesBack(30, 12));
+  CHECK(!clocklogic::secondsArcGoesBack(5, 6));
+  CHECK(!clocklogic::secondsArcGoesBack(5, 5));
+
+  // New minute: 59 -> 0 gives 12 pieces of 30 degrees, the last one 24.
+  int start = -1;
+  int end = -1;
+  int count = 0;
+  int covered = 0;
+  while (clocklogic::secondsArcPiece(0, 59, count, start, end)) {
+    CHECK(start == count * 30);
+    CHECK(end > start && end - start <= 30);
+    covered += end - start;
+    count++;
+  }
+  CHECK(count == 12);
+  CHECK(start == 330 && end == 354);
+  CHECK(covered == 354);
+
+  // Time correction 30 -> 12: 72..180 degrees.
+  CHECK(clocklogic::secondsArcPiece(12, 30, 0, start, end) && start == 72 && end == 90);
+  CHECK(clocklogic::secondsArcPiece(12, 30, 1, start, end) && start == 90 && end == 120);
+  CHECK(clocklogic::secondsArcPiece(12, 30, 3, start, end) && start == 150 && end == 180);
+  CHECK(!clocklogic::secondsArcPiece(12, 30, 4, start, end));
+
+  // Nothing to redraw when the arc did not go back.
+  CHECK(!clocklogic::secondsArcPiece(0, 0, 0, start, end));
+}
+
 void runClockTests() {
   testTimeCore();
   testClockLogic();
   testClockPin();
+  testSecondsArcPieces();
 }
