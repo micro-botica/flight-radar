@@ -33,6 +33,36 @@ inline std::string requestPath(float lat, float lon, int rangeKm) {
   return buf;
 }
 
+// True when two points are the same place for the radar: within about 1 km.
+// Smaller changes are rounding of the same postcode.
+inline bool samePlace(float lat1, float lon1, float lat2, float lon2) {
+  return fabsf(lat1 - lat2) <= 0.01f && fabsf(lon1 - lon2) <= 0.01f;
+}
+
+// Remembers the place the aircraft on screen belong to. When the active
+// profile moves to another place, or loses its location, the aircraft of the
+// old place must go at once instead of staying until the next fetch.
+class PlaceWatch {
+ public:
+  // Returns true when (hasLocation, lat, lon) is another place than at the
+  // previous call. The first call compares against "no location".
+  bool changed(bool hasLocation, float lat, float lon) {
+    const bool moved =
+        hasLocation != has_ || (hasLocation && !samePlace(lat, lon, lat_, lon_));
+    if (moved) {
+      has_ = hasLocation;
+      lat_ = lat;
+      lon_ = lon;
+    }
+    return moved;
+  }
+
+ private:
+  bool has_ = false;
+  float lat_ = 0.0f;
+  float lon_ = 0.0f;
+};
+
 // Decides when the next fetch is due: every kIntervalMs, after a failure
 // kRetryMs, and at once when the location or the range changes.
 class Schedule {
@@ -54,9 +84,8 @@ class Schedule {
   uint32_t waitMs() const { return wait_; }
 
  private:
-  // About 1 km: smaller changes are rounding of the same postcode.
   bool changed(float lat, float lon, int rangeKm) const {
-    return fabsf(lat - lat_) > 0.01f || fabsf(lon - lon_) > 0.01f || rangeKm != rangeKm_;
+    return !samePlace(lat, lon, lat_, lon_) || rangeKm != rangeKm_;
   }
 
   bool started_ = false;

@@ -985,6 +985,25 @@ static void testAircraftFetch() {
   s.fetched(0xFFFFF000u, 52.4f, 4.8f, 40, true);
   CHECK(!s.due(0x00000100u, 52.4f, 4.8f, 40));
   CHECK(s.due(0xFFFFF000u + kIntervalMs, 52.4f, 4.8f, 40));
+
+  // Same place within about 1 km (rounding of the same postcode).
+  CHECK(samePlace(52.4f, 4.8f, 52.405f, 4.795f));
+  CHECK(!samePlace(52.4f, 4.8f, 52.5f, 4.8f));
+  CHECK(!samePlace(52.4f, 4.8f, 52.4f, 4.9f));
+}
+
+static void testAircraftPlaceWatch() {
+  puts("aircraft of the old place are cleared when the place changes");
+  using namespace aircraftfetch;
+  PlaceWatch w;
+  CHECK(!w.changed(false, 0.0f, 0.0f));         // Still no location: nothing to clear
+  CHECK(w.changed(true, 52.44f, 4.81f));        // First location
+  CHECK(!w.changed(true, 52.44f, 4.81f));       // Same place: keep the aircraft
+  CHECK(!w.changed(true, 52.445f, 4.805f));     // Rounding of the same postcode
+  CHECK(w.changed(true, 52.49f, 4.66f));        // Other profile, other place: clear
+  CHECK(!w.changed(true, 52.49f, 4.66f));       // Only once
+  CHECK(w.changed(false, 0.0f, 0.0f));          // Profile without location: clear
+  CHECK(w.changed(true, 52.49f, 4.66f));        // Location back: clear (still empty)
 }
 
 static void testFakeAircraftSource() {
@@ -1000,8 +1019,10 @@ static void testFakeAircraftSource() {
 
   FakeAircraftSource fake;
   static AircraftList first;
+  CHECK(fake.failedFrame() == -1);
   CHECK(fake.update(1000, FakeAircraftSource::kLat, FakeAircraftSource::kLon, first));
   CHECK(fake.frame() == 0);
+  CHECK(fake.failedFrame() == -1);  // Parsed fine, nothing to log
   CHECK(first.count > 0);
   // Recorded aircraft fall inside the radar around the recording center.
   int inRange = 0;
@@ -1125,6 +1146,7 @@ int main() {
   testAircraftParserSourcesAndErrors();
   testAircraftParserKeepsNearest();
   testAircraftFetch();
+  testAircraftPlaceWatch();
   testFakeAircraftSource();
   testAircraftMotion();
   if (failures) {
