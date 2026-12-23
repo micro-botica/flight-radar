@@ -74,4 +74,29 @@ inline int secondsArcValue(const ClockData& data) {
   return data.second > 59 ? 59 : data.second;
 }
 
+// When the seconds arc goes back (a new minute, or a time correction), LVGL
+// would redraw the whole square around the ring in one go. On the board that
+// shows as the arc wiping away from top to bottom. The clock screen instead
+// redraws only the part of the ring that was lit, in small pieces.
+constexpr int kSecondsArcPieceDeg = 30;
+
+inline bool secondsArcGoesBack(int oldValue, int newValue) { return newValue < oldValue; }
+
+// Piece `index` of the ring between newValue and oldValue, in degrees
+// clockwise from the top (6 degrees per second). Pieces end on multiples of
+// kSecondsArcPieceDeg, so each piece stays within one quarter of the circle.
+// Returns false past the last piece.
+inline bool secondsArcPiece(int newValue, int oldValue, int index, int& startDeg,
+                            int& endDeg) {
+  const int from = newValue * 6;
+  const int to = oldValue * 6;
+  const int first = from / kSecondsArcPieceDeg;
+  startDeg = (first + index) * kSecondsArcPieceDeg;
+  if (startDeg < from) startDeg = from;
+  if (startDeg >= to) return false;
+  endDeg = (first + index + 1) * kSecondsArcPieceDeg;
+  if (endDeg > to) endDeg = to;
+  return true;
+}
+
 }  // namespace clocklogic
