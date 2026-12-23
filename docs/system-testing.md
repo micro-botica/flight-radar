@@ -111,7 +111,26 @@ Not built or run yet: no `pio run` and no board were available. Needs the board,
 | New network | Add a profile with the SSID of another network | Wi-Fi manager knows it without a reboot |
 | Persistence | Reset the board | Profiles are still there |
 
-Known gap: the page has no login, anyone on the network can edit.
+Since issue #200 every page first asks for the PIN, see the next section.
+
+## PIN for the web pages (issue #200)
+
+The PIN format, random PINs and session tokens, the limit on wrong attempts, the table of logged-in browsers, the cookie and the PIN text on the clock are covered by native tests (`test_webpin.cpp`, `test_clock.cpp`). The firmware builds with `pio run`. Not run on the board yet. Needs the board on Wi-Fi and a phone and a PC on the same network. Tracked in #117 (T07).
+
+| Check | How | Expected |
+|---|---|---|
+| PIN on the clock | Go to the clock screen, hold a finger on an empty part of the screen for about a second | The date is replaced by `Pincode 123 456` (the board's own digits) for 30 seconds, then the date returns. Holding again hides it at once. The "In de buurt" button and swipes still work. |
+| PIN made once | Note the PIN, reset the board, look again. Also add or delete a profile and look again | Same PIN every time. Serial shows `Web PIN: new PIN created` only on the very first boot, never the digits. |
+| Page asks for the PIN | Open `http://flightradar.local` on a phone that never logged in | PIN page instead of the profiles. `/edit`, `/delete?i=1` and a POST to `/save` or `/activate` also land on the PIN page and change nothing. |
+| Right PIN | Type the PIN (with or without the space) | Overview of the profiles opens. |
+| Remembered | Close the browser, open the page again; also after a few hours | No PIN asked again. A second phone or browser does have to enter it. |
+| Wrong PIN | Type a wrong PIN | "That PIN is not right." |
+| Five wrong PINs | Type five wrong PINs in a row | "Too many wrong PINs. Try again in 60 seconds." Also the right PIN is refused during that minute, on every phone. After the minute the right PIN works. |
+| Log out | Tap Log out at the bottom of the overview | PIN page. Going back to `/` asks for the PIN again. |
+| Restart | Reset the board, reload the page on a logged-in phone | PIN is asked again (logins are kept in RAM only). |
+| Cookie | In a PC browser open the developer tools, Application or Storage, Cookies | Cookie `frsession` with HttpOnly and SameSite Strict, expires after 30 days. |
+
+Choices: logins live in RAM, at most four browsers at once (a fifth login replaces the oldest), 30 days or until the board restarts. One counter for wrong PINs for all browsers, so switching phones gives no extra tries. The PIN is shown on the clock until the settings screen (#58) exists; it then moves there. Not covered: the page runs over plain HTTP on the home network, so someone who can read the Wi-Fi traffic could copy the cookie.
 
 ## Postcode lookup (issue #70)
 

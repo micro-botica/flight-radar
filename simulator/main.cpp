@@ -280,6 +280,7 @@ void updateClock() {
   clocklogic::setTime(data, local);
   data.profileName = "Thuis";
   data.aircraftCount = aircraftInRange;
+  data.webPin = "123456";  // Fixed fake PIN: hold the clock to see it
   clockScreenUpdate(data);
   radarSetClock(data);  // The time top right on the radar
 }
