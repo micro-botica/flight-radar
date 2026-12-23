@@ -28,9 +28,11 @@ Planned for the first version:
 
 - Live aircraft within an adjustable radius around your location
 - Radar view with range rings, a north indicator and a rotating sweep
+- A clear message when no aircraft are in range, with a button to look further (20, 40 or 80 km)
 - Aircraft icons pointing in their direction of flight, with callsign
 - Tap an aircraft for details: type, altitude, speed and distance
 - Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down for settings
+- List of nearby aircraft, nearest first, with type, altitude and distance, scrollable with an arc-shaped scroll bar
 - Clock, automatically synchronised over the internet
 - Current weather for your location, with a forecast for the next 4 hours. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), fetched every 15 minutes
 - Configuration over Wi-Fi without touching the code, plus over-the-air updates
@@ -64,7 +66,7 @@ Available from, among others, [TinyTronics](https://www.tinytronics.nl/nl/develo
 - **Framework:** Arduino via [PlatformIO](https://platformio.org/)
 - **UI:** [LVGL](https://lvgl.io/), which can also run as a simulator on a PC
 - **Libraries** (pinned in `firmware/platformio.ini`): platform `espressif32@^6.9.0`, `lvgl/lvgl@~8.4.0`, `moononournation/GFX Library for Arduino@~1.5.9` and `bblanchon/ArduinoJson@^7.4.2`. PlatformIO downloads them on the first build.
-- **Aircraft data:** [adsb.lol](https://adsb.lol/) (`api.adsb.lol`), parsed with [ArduinoJson](https://arduinojson.org/). [adsb.fi](https://adsb.fi/) is the chosen fallback (see [decisions](docs/decisions.md)); the parser already reads its format, but the firmware does not switch to it yet
+- **Aircraft data:** [adsb.fi](https://adsb.fi/) open data (`opendata.adsb.fi`), no key, non-commercial use only, parsed with [ArduinoJson](https://arduinojson.org/). adsb.lol allows only 500 requests a day without a key, too few for a fetch every 10 s (#182, see [decisions](docs/decisions.md))
 - **Weather data:** [Open-Meteo](https://open-meteo.com/) (`api.open-meteo.com`)
 - **Postcode to location:** the PDOK Locatieserver (`api.pdok.nl`), so only Dutch postcodes work
 - **Time:** NTP (`pool.ntp.org`, `time.google.com`)
@@ -153,7 +155,7 @@ The UI also runs without the board, in the [browser preview](https://micro-botic
 
 1. Without a saved Wi-Fi network the screen shows a QR code and the name of the board's own network, `Radar-XXXX`.
 2. Scan the QR code with your phone, or join `Radar-XXXX` by hand. The network has no password.
-3. The setup page opens by itself. If it does not, open `http://192.168.4.1` in the phone's browser.
+3. The setup page opens by itself. If it does not, open `http://4.3.2.1` in the phone's browser.
 4. Choose your Wi-Fi network, enter its password, then your postcode (for example `1234 AB`) and a name for this location.
 5. The board connects to your Wi-Fi and shows the radar. Later you can manage locations on `http://flightradar.local` (see [Managing location profiles](#managing-location-profiles)).
 
@@ -161,7 +163,7 @@ The UI also runs without the board, in the [browser preview](https://micro-botic
 
 - **The build fails with `No module named 'intelhex'`:** install it into PlatformIO's own Python. `pio system info` shows its path under "Python Executable"; run `<that python> -m pip install intelhex` and build again.
 - **The screen stays black after flashing:** fixed in [v0.1.0-beta2](https://github.com/micro-botica/flight-radar/releases/tag/v0.1.0-beta2). Use that version or newer, and press RESET after flashing.
-- **The setup page does not open by itself:** stay connected to `Radar-XXXX`, even if the phone warns that the network has no internet, and open `http://192.168.4.1`.
+- **The setup page does not open by itself:** stay connected to `Radar-XXXX`, even if the phone warns that the network has no internet, and open `http://4.3.2.1`.
 - **No aircraft on the radar:** check the serial log (`pio device monitor -d firmware`). Lines starting with `Aircraft:` show how many aircraft were found or why a fetch failed. Without a location (postcode) the board does not fetch aircraft or weather. A quiet area or the night can also simply mean there are no aircraft within range.
 
 ## Releases

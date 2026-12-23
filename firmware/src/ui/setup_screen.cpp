@@ -4,7 +4,8 @@
 
 #include "../setup/portal_core.h"
 
-void showSetupScreen(lv_obj_t* screen, const std::string& apName) {
+void showSetupScreen(lv_obj_t* screen, const std::string& apName,
+                     const std::string& address) {
   lv_obj_clean(screen);
   lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
 
@@ -28,4 +29,10 @@ void showSetupScreen(lv_obj_t* screen, const std::string& apName) {
   lv_obj_set_style_text_color(name, lv_color_white(), 0);
   lv_obj_set_style_text_font(name, &lv_font_montserrat_28, 0);
   lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, -80);
+
+  lv_obj_t* hint = lv_label_create(screen);
+  lv_label_set_text_fmt(hint, "Then open %s", address.c_str());
+  lv_obj_set_style_text_color(hint, lv_color_hex(0xAAAAAA), 0);
+  lv_obj_set_style_text_font(hint, &lv_font_montserrat_20, 0);
+  lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -48);
 }

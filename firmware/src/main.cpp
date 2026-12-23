@@ -6,24 +6,25 @@
 #include "secrets.h"
 #endif
 
-#include "fw_version.h"
-
 #include "data/aircraft_client.h"
-#include "data/fake_aircraft_source.h"
+#include "data/aircraft_fetch_core.h"
 #include "data/arduino_wifi_driver.h"
+#include "data/fake_aircraft_source.h"
 #include "data/geocoder.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
 #include "data/time_sync.h"
 #include "data/weather_client.h"
 #include "data/wifi_manager.h"
+#include "fw_version.h"
 #include "setup/setup_portal.h"
 #include "ui/clock_screen.h"
-#include "ui/weather_screen.h"
 #include "ui/display.h"
+#include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
 #include "ui/status_screen.h"
+#include "ui/weather_screen.h"
 
 static ArduinoWifiDriver wifiDriver;
 static ArduinoWifiClock wifiClock;
@@ -35,6 +36,27 @@ static WeatherClient weatherClient;
 static AircraftClient aircraftClient;
 static AircraftList aircraftList;  // Newest list, nearest first
 static int aircraftInRange = -1;  // -1 until the first list arrives
+// Range chosen with "Bereik vergroten" on the radar (#82), 0 when the active
+// profile's range applies. Only for this session: it is not saved, and a
+// switch to another profile goes back to that profile's range.
+static int sessionRangeKm = 0;
+
+static int activeRangeKm() {
+  if (sessionRangeKm > 0) return sessionRangeKm;
+  const Profile* p = profiles.active();
+  return p != nullptr ? p->rangeKm : kRadarDefaultRangeKm;
+}
+
+// "Bereik vergroten" on the radar: one step larger (20, 40, 80 km). The old
+// list was fetched for the smaller range, so the radar waits for the next one;
+// a new range makes the fetch run at once.
+static void onRangeRequest(int nextRangeKm) {
+  Serial.printf("Range: %d km for this session\n", nextRangeKm);
+  sessionRangeKm = nextRangeKm;
+  radarSetRange(nextRangeKm);
+  radarSetHasData(false);
+  aircraftInRange = -1;
+}
 
 static SetupPortal setupPortal;
 static bool showSetup = false;
@@ -75,7 +97,8 @@ static void updateStatus() {
     localtime_r(&now, &local);
     in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
   }
-  statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName());
+  statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName(),
+                     setupPortal.address());
 }
 
 // Looks up the coordinates of profiles that have a postcode but no
@@ -118,30 +141,51 @@ static void updateClock() {
   clockScreenUpdate(data);
 }
 
+#if !defined(FAKE_AIRCRAFT)
+// Empties the radar and the count on the clock, for example when the active
+// profile moves to another place. The count reads "unknown" until the first
+// list of the new place arrives.
+static void clearAircraft() {
+  aircraftList.count = 0;
+  aircraftList.total = 0;
+  radarSetAircraft(aircraftList.items, 0);
+  radarSetHasData(false);  // No "no aircraft" message while the new list loads.
+  aircraftInRange = -1;
+}
+#endif
+
 // Aircraft around the active profile. The fetch runs in its own task; here we
 // only tell it where to look and hand new lists to the radar.
 static void updateAircraft() {
   const Profile* p = profiles.active();
-  const int rangeKm = p != nullptr ? p->rangeKm : kRadarDefaultRangeKm;
+  const int rangeKm = activeRangeKm();
 #if defined(FAKE_AIRCRAFT)
   // Build flag FAKE_AIRCRAFT (env waveshare_s3_lcd_21_fake): play back the
   // recording around its own center, without network.
   static FakeAircraftSource fake;
   if (!fake.update(millis(), FakeAircraftSource::kLat, FakeAircraftSource::kLon, aircraftList)) {
+    if (fake.failedFrame() >= 0) {
+      Serial.printf("Fake aircraft: frame %d of the recording could not be read\n",
+                    fake.failedFrame());
+    }
     return;
   }
 #else
   const bool hasLocation = p != nullptr && (p->lat != 0.0f || p->lon != 0.0f);
+  // Another place (new profile or new postcode): the old aircraft go at once.
+  static aircraftfetch::PlaceWatch place;
+  if (place.changed(hasLocation, hasLocation ? p->lat : 0.0f, hasLocation ? p->lon : 0.0f)) {
+    clearAircraft();
+  }
   aircraftClient.setTarget(wifi.isConnected(), hasLocation, hasLocation ? p->lat : 0.0f,
                            hasLocation ? p->lon : 0.0f, rangeKm);
   if (!aircraftClient.takeList(aircraftList)) return;
 #endif
   radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
-  aircraftInRange = 0;
-  for (size_t i = 0; i < aircraftList.count; i++) {
-    const Aircraft& a = aircraftList.items[i];
-    if (radarShowsAircraft(a, rangeKm)) aircraftInRange++;
-  }
+  listScreenSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
+  radarSetHasData(true);
+  aircraftInRange =
+      radarCountAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
 }
 
 // Weather for the active profile, once its postcode has coordinates, and the
@@ -181,6 +225,7 @@ void setup() {
     // location (name, coordinates and range).
     Serial.printf("Profile: switched to %d (%s), range %u km\n", index,
                   p.name.c_str(), p.rangeKm);
+    sessionRangeKm = 0;
     radarSetRange(p.rangeKm);
   });
 #if !defined(WIFI_SSID)
@@ -203,6 +248,7 @@ void setup() {
   timeSync.begin();  // I2C is up now, read the RTC
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
+  radarOnRangeRequest(onRangeRequest);
   if (showSetup) setupPortal.begin(saveSetup);
   statusScreenOnRetry(retryWifi);
   statusScreenOnSetup(openSetup);

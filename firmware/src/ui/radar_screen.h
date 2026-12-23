@@ -52,3 +52,18 @@ int radarRingLabelAreas(RadarRect* out, int max);
 // then shown when the screen is built.
 constexpr int kRadarMaxAircraft = 64;
 void radarSetAircraft(const Aircraft* list, int count);
+
+// Tells the radar whether aircraft data has arrived for the current place and
+// range. With data but no aircraft shown, the radar shows "Geen vliegtuigen in
+// bereik" with the range and a "Bereik vergroten" button
+// (radarShowsNoAircraft()). Set it to false when the data is thrown away (a
+// new place or range) and to true when a new list arrives. Safe to call
+// before radarCreate().
+void radarSetHasData(bool hasData);
+
+// Called with the next larger range (radarNextRangeKm()) when "Bereik
+// vergroten" is tapped. The radar does not change its range by itself: the
+// callback decides, and calls radarSetRange() when it agrees. The button is
+// hidden when there is no larger range or no callback.
+using RadarRangeRequestCallback = void (*)(int nextRangeKm);
+void radarOnRangeRequest(RadarRangeRequestCallback callback);

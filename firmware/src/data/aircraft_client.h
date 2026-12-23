@@ -6,7 +6,7 @@
 #include "data/aircraft_fetch_core.h"
 #include "data/aircraft_parser.h"
 
-// Fetches the aircraft around the active location from adsb.lol every 10 s.
+// Fetches the aircraft around the active location from adsb.fi every 10 s.
 //
 // The HTTPS request blocks for a second or more, so it runs in its own
 // FreeRTOS task and the UI loop never waits for it. The loop tells the client
@@ -18,7 +18,8 @@ class AircraftClient {
 
   // Call from loop(). The client only fetches while Wi-Fi is up and the
   // active profile has coordinates. A new location or range triggers a
-  // fetch right away.
+  // fetch right away. A list for the previous location that was not taken
+  // yet, or that was still being fetched, is dropped.
   void setTarget(bool wifiConnected, bool hasLocation, float lat, float lon, int rangeKm);
 
   // Copies the newest list into `out` and returns true when a fetch finished
