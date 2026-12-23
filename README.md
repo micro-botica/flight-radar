@@ -31,7 +31,8 @@ Planned for the first version:
 - A clear message when no aircraft are in range, with a button to look further (20, 40 or 80 km)
 - Aircraft icons pointing in their direction of flight, with callsign
 - Tap an aircraft for details: type, altitude, speed and distance
-- Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down for settings
+- Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down on any of them for settings
+- Settings on the device: location profile, range (20, 40 or 80 km) per profile, brightness and automatic night mode, kept after a restart
 - List of nearby aircraft, nearest first, with type, altitude and distance, scrollable with an arc-shaped scroll bar
 - Clock, automatically synchronised over the internet
 - Current weather for your location, with a forecast for the next 4 hours. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), fetched every 15 minutes

@@ -42,6 +42,7 @@ set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/list_screen.cpp
   ${FIRMWARE_DIR}/src/ui/navigation.cpp
   ${FIRMWARE_DIR}/src/ui/radar_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/settings_screen.cpp
   ${FIRMWARE_DIR}/src/ui/setup_screen.cpp
   ${FIRMWARE_DIR}/src/ui/status_screen.cpp
   ${FIRMWARE_DIR}/src/ui/weather_screen.cpp)

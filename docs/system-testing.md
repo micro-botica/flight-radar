@@ -147,7 +147,7 @@ The navigation rules are covered by native tests (`navigation_logic.h`). `ui/nav
 | Firmware builds | `cd firmware && pio run` | Build succeeds |
 | Horizontal swipe | Swipe left and right on each screen | Radar, clock and weather follow each other with a slide animation. Nothing happens past the first and last screen. |
 | Page dots | Look at the bottom while switching, tap each dot | The active dot is a white pill, the others small grey dots. Tapping a dot jumps to that screen. Touch targets are 48 x 48 px. |
-| Vertical swipe | On the radar swipe up, then down, then down again, then up | Up opens the list, down returns. Down opens settings, up returns. Clock and weather ignore vertical swipes. |
+| Vertical swipe | On the radar swipe up, then down, then down again, then up | Up opens the list, down returns. Down opens settings, up returns. On clock and weather a swipe down opens settings too (#58) and a swipe up does nothing. |
 | Dots hidden | Open the list and settings | No page dots on those screens |
 | Status layer | Call `navShowStatus(true)` from `main.cpp` temporarily | A full-screen layer covers screen and dots, and swipes and dot taps do nothing. `navShowStatus(false)` brings the screen back. |
 | Swipe reliability | Swipe quickly and from different spots | Gestures are recognised reliably and do not trigger on taps |
@@ -222,6 +222,22 @@ The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): wh
 | Updates | Keep the list open for a minute | Distances and altitudes update without flicker; rows do not jump while you are not touching the screen, apart from aircraft changing order |
 | Empty | Use a moment or range without aircraft | "Geen vliegtuigen in de buurt" in grey and the count 0, but not before the first aircraft data has arrived |
 | Speed | 40 or more aircraft at the 80 km range | Opening and scrolling stay smooth. At most 40 rows are listed; the count shows the real number. |
+
+## Settings screen (issues #58 and #21)
+
+The rules are covered by native tests (`settings_logic.h`, `model/device_settings.h`, `test_settings.cpp`): brightness steps of 10% between 10% and 100%, the profile arrows wrapping around for any number of profiles, the range per profile (20, 40 or 80 km, anything else falls back to 40), the texts ("1 van 3", "70%", "Van 23:00 tot 7:00"), cutting long profile names at a whole character, which changes need saving, the stored format of brightness and night mode, opening from every main screen and that every row stays inside the round edge. The screen is checked in the browser preview, with three mock profiles; there the brightness dims the preview. Night mode itself is #23: this screen only stores the switch. Swipes and taps are tracked in #104 (T03), the look in #102 (T02), saving in #116 (T06).
+
+| Check | How | Expected |
+|---|---|---|
+| Open and close | Swipe down on radar, clock and weather. Close with "Gereed", and once with a swipe up | Settings slide in from above and go back to the screen they came from, both ways |
+| Layout | Compare with `docs/design/schermen/instellingen.png` | Title, profile with arrows and the name in an accent pill, "1 van 3", the range in one dark pill with the chosen one light, minus, bar and plus with the percentage, night mode with its switch and "Gereed". Nothing is cut off by the round edge. |
+| Profile | With two or more profiles, tap the arrows, then "Gereed" | The name and "1 van N" change and wrap around. After "Gereed" clock, weather and radar show the chosen place. With one profile there are no arrows; without profiles it says "Geen profiel". |
+| Range | Choose 20, then 80 km for the active profile, then "Gereed" | The ring labels read 10, 15, 20 km and then 40, 60, 80 km; aircraft sit at the right distance. Each profile keeps its own range. |
+| Brightness | Tap minus and plus | The backlight changes at once in steps of 10%, not below 10%; the bar and percentage follow |
+| Night mode switch | Tap the row | The switch turns accent (on) or grey (off). Nothing else changes yet (#23). |
+| Saved after a reboot | Change profile, range, brightness and night mode, tap "Gereed", reset the board | Everything is as chosen; the board starts at the saved brightness. Serial shows `Settings: brightness ..`. |
+| No needless writes | Open settings and close without changing anything, or change a value and change it back | No `Settings: saved` and no `Profiles` save in the serial log, and the picture does not jump (#173) |
+| Writes on change | Change only the brightness and tap "Gereed" | One `Settings: saved` line; the profiles are not written |
 
 ## Radar projection (issue #15)
 

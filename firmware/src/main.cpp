@@ -13,6 +13,7 @@
 #include "data/geocoder.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
+#include "data/settings_store.h"
 #include "data/time_sync.h"
 #include "data/weather_client.h"
 #include "data/wifi_manager.h"
@@ -23,6 +24,7 @@
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
+#include "ui/settings_screen.h"
 #include "ui/status_screen.h"
 #include "ui/weather_screen.h"
 
@@ -56,6 +58,49 @@ static void onRangeRequest(int nextRangeKm) {
   radarSetRange(nextRangeKm);
   radarSetHasData(false);
   aircraftInRange = -1;
+}
+
+// Settings screen (#58, #21). Brightness and night mode live in their own
+// store; night mode (#23) reads settingsStore.get().nightAuto once it exists.
+// The range is saved per location profile.
+static SettingsStore settingsStore;
+static_assert(PROFILE_MAX_COUNT == kSettingsMaxProfiles,
+              "the settings screen must hold every profile");
+
+static void loadSettings(SettingsDraft& d) {
+  const auto& list = profiles.profiles();
+  d.profileCount = static_cast<int>(list.size());
+  d.activeProfile = profiles.activeIndex();
+  for (int i = 0; i < d.profileCount; i++) {
+    settingsCopyName(list[i].name.c_str(), d.names[i]);
+    d.rangeKm[i] = list[i].rangeKm;
+  }
+  d.device = settingsStore.get();
+}
+
+// The settings screen closed: save only what really changed, because every
+// flash write can disturb the display for a moment (#173).
+static void onSettingsDone(const SettingsDraft& result) {
+  SettingsDraft saved;
+  loadSettings(saved);
+  const SettingsChanges changes = settingsDiff(saved, result);
+  displaySetBacklight(static_cast<uint8_t>(result.device.brightness));
+  if (!changes.any()) return;
+  const int rangeBefore = activeRangeKm();
+  for (int i = 0; i < result.profileCount; i++) {
+    if (!changes.rangeChanged[i]) continue;
+    Profile p = profiles.profiles()[i];
+    p.rangeKm = static_cast<uint8_t>(result.rangeKm[i]);
+    profiles.update(i, p);  // Tells the radar when this is the active profile
+  }
+  if (changes.activeChanged) profiles.setActive(result.activeProfile);
+  if (changes.deviceChanged) settingsStore.save(result.device);
+  // Like "Bereik vergroten": the old list was for the old range, wait for
+  // the next one instead of showing "no aircraft".
+  if (activeRangeKm() != rangeBefore) {
+    radarSetHasData(false);
+    aircraftInRange = -1;
+  }
 }
 
 static SetupPortal setupPortal;
@@ -220,6 +265,7 @@ void setup() {
   // Known networks come from the location profiles. With no profiles,
   // begin() falls back to secrets.h.
   profiles.begin();
+  settingsStore.begin();
   profiles.onChange([](int index, const Profile& p) {
     // The radar, clock and weather will subscribe here to jump to the new
     // location (name, coordinates and range).
@@ -249,12 +295,15 @@ void setup() {
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
   radarOnRangeRequest(onRangeRequest);
+  settingsScreenOnLoad(loadSettings);
+  settingsScreenOnDone(onSettingsDone);
+  settingsScreenOnBrightness([](int percent) { displaySetBacklight(static_cast<uint8_t>(percent)); });
   if (showSetup) setupPortal.begin(saveSetup);
   statusScreenOnRetry(retryWifi);
   statusScreenOnSetup(openSetup);
   updateStatus();
   lv_timer_handler();  // Draw the first frame before the backlight comes on.
-  displaySetBacklight(100);
+  displaySetBacklight(static_cast<uint8_t>(settingsStore.get().brightness));
   Serial.println("Display ready");
 }
 

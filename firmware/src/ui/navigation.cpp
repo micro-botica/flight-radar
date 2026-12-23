@@ -3,6 +3,7 @@
 #include "clock_screen.h"
 #include "list_screen.h"
 #include "radar_screen.h"
+#include "settings_screen.h"
 #include "theme.h"
 #include "weather_screen.h"
 
@@ -17,6 +18,7 @@ lv_obj_t* dots[kPageCount] = {};
 lv_obj_t* dotsRow = nullptr;
 lv_obj_t* statusLayer = nullptr;
 Screen current = Screen::Radar;
+Screen settingsFrom = Screen::Radar;  // Main screen the settings were opened from
 
 lv_obj_t* screenObj(Screen s) { return screens[static_cast<int>(s)]; }
 
@@ -60,23 +62,17 @@ void onGesture(lv_event_t*) {
   // Ignore the rest of this press. Otherwise the same swipe continues on the
   // new screen and counts as a second gesture (radar would jump to weather).
   lv_indev_wait_release(indev);
-  navGoTo(navTarget(current, swipe));
+  const Screen target = navTarget(current, swipe);
+  if (current == Screen::Settings && target != current) {
+    navCloseSettings();
+    return;
+  }
+  navGoTo(target);
 }
 
 void onDotClicked(lv_event_t* e) {
   const int index = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
   navGoTo(navPageScreen(index, current));
-}
-
-const char* screenName(Screen s) {
-  switch (s) {
-    case Screen::Radar: return "Radar";
-    case Screen::Clock: return "Clock";
-    case Screen::Weather: return "Weather";
-    case Screen::List: return "List";
-    case Screen::Settings: return "Settings";
-  }
-  return "";
 }
 
 lv_obj_t* createScreen(Screen s) {
@@ -107,13 +103,7 @@ lv_obj_t* createScreen(Screen s) {
     return scr;
   }
 
-  // Placeholder until the screen is built.
-  lv_obj_t* label = lv_label_create(scr);
-  lv_label_set_text(label, screenName(s));
-  lv_obj_set_style_text_color(label, theme::color(theme::kMuted), 0);
-  lv_obj_set_style_text_font(label, theme::kFontTitle, 0);
-  lv_obj_add_flag(label, LV_OBJ_FLAG_GESTURE_BUBBLE);
-  lv_obj_center(label);
+  settingsScreenCreate(scr);
   return scr;
 }
 
@@ -173,10 +163,19 @@ void navGoTo(Screen screen) {
   if (screen == current) return;
   const lv_scr_load_anim_t anim = animFor(current, screen);
   if (screen == Screen::List) listScreenScrollToTop();  // Always open at the nearest
+  // Settings start from the saved values and hand the result back when they
+  // close, whichever way they are left.
+  if (current == Screen::Settings) settingsScreenClose();
+  if (screen == Screen::Settings) {
+    settingsFrom = current;
+    settingsScreenOpen();
+  }
   current = screen;
   lv_scr_load_anim(screenObj(screen), anim, kAnimMs, 0, false);
   updateDots();
 }
+
+void navCloseSettings() { navGoTo(navAfterSettings(settingsFrom)); }
 
 Screen navCurrent() { return current; }
 

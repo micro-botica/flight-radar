@@ -17,6 +17,7 @@ int main() {
   runAircraftTests();
   runStatusTests();
   runListTests();
+  runSettingsTests();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

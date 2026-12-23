@@ -20,6 +20,7 @@
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
+#include "ui/settings_screen.h"
 #include "ui/status_screen.h"
 #include "ui/theme.h"
 #include "ui/weather_screen.h"
@@ -241,6 +242,52 @@ void updateAircraft() {
   showAircraft(aircraftList);
 }
 
+// Mock location profiles and device settings for the settings screen (#58):
+// three places with their own range, kept in memory only. Brightness dims the
+// preview, as the backlight would on the board.
+struct SimProfile {
+  const char* name;
+  int rangeKm;
+};
+SimProfile simProfiles[] = {{"Thuis", 40}, {"Werk", 20}, {"Vakantiehuis", 80}};
+constexpr int kSimProfileCount = sizeof(simProfiles) / sizeof(simProfiles[0]);
+int simActiveProfile = 0;
+DeviceSettings simDevice;
+
+const char* activeProfileName() { return simProfiles[simActiveProfile].name; }
+
+void simSetBrightness(int percent) {
+  const uint8_t v = static_cast<uint8_t>(255 * brightnessClamp(percent) / 100);
+  SDL_SetTextureColorMod(texture, v, v, v);
+  present();
+}
+
+void simLoadSettings(SettingsDraft& d) {
+  d.profileCount = kSimProfileCount;
+  d.activeProfile = simActiveProfile;
+  for (int i = 0; i < kSimProfileCount; i++) {
+    settingsCopyName(simProfiles[i].name, d.names[i]);
+    d.rangeKm[i] = simProfiles[i].rangeKm;
+  }
+  d.device = simDevice;
+}
+
+void simSettingsDone(const SettingsDraft& result) {
+  SettingsDraft saved;
+  simLoadSettings(saved);
+  const SettingsChanges changes = settingsDiff(saved, result);
+  for (int i = 0; i < kSimProfileCount; i++) {
+    if (changes.rangeChanged[i]) simProfiles[i].rangeKm = result.rangeKm[i];
+  }
+  if (changes.activeChanged) simActiveProfile = result.activeProfile;
+  if (changes.deviceChanged) simDevice = result.device;
+  simSetBrightness(simDevice.brightness);
+  // The aircraft stay those of the recording; only the range follows the
+  // profile, like "Bereik vergroten" does.
+  const int profileRange = simProfiles[simActiveProfile].rangeKm;
+  if (changes.any() && profileRange != rangeKm) onRangeRequest(profileRange);
+}
+
 // Mock data for the clock: the PC's local time, a profile name and the
 // number of aircraft in range from the recording, as the board would show them.
 void updateClock() {
@@ -253,7 +300,7 @@ void updateClock() {
 #endif
   ClockData data;
   clocklogic::setTime(data, local);
-  data.profileName = "Thuis";
+  data.profileName = activeProfileName();
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
 }
@@ -261,7 +308,7 @@ void updateClock() {
 // Mock weather: half cloudy, with rain coming up in the forecast.
 void updateWeather() {
   WeatherScreenData data;
-  data.profileName = "Thuis";
+  data.profileName = activeProfileName();
   Weather& w = data.weather;
   w.valid = true;
   w.temperatureC = 9.2f;
@@ -478,6 +525,9 @@ int main(int, char**) {
   // Same UI as the firmware.
   navInit();
   radarOnRangeRequest(onRangeRequest);
+  settingsScreenOnLoad(simLoadSettings);
+  settingsScreenOnDone(simSettingsDone);
+  settingsScreenOnBrightness(simSetBrightness);
 #ifndef __EMSCRIPTEN__
   const char* wifiEnv = std::getenv("SIM_WIFI");
   if (wifiEnv == nullptr) simWifiDriver.scanMs = simWifiDriver.joinMs = 0;

@@ -15,6 +15,9 @@ void navGoTo(Screen screen);
 
 Screen navCurrent();
 
+// Leaves the settings screen for the main screen it was opened from.
+void navCloseSettings();
+
 // Container for status screens (no Wi-Fi, no location, ...). It covers the
 // whole display on top of every screen and the page dots, and blocks swipes
 // while it is shown. Add your content to it, then call navShowStatus().
