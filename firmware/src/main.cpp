@@ -6,6 +6,8 @@
 #include "secrets.h"
 #endif
 
+#include "fw_version.h"
+
 #include "data/aircraft_client.h"
 #include "data/fake_aircraft_source.h"
 #include "data/arduino_wifi_driver.h"
@@ -131,7 +133,7 @@ void setup() {
   // Give the USB CDC serial port time to enumerate before the first message.
   delay(1500);
 
-  Serial.println("Flight Radar starting");
+  Serial.println("Flight Radar " FW_VERSION " starting");
   Serial.printf("Chip: %s, rev %d, %d MHz\n", ESP.getChipModel(),
                 ESP.getChipRevision(), ESP.getCpuFreqMHz());
   Serial.printf("Flash: %u MB\n", ESP.getFlashChipSize() / (1024 * 1024));

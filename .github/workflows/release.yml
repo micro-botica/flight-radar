@@ -1,0 +1,167 @@
+name: Release
+
+# Builds the firmware for a version tag and attaches it to a GitHub Release.
+#
+#   v1.2.0         normal release
+#   v1.2.0-beta1   pre-release (not shown as "Latest")
+#
+# Make a release on GitHub under Releases > Draft a new release and type the
+# new tag there, or push a tag that points to a commit on main. This workflow
+# then adds the files. See "Releases" in README.md.
+#
+# On a pull request that changes this workflow or the build configuration it
+# runs the same build, but only keeps the files as an artifact.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "firmware/platformio.ini"
+      - "firmware/include/fw_version.h"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PIO_ENV: waveshare_s3_lcd_21
+
+jobs:
+  build:
+    name: release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            # Only release what was reviewed and merged.
+            git merge-base --is-ancestor HEAD origin/main || {
+              echo "::error::Tag $TAG is not on main"; exit 1; }
+            version="$TAG"
+          else
+            version="v0.0.0-test"
+          fi
+          # The version ends up in compiler flags and file names.
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || {
+            echo "::error::Invalid version $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      - name: Install PlatformIO and esptool
+        run: pip install platformio "esptool~=4.8"
+
+      - name: Run native tests
+        run: |
+          pio run -d firmware -e native
+          firmware/.pio/build/native/program
+
+      # No secrets.h on purpose: a release never contains Wi-Fi details. The
+      # display starts its own setup page instead.
+      - name: Build firmware
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test ! -e firmware/include/secrets.h
+          export PLATFORMIO_BUILD_FLAGS="-DFW_VERSION=\\\"$VERSION\\\""
+          pio run -d firmware -e "$PIO_ENV"
+
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          build="firmware/.pio/build/$PIO_ENV"
+          boot_app0="$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+          mkdir -p dist
+          full="dist/flight-radar-$VERSION-full.bin"
+          update="dist/flight-radar-$VERSION-update.bin"
+
+          # One file for an empty board, written at address 0x0.
+          esptool.py --chip esp32s3 merge_bin -o "$full" \
+            --flash_mode keep --flash_freq keep --flash_size keep \
+            0x0 "$build/bootloader.bin" \
+            0x8000 "$build/partitions.bin" \
+            0xe000 "$boot_app0" \
+            0x10000 "$build/firmware.bin"
+          # Only the app, for updates that keep the settings.
+          cp "$build/firmware.bin" "$update"
+
+          # The app must sit at 0x10000 in the full file, and must know its version.
+          cmp <(tail -c +65537 "$full" | head -c "$(stat -c %s "$update")") "$update"
+          grep -aqF "$VERSION" "$update"
+
+          (cd dist && sha256sum ./*.bin > SHA256SUMS.txt && cat SHA256SUMS.txt && ls -l)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: dist
+
+      - name: Create the release or add the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cat > notes.md <<NOTES
+          ## Install
+
+          **New board:** open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome or Edge, connect the board over USB-C and write \`flight-radar-$VERSION-full.bin\` to address \`0x0\`. This erases saved Wi-Fi and location profiles.
+
+          **Update, keeping your settings:** write \`flight-radar-$VERSION-update.bin\` to address \`0x10000\`.
+
+          More details are in the [README](https://github.com/$GH_REPO#releases).
+          NOTES
+
+          # A release made on the GitHub website already exists at this point.
+          if ! gh release view "$VERSION" > /dev/null 2>&1; then
+            flags=()
+            [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
+            gh release create "$VERSION" --verify-tag --title "Flight Radar $VERSION" \
+              --notes-file notes.md --generate-notes "${flags[@]}"
+          fi
+          gh release upload "$VERSION" dist/* --clobber
