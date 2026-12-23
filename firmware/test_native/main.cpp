@@ -15,6 +15,10 @@ int main() {
   runWeatherTests();
   runRadarTests();
   runAircraftTests();
+  runStatusTests();
+  runListTests();
+  runLocationTests();
+  runFetchHealthTests();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

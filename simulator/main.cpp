@@ -14,10 +14,13 @@
 
 #include "data/aircraft_motion.h"
 #include "data/fake_aircraft_source.h"
+#include "data/wifi_manager.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
+#include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
+#include "ui/status_screen.h"
 #include "ui/theme.h"
 #include "ui/weather_screen.h"
 
@@ -171,17 +174,49 @@ float liveLon = 0.0f;
 constexpr uint32_t kMoveStepMs = 1000;  // Move the aircraft once per second
 constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
 
+// "Empty sky" (#82): an empty list, so the radar shows "Geen vliegtuigen in
+// bereik". Chosen with the button under the preview, or SIM_NO_AIRCRAFT=1 on
+// the native simulator. "Bereik vergroten" works like on the board: one step
+// larger for this session, back to 40 km when another place is chosen.
+bool noAircraft = false;
+int rangeKm = kRadarDefaultRangeKm;
+
 void showAircraft(const AircraftList& list) {
   radarSetAircraft(list.items, static_cast<int>(list.count));
-  aircraftInRange = 0;
-  for (size_t i = 0; i < list.count; i++) {
-    const Aircraft& a = list.items[i];
-    if (radarShowsAircraft(a, kRadarDefaultRangeKm)) aircraftInRange++;
-  }
+  listScreenSetAircraft(list.items, static_cast<int>(list.count), rangeKm);
+  radarSetHasData(true);
+  aircraftInRange = radarCountAircraft(list.items, static_cast<int>(list.count), rangeKm);
+}
+
+void onRangeRequest(int nextRangeKm) {
+  rangeKm = nextRangeKm;
+  radarSetRange(nextRangeKm);
+  radarSetHasData(false);  // Like the board: wait for the next list
+  aircraftInRange = -1;
+  lastMoveMs = SDL_GetTicks();
+}
+
+void setNoAircraft(bool on) {
+  noAircraft = on;
+  rangeKm = kRadarDefaultRangeKm;
+  radarSetRange(rangeKm);
+  radarSetHasData(false);
+  aircraftInRange = -1;
+  lastMoveMs = SDL_GetTicks() - kMoveStepMs;  // Show at once
+  if (!on && !live) fakeAircraft = FakeAircraftSource();  // Shows a frame at once
 }
 
 void updateAircraft() {
   const uint32_t now = SDL_GetTicks();
+  if (noAircraft) {
+    // A new (empty) list every second, as if the fetch found nothing.
+    if (now - lastMoveMs < kMoveStepMs) return;
+    lastMoveMs = now;
+    aircraftList.count = 0;
+    aircraftList.total = 0;
+    showAircraft(aircraftList);
+    return;
+  }
   if (live) {
     if (now - lastMoveMs < kMoveStepMs) return;
     lastMoveMs = now;
@@ -221,6 +256,7 @@ void updateClock() {
   data.profileName = "Thuis";
   data.aircraftCount = aircraftInRange;
   clockScreenUpdate(data);
+  radarSetClock(data);  // The time top right on the radar
 }
 
 // Mock weather: half cloudy, with rain coming up in the forecast.
@@ -246,11 +282,98 @@ void updateWeather() {
   weatherScreenUpdate(data);
 }
 
+// Simulated router for the status screens (#79): the real WifiManager runs
+// against this driver, so the screens appear and disappear as on the board.
+// In the browser the buttons under the display switch the router on and off
+// (sim_router) and finish the setup (sim_setup_done). Natively the router
+// answers at once, so screenshots show the radar; SIM_WIFI=on uses the
+// browser timing and SIM_WIFI=off starts with the router off.
+constexpr const char* kSimSsid = "Thuisnetwerk";
+
+struct SimWifiDriver : WifiDriver {
+  bool routerOn = true;
+  uint32_t scanMs = 800;
+  uint32_t joinMs = 1200;
+  bool joining = false;
+  bool connected = false;
+  uint32_t scanDoneAt = 0;
+  uint32_t joinedAt = 0;
+
+  void init() override {}
+  void disconnect() override { joining = connected = false; }
+  void startScan() override { scanDoneAt = SDL_GetTicks() + scanMs; }
+  int scanComplete() override {
+    if (SDL_GetTicks() < scanDoneAt) return kScanRunning;
+    return routerOn ? 1 : 0;
+  }
+  std::string scanSsid(int) override { return kSimSsid; }
+  int scanRssi(int) override { return -55; }
+  void scanDelete() override {}
+  void connect(const std::string&, const std::string&) override {
+    joining = true;
+    joinedAt = SDL_GetTicks() + joinMs;
+  }
+  bool isConnected() override {
+    if (!routerOn) joining = connected = false;
+    if (joining && SDL_GetTicks() >= joinedAt) {
+      joining = false;
+      connected = true;
+    }
+    return connected;
+  }
+  int rssi() override { return -55; }
+  std::string localIp() override { return "192.168.1.50"; }
+  void log(const std::string& message) override { std::printf("%s\n", message.c_str()); }
+};
+
+struct SimWifiClock : WifiClock {
+  uint32_t millis() override { return SDL_GetTicks(); }
+};
+
+SimWifiDriver simWifiDriver;
+SimWifiClock simWifiClock;
+WifiManager simWifi(simWifiDriver, simWifiClock);
+StatusTracker statusTracker;
+bool simSetup = false;  // "Instellen" was tapped: the QR code is shown
+
+void simRetry() {
+  statusTracker.retry();
+  simWifi.retryNow();
+}
+
+void simOpenSetup() { simSetup = true; }
+
+void startWifi() {
+  simWifi.setNetworks({{kSimSsid, "geheim"}});
+  simWifi.begin();
+  statusScreenOnRetry(simRetry);
+  statusScreenOnSetup(simOpenSetup);
+}
+
+void updateStatus() {
+  if (!simSetup) simWifi.update();
+  StatusInput in;
+  in.setupActive = simSetup;
+  in.wifi = simWifi.status();
+  const time_t now = std::time(nullptr);
+  tm local{};
+#ifdef _WIN32
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
+  // Fixed fake password: on the board it is random for every start.
+  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B", "kmpxrqht",
+                     "4.3.2.1");
+}
+
 void loopOnce() {
   handleEvents();
   updateAircraft();
   updateClock();
   updateWeather();
+  updateStatus();
   runTestSwipe();
   lv_timer_handler();
   if (screenshotPath != nullptr && --framesLeft <= 0) {
@@ -286,6 +409,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, 
   liveLat = lat;
   liveLon = lon;
   live = true;
+  if (noAircraft) setNoAircraft(false);
   // The positions are from the moment the file was fetched: start the clock
   // there, so a file of a few minutes old does not show aircraft that far
   // behind. The cap in updateAircraft() limits the drift for very old files.
@@ -297,12 +421,35 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, 
   return 1;
 }
 
+// Called by shell.html: switches the simulated Wi-Fi router on (1) or off (0).
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_router(int on) { simWifiDriver.routerOn = on != 0; }
+
+// Called by shell.html: the user finished the setup on the phone. Wi-Fi
+// starts again, as saveSetup() does on the board.
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_setup_done() {
+  if (!simSetup) return;
+  simSetup = false;
+  simWifi.begin();
+}
+
 // Called by shell.html when live data cannot be loaded: back to the recording.
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_use_recording() {
+  if (noAircraft) setNoAircraft(false);
   if (!live) return;
   live = false;
   fakeAircraft = FakeAircraftSource();  // Starts again, shows a frame at once
 }
+
+// Called by shell.html for the "Location estimated" buttons (#71): on (1)
+// plays a profile whose postcode was not found, so the location comes from
+// the IP address; off (0) goes back to the postcode location.
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_location_estimated(int on) {
+  radarSetLocationEstimated(on != 0, "Postcode niet gevonden");
+}
+
+// Called by shell.html for the "Empty sky" button: no aircraft at all, so the
+// radar shows "Geen vliegtuigen in bereik" (#82).
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_no_aircraft() { setNoAircraft(true); }
 #endif
 
 int main(int, char**) {
@@ -340,12 +487,24 @@ int main(int, char**) {
 
   // Same UI as the firmware.
   navInit();
+  radarOnRangeRequest(onRangeRequest);
+#ifndef __EMSCRIPTEN__
+  const char* wifiEnv = std::getenv("SIM_WIFI");
+  if (wifiEnv == nullptr) simWifiDriver.scanMs = simWifiDriver.joinMs = 0;
+  if (wifiEnv != nullptr && std::strcmp(wifiEnv, "off") == 0) simWifiDriver.routerOn = false;
+#endif
+  startWifi();
 
 #ifdef __EMSCRIPTEN__
   emscripten_set_main_loop(loopOnce, 0, 1);
 #else
   screenshotPath = std::getenv("SIM_SCREENSHOT");
   testSwipe = std::getenv("SIM_SWIPE");
+  if (std::getenv("SIM_NO_AIRCRAFT") != nullptr) setNoAircraft(true);
+  if (std::getenv("SIM_LOCATION_ESTIMATED") != nullptr) {
+    radarSetLocationEstimated(true, "Postcode niet gevonden");
+  }
+  if (std::getenv("SIM_NIGHT") != nullptr) radarSetLabelMode(RadarLabelMode::Night);
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;
   while (running) {

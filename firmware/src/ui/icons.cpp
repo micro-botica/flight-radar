@@ -2,6 +2,8 @@
 
 #include <math.h>
 
+#include "theme.h"
+
 namespace {
 
 struct Vec {
@@ -166,6 +168,15 @@ void onDrawWeather(lv_event_t* e) {
   iconDrawWeather(lv_event_get_draw_ctx(e), area.x1, area.y1, lv_area_get_width(&area), icon);
 }
 
+void onDrawWifi(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_target(e);
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  const WifiIcon icon =
+      static_cast<WifiIcon>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(obj)));
+  iconDrawWifi(lv_event_get_draw_ctx(e), area.x1, area.y1, lv_area_get_width(&area), icon);
+}
+
 }  // namespace
 
 void iconDrawWeather(lv_draw_ctx_t* ctx, lv_coord_t x, lv_coord_t y, lv_coord_t size,
@@ -260,5 +271,67 @@ lv_obj_t* iconAircraftCreate(lv_obj_t* parent, lv_coord_t size, float headingDeg
 lv_obj_t* iconHomeCreate(lv_obj_t* parent, lv_coord_t size, lv_color_t color) {
   lv_obj_t* obj = createIconObj(parent, size, color);
   lv_obj_add_event_cb(obj, onDrawHome, LV_EVENT_DRAW_MAIN, nullptr);
+  return obj;
+}
+
+// The Wi-Fi symbol is designed on a 24 x 24 grid: arcs with a radius of 14,
+// 9.5 and 5 around the dot at (12, 19.3), each 86 degrees wide, 2 units thick.
+void iconDrawWifi(lv_draw_ctx_t* ctx, lv_coord_t x, lv_coord_t y, lv_coord_t size,
+                  WifiIcon icon) {
+  const float unit = size / 24.0f;
+  const bool off = icon == WifiIcon::Off;
+  const lv_color_t main = theme::color(off ? theme::kError : theme::kAccent);
+  const lv_color_t outer = off ? main : theme::color(theme::kLineStrong);
+  const lv_coord_t width = static_cast<lv_coord_t>(lroundf(2.0f * unit));
+  const lv_point_t center = {static_cast<lv_coord_t>(lroundf(x + 12.0f * unit)),
+                             static_cast<lv_coord_t>(lroundf(y + 19.3f * unit))};
+
+  lv_draw_arc_dsc_t arc;
+  lv_draw_arc_dsc_init(&arc);
+  arc.width = width;
+  arc.rounded = 1;
+  const float radii[3] = {14.0f, 9.5f, 5.0f};
+  for (int i = 0; i < 3; i++) {
+    arc.color = i == 0 ? outer : main;
+    // LVGL takes the outer radius; the line grows inward.
+    const uint16_t r = static_cast<uint16_t>(lroundf(radii[i] * unit + width / 2.0f));
+    lv_draw_arc(ctx, &arc, &center, r, 227, 313);
+  }
+
+  lv_draw_rect_dsc_t dot;
+  lv_draw_rect_dsc_init(&dot);
+  dot.bg_color = main;
+  dot.bg_opa = LV_OPA_COVER;
+  dot.radius = LV_RADIUS_CIRCLE;
+  const lv_coord_t dotR = static_cast<lv_coord_t>(lroundf(1.3f * unit));
+  const lv_area_t dotArea = {static_cast<lv_coord_t>(center.x - dotR),
+                             static_cast<lv_coord_t>(center.y - dotR),
+                             static_cast<lv_coord_t>(center.x + dotR),
+                             static_cast<lv_coord_t>(center.y + dotR)};
+  lv_draw_rect(ctx, &dot, &dotArea);
+
+  if (!off) return;
+  // Slash from top left to bottom right, with a gap in the background color
+  // so it stands free of the arcs.
+  lv_draw_line_dsc_t line;
+  lv_draw_line_dsc_init(&line);
+  line.round_start = 1;
+  line.round_end = 1;
+  const lv_point_t a = {static_cast<lv_coord_t>(lroundf(x + 3.0f * unit)),
+                        static_cast<lv_coord_t>(lroundf(y + 3.0f * unit))};
+  const lv_point_t b = {static_cast<lv_coord_t>(lroundf(x + 21.0f * unit)),
+                        static_cast<lv_coord_t>(lroundf(y + 21.0f * unit))};
+  line.color = theme::color(theme::kBackground);
+  line.width = static_cast<lv_coord_t>(lroundf(4.5f * unit));
+  lv_draw_line(ctx, &line, &a, &b);
+  line.color = main;
+  line.width = width;
+  lv_draw_line(ctx, &line, &a, &b);
+}
+
+lv_obj_t* iconWifiCreate(lv_obj_t* parent, lv_coord_t size, WifiIcon icon) {
+  lv_obj_t* obj = createIconObj(parent, size, lv_color_hex(0xFFFFFF));
+  lv_obj_set_user_data(obj, reinterpret_cast<void*>(static_cast<intptr_t>(icon)));
+  lv_obj_add_event_cb(obj, onDrawWifi, LV_EVENT_DRAW_MAIN, nullptr);
   return obj;
 }

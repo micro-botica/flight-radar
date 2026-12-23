@@ -36,6 +36,48 @@ inline std::string apName(const uint8_t mac[6]) {
   return name;
 }
 
+// Address of the access point. Deliberately not a private range such as
+// 192.168.x.x: recent Android versions ignore a captive portal whose DNS
+// answer is a private address, so the setup page would not open by itself.
+constexpr uint8_t kApIp[4] = {4, 3, 2, 1};
+
+// Dotted form of an IPv4 address, e.g. "4.3.2.1".
+inline std::string ipToString(const uint8_t ip[4]) {
+  std::string out;
+  for (int i = 0; i < 4; i++) {
+    if (i > 0) out += '.';
+    out += std::to_string(ip[i]);
+  }
+  return out;
+}
+
+// Absolute URL of the setup page, used as the redirect target.
+inline std::string portalUrl(const std::string& host) {
+  return "http://" + host + "/";
+}
+
+// URLs that phones and computers fetch right after joining a network to
+// check for internet access. Answering them with a redirect makes the
+// system open the setup page by itself.
+constexpr const char* kProbePaths[] = {
+    "/generate_204",               // Android
+    "/gen_204",                    // Android
+    "/hotspot-detect.html",        // iOS and macOS
+    "/library/test/success.html",  // older iOS
+    "/connecttest.txt",            // Windows 10 and 11
+    "/ncsi.txt",                   // older Windows
+    "/redirect",                   // Windows
+    "/canonical.html",             // Firefox
+    "/success.txt",                // Firefox
+};
+
+inline bool isProbePath(const std::string& path) {
+  for (const char* p : kProbePaths) {
+    if (path == p) return true;
+  }
+  return false;
+}
+
 // Escapes a value for the WIFI: QR payload (\ ; , : " are special).
 inline std::string escapeWifiField(const std::string& in) {
   std::string out;
@@ -46,9 +88,53 @@ inline std::string escapeWifiField(const std::string& in) {
   return out;
 }
 
-// Payload of the QR code that makes a phone join our open access point.
-inline std::string wifiQrPayload(const std::string& ssid) {
-  return "WIFI:T:nopass;S:" + escapeWifiField(ssid) + ";;";
+// Payload of the QR code that makes a phone join our access point: WPA with
+// the given password, or an open network when the password is empty.
+inline std::string wifiQrPayload(const std::string& ssid, const std::string& password) {
+  if (password.empty()) return "WIFI:T:nopass;S:" + escapeWifiField(ssid) + ";;";
+  return "WIFI:T:WPA;S:" + escapeWifiField(ssid) + ";P:" + escapeWifiField(password) + ";;";
+}
+
+// Password of the setup access point. Only lower case letters, so it is easy
+// to type on a phone, and without i, l and o, which look like 1, I and 0.
+// 23 letters, so 8 of them give about 36 bits of randomness: enough for a
+// network that is only on for the few minutes of the setup.
+constexpr const char* kApPasswordAlphabet = "abcdefghjkmnpqrstuvwxyz";
+constexpr size_t kApPasswordLength = 8;
+
+// Makes a password of `length` characters from `alphabet`, using `next`, a
+// function that returns uniformly random 32-bit values (esp_random() on the
+// board). Values that would make some characters more likely than others
+// are drawn again. WPA2 needs 8 to 63 characters, so the length is kept in
+// that range. Returns "" when the alphabet is empty.
+template <typename Random>
+std::string makePassword(Random&& next, size_t length = kApPasswordLength,
+                         const char* alphabet = kApPasswordAlphabet) {
+  const size_t n = alphabet == nullptr ? 0 : std::char_traits<char>::length(alphabet);
+  if (n == 0) return "";
+  if (length < 8) length = 8;
+  if (length > 63) length = 63;
+  // Largest multiple of n that fits in 32 bits: values from there up are
+  // drawn again, so every character is equally likely.
+  const uint64_t limit = (uint64_t{1} << 32) / n * n;
+  std::string out;
+  while (out.size() < length) {
+    const uint64_t r = static_cast<uint32_t>(next());
+    if (r >= limit) continue;
+    out += alphabet[r % n];
+  }
+  return out;
+}
+
+// The password as shown on the screen: groups of four letters with a space
+// between them, which is easier to read. The space is not typed.
+inline std::string displayPassword(const std::string& password) {
+  std::string out;
+  for (size_t i = 0; i < password.size(); ++i) {
+    if (i > 0 && i % 4 == 0) out += ' ';
+    out += password[i];
+  }
+  return out;
 }
 
 // Signal bars 0..4 for the scan list.

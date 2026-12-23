@@ -21,10 +21,12 @@ The radar needs live aircraft positions around the device. We refresh every 5 to
 
 ### Decision
 
+Updated on 23 December 2026: the board now uses **adsb.fi** (issue #182). adsb.lol allows 500 requests a day per IP without a key (response header `x-ratelimit-limit: 500, 500;w=86400`), so a fetch every 10 s runs out after about 83 minutes. A free adsb.lol key gives 1,000 a day, still too few. adsb.fi has no daily limit, only 1 request a second, and the same readsb fields. It is non-commercial only, which fits a gift; selling needs another choice (issue #73). The browser preview still uses adsb.lol data, because GitHub Actions fetches it every 10 minutes from its own IP.
+
 Updated on 7 December 2026: airplanes.live now answers every API request with HTTP 403 and a link to paid plans (from $25 per month, no commercial use). adsb.lol and adsb.fi both still answer without a key.
 
-1. **Primary: adsb.lol.** Free, no key, point and radius query (`/v2/point/lat/lon/nm`, up to 250 nm) with the readsb style JSON.
-2. **Fallback: adsb.fi** (`https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{nm}`). Free, no key, non-commercial use only. Same readsb style fields, but the list is called `aircraft` instead of `ac`, and it adds `desc` (full aircraft type name). The parser accepts both list names, and the client switches to adsb.fi when adsb.lol fails.
+1. **Primary: adsb.fi** (`https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{nm}`, up to 250 nm). Free, no key, at most 1 request a second, non-commercial use only. Readsb style JSON, the list is called `aircraft`, and it adds `desc` (full aircraft type name). The parser also accepts the adsb.lol list name `ac`.
+2. **adsb.lol is no longer used by the board.** Free and no key, but only 500 requests a day per IP. It is only used for the browser preview data. There is no automatic fallback to adsb.lol in the client.
 3. **airplanes.live is no longer used.** Its API now needs a paid plan. The JSON format is the same, so a paid plan could be added later without a new parser.
 4. **OpenSky is not used** for the live view. The credit limits do not allow a 5 to 10 second refresh, and it lacks aircraft type and registration.
 
@@ -100,7 +102,7 @@ All screens must look the same. The values come from `docs/design/stijlgids.md`,
 - A change to a color or size is made once in `theme.h`.
 - Adding a font size means regenerating it and declaring it in `theme.h`.
 - Version 1 fonts that are no longer used (Space Grotesk 500 17, Inter 600 13, Inter 500 15 and 13) are removed.
-- The sweep fan refreshes a large part of the screen. The expected rate of about 10 frames per second has not been measured yet.
+- The sweep fan would refresh a large part of the screen if it were redrawn whole. Instead the sweep (issue #18) steps every 40 ms (25 steps per second) and only redraws the bounding box of the slice it passed over: the old fan plus the new one, about 30 degrees, at most about a quarter of the radar. Whether that holds 25 steps per second on the board with 20 or more aircraft has not been measured yet (T02, #102).
 
 ## 4. Weather source
 
@@ -160,3 +162,25 @@ Coordinates have at most 4 decimals, otherwise the service answers with an error
 - The memory and time cost of the TLS fetch and the stream parser on the board has not been measured. This belongs to the board test task for the weather screen.
 - Whether `next_1_hours` has a usable rain amount for every hour we show has to be checked against a live answer when the parser is written.
 - Open-Meteo stays the fallback if the 40 KB answer turns out too heavy for the board. Its terms need a paid plan for sale.
+
+## 5. Error handling for online data
+
+Status: accepted (issue #14)
+
+### Context
+
+The radar, the weather and the postcode lookup depend on free web services. Wi-Fi can drop, a server can be down or slow, and a server can limit the number of requests. adsb.lol without a key allows 500 requests per day per IP and reports that in every answer: `x-ratelimit-limit: 500, 500;w=86400`, `x-ratelimit-remaining: 290` and `x-ratelimit-reset: 10927` (seconds until the quota is full again). Polling every 10 s used that quota up in about 83 minutes, which is why the aircraft now come from adsb.fi (#182), which sends no such headers but allows at most 1 request per second. The device must not crash, must not hammer a server that is in trouble, and must never pretend the sky is empty when it simply has no data.
+
+### Decision
+
+1. **Every fetcher has a state** (`fetchhealth::State` in `firmware/src/data/fetch_health.h`): idle (nothing to fetch yet), ok, no network (Wi-Fi down, nothing sent), server unreachable (DNS, TLS or timeout), server error (an HTTP error other than 429), rate limited (HTTP 429, or the quota is used up) and bad data (HTTP 200 that could not be read). Each change of state gives one serial log line.
+2. **Exponential backoff with a cap and jitter.** After a failure the next try waits the base delay, then twice as long each time up to the cap. Each delay is shortened by a random part of at most a quarter. A success resets it. Aircraft: every 10 s (`aircraftfetch::kIntervalMs`, the only place to change the poll interval), retries from 10 s up to 5 min. Weather: every 15 min, retries from 1 min up to 15 min. Postcode lookup: retries from 30 s up to 10 min.
+3. **Rate limits.** On HTTP 429 the device waits at least 1 minute, and as long as `Retry-After` asks. When the aircraft server sends `x-ratelimit-*` headers (adsb.lol does, adsb.fi does not), they are read and logged with every answer; when `x-ratelimit-remaining` is 0, the list of that answer is still shown, but the next request waits until `x-ratelimit-reset`. A 429 without `Retry-After` also uses `x-ratelimit-reset`. A wait is never longer than a day. While rate limited, a new place or range does not get around the wait.
+4. **Never two requests within 2 s**, also not when the place or range changes quickly.
+5. **Old data.** Aircraft stand still between lists. When no new list has arrived for 30 s (`aircraftfetch::kStaleMs`; at 900 km/h an aircraft flies 7.5 km in that time), they are taken off the radar and the list. Weather is kept for 2 hours (`weathercore::kStaleMs`), then the weather screen goes back to its "no weather yet" texts.
+6. **"Geen vliegtuigen in bereik" only when it is true.** The radar only shows it for an empty list from a working fetch. While fetching fails the radar shows no message about the sky. The "Geen gegevens" message with the time of the next try waits for its design (#174); `AircraftClient::status()` already gives the state, the time until the next try and the quota for it.
+
+### Consequences
+
+- The handling does not depend on the source: headers that are missing are simply ignored. Should a source with a daily quota be used again, the radar stops asking when the quota is used up instead of earning 429 answers.
+- The rules are in pure headers and covered by native tests (`test_fetch_health.cpp`, plus the schedule tests in `test_aircraft.cpp` and `test_weather.cpp`).

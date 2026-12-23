@@ -54,6 +54,7 @@ struct WifiStatus {
   std::string ssid;          // network we are connected or connecting to
   int8_t rssi = 0;           // dBm, only valid when Connected
   uint32_t reconnects = 0;   // number of reconnect attempts since start
+  uint32_t retryInMs = 0;    // Disconnected or NoNetwork: time until the next try
 };
 
 class WifiManager {
@@ -74,6 +75,10 @@ class WifiManager {
 
   // Call regularly from loop(). Non-blocking.
   void update();
+
+  // Try again now instead of waiting for the backoff, for example when the
+  // user taps "Opnieuw". Resets the backoff. Does nothing before begin().
+  void retryNow();
 
   WifiStatus status() const;
   bool isConnected() const { return status_.state == WifiState::Connected; }

@@ -117,4 +117,18 @@ void WifiManager::update() {
   }
 }
 
-WifiStatus WifiManager::status() const { return status_; }
+void WifiManager::retryNow() {
+  if (status_.state == WifiState::Idle) return;
+  driver_.log("WiFi: retry requested");
+  retryDelayMs_ = kMinRetryMs;
+  startScan();
+}
+
+WifiStatus WifiManager::status() const {
+  WifiStatus s = status_;
+  if (s.state == WifiState::Disconnected || s.state == WifiState::NoNetwork) {
+    const uint32_t waited = clock_.millis() - stateSince_;
+    s.retryInMs = waited >= retryDelayMs_ ? 0 : retryDelayMs_ - waited;
+  }
+  return s;
+}

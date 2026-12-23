@@ -3,6 +3,7 @@
 // Pure radar rules, free of LVGL so they can be tested on a PC.
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "model/aircraft.h"
@@ -123,6 +124,66 @@ inline void radarRingLabel(int rangeKm, int ring, char* out, size_t size) {
 // The aircraft count on the clock uses the same rule.
 inline bool radarShowsAircraft(const Aircraft& a, int rangeKm) {
   return !a.onGround && radarProject(a, rangeKm).visible;
+}
+
+// Number of aircraft the radar shows from `list` (radarShowsAircraft()). The
+// aircraft count on the clock is the same number.
+inline int radarCountAircraft(const Aircraft* list, int count, int rangeKm) {
+  int n = 0;
+  for (int i = 0; i < count; i++) {
+    if (radarShowsAircraft(list[i], rangeKm)) n++;
+  }
+  return n;
+}
+
+// ---- No aircraft in range (style guide, "Geen vliegtuigen in bereik") ----
+
+// The ranges the radar can show, smallest first (settings: 20, 40 or 80 km).
+constexpr int kRadarRangesKm[] = {20, 40, 80};
+constexpr int kRadarRangeCount = sizeof(kRadarRangesKm) / sizeof(kRadarRangesKm[0]);
+
+// The next larger range after `rangeKm`: 20 gives 40, 40 gives 80. Returns 0
+// when there is no larger range (80 km or more), then the "Bereik vergroten"
+// button is not shown.
+constexpr int radarNextRangeKm(int rangeKm) {
+  for (int i = 0; i < kRadarRangeCount; i++) {
+    if (kRadarRangesKm[i] > rangeKm) return kRadarRangesKm[i];
+  }
+  return 0;
+}
+
+// Whether the radar shows the "Geen vliegtuigen in bereik" message: only when
+// aircraft data has arrived (`hasData`: a fetch succeeded for the current
+// place and range) and none of it is shown on the radar. Before the first
+// data arrives the radar stays empty without a message, because then it is
+// not known yet whether anything is flying.
+constexpr bool radarShowsNoAircraft(bool hasData, int shownCount) {
+  return hasData && shownCount == 0;
+}
+
+// The line under the message: "Binnen 40 km is het stil".
+inline void radarNoAircraftSubtitle(int rangeKm, char* out, size_t size) {
+  if (size == 0) return;
+  snprintf(out, size, "Binnen %d km is het stil", rangeKm);
+}
+
+// "Locatie geschat" (#71): the location comes from the IP address, not from a
+// postcode. The ring labels then follow the LocationEstimated mode, also at
+// night, because the warning pill sits where "40 km" is.
+constexpr RadarLabelMode radarEffectiveLabelMode(RadarLabelMode mode, bool estimated) {
+  return estimated ? RadarLabelMode::LocationEstimated : mode;
+}
+
+// How long the notice card under the home point stays after the location
+// became estimated, or after the pill was tapped.
+constexpr uint32_t kRadarLocationNoticeMs = 20000;
+
+// Whether the notice card shows: while the location is estimated, for
+// kRadarLocationNoticeMs after `shownAtMs`, and not while "Geen vliegtuigen in
+// bereik" shows, because that message sits in the same place.
+constexpr bool radarShowsLocationNotice(bool estimated, uint32_t shownAtMs, uint32_t nowMs,
+                                        bool noAircraftShown) {
+  return estimated && !noAircraftShown && nowMs - shownAtMs < kRadarLocationNoticeMs;
 }
 
 constexpr int kRadarIconSizeLabeled = 26;  // Icon with a callsign

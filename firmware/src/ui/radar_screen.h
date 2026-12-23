@@ -2,10 +2,12 @@
 
 #include <lvgl.h>
 
+#include "clock_logic.h"
 #include "radar_logic.h"
 
 // Radar screen (style guide, "Radarscherm" and "Ringlabels"): four range
-// rings with labels, the north indicator and the home point in the center.
+// rings with labels, the north indicator, the home point in the center and
+// the turning sweep.
 //
 // Everything is drawn in fixed layers, from bottom to top: rings, sweep, ring
 // labels, aircraft, callsigns, edge info (N, north arrow, count, time, page
@@ -33,7 +35,9 @@ lv_obj_t* radarLayer(RadarLayer layer);
 void radarSetRange(int rangeKm);
 
 // Shows the ring labels for day, night or "location estimated" (which labels
-// are visible and their colors). Safe to call before radarCreate().
+// are visible and their colors). Night also switches the sweep to night: only
+// the line, in the night color, 14 s per revolution, and shows a moon instead
+// of the aircraft count. Safe to call before radarCreate().
 void radarSetLabelMode(RadarLabelMode mode);
 
 // Writes the screen areas of the visible ring label boxes into `out` (at most
@@ -49,3 +53,32 @@ int radarRingLabelAreas(RadarRect* out, int max);
 // then shown when the screen is built.
 constexpr int kRadarMaxAircraft = 64;
 void radarSetAircraft(const Aircraft* list, int count);
+
+// Tells the radar whether aircraft data has arrived for the current place and
+// range. With data but no aircraft shown, the radar shows "Geen vliegtuigen in
+// bereik" with the range and a "Bereik vergroten" button
+// (radarShowsNoAircraft()). Set it to false when the data is thrown away (a
+// new place or range) and to true when a new list arrives. Safe to call
+// before radarCreate().
+void radarSetHasData(bool hasData);
+
+// Called with the next larger range (radarNextRangeKm()) when "Bereik
+// vergroten" is tapped. The radar does not change its range by itself: the
+// callback decides, and calls radarSetRange() when it agrees. The button is
+// hidden when there is no larger range or no callback.
+using RadarRangeRequestCallback = void (*)(int nextRangeKm);
+void radarOnRangeRequest(RadarRangeRequestCallback callback);
+
+// "Locatie geschat" (#71): the location comes from the IP address because no
+// profile has a postcode location. Shows the pill "Locatie geschat" at the
+// place of "40 km" (that ring label is hidden), the home point in Let op with
+// a 46 px ring, and for kRadarLocationNoticeMs a card under the home point
+// with `title` (why it is estimated) and how accurate it is. Tapping the pill
+// shows the card again. Safe to call before radarCreate().
+void radarSetLocationEstimated(bool estimated, const char* title);
+
+// Shows the time top right on the radar ("14:32", "--:--" while the time is
+// unknown), from the same data as the clock screen. Cheap to call every loop:
+// the label is only redrawn when the minute changes. Safe to call before
+// radarCreate().
+void radarSetClock(const ClockData& data);

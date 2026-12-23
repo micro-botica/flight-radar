@@ -1,4 +1,4 @@
-// Radar screen: rings, projection, altitude colors and aircraft placement.
+// Radar screen: rings, projection, altitude colors, aircraft placement and sweep.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -6,7 +6,10 @@
 #include <string>
 
 #include "../src/ui/altitude_band.h"
+#include "../src/ui/clock_logic.h"
+#include "../src/ui/radar_edge_logic.h"
 #include "../src/ui/radar_logic.h"
+#include "../src/ui/sweep_logic.h"
 #include "test_check.h"
 
 static void testRadarRings() {
@@ -281,10 +284,160 @@ static void testRadarPlaceAircraft() {
                            nullptr, blips, 2) == 2);
 }
 
+static void testRadarSweep() {
+  puts("radar sweep turns at the right speed and redraws only its slice");
+  // 6 s per revolution in the day, 14 s at night; trail only in the day.
+  CHECK(sweepPeriodMs(false) == 6000 && sweepPeriodMs(true) == 14000);
+  CHECK(sweepTrailDeg(false) == 30 && sweepTrailDeg(true) == 0);
+  CHECK(sweepAngleDeg(0, 6000) == 0);
+  CHECK(sweepAngleDeg(1500, 6000) == 90);   // A quarter turn: east
+  CHECK(sweepAngleDeg(3000, 6000) == 180);
+  CHECK(sweepAngleDeg(5999, 6000) == 359);
+  CHECK(sweepAngleDeg(6000, 6000) == 0);    // Next revolution
+  CHECK(sweepAngleDeg(7000, 14000) == 180);
+  CHECK(sweepAngleDeg(100, 0) == 0);        // No period: stands still
+  // The clock wrapping around does not break it.
+  CHECK(sweepAngleDeg(0xFFFFFFFFu, 6000) >= 0 && sweepAngleDeg(0xFFFFFFFFu, 6000) < 360);
+
+  CHECK(sweepWrapDeg(-30) == 330 && sweepWrapDeg(390) == 30 && sweepWrapDeg(-720) == 0);
+  // LVGL counts from east: north is 270, east 0.
+  CHECK(sweepLvglAngle(0) == 270 && sweepLvglAngle(90) == 0 && sweepLvglAngle(180) == 90);
+  CHECK(sweepOpa(7) == 18 && sweepOpa(12) == 31 && sweepOpa(100) == 255 && sweepOpa(0) == 0);
+
+  const SweepPoint n = sweepPoint(240, 240, 180, 0);
+  const SweepPoint e = sweepPoint(240, 240, 180, 90);
+  CHECK(n.x == 240 && n.y == 60);
+  CHECK(e.x == 420 && e.y == 240);
+
+  // A line pointing north: from the center straight up.
+  RadarRect r = sweepSliceBounds(240, 240, 180, 0, 0, 0);
+  CHECK(r.x1 == 240 && r.x2 == 240 && r.y1 == 60 && r.y2 == 240);
+  // The north-east quarter, padded by 3.
+  r = sweepSliceBounds(240, 240, 180, 0, 90, 3);
+  CHECK(r.x1 == 237 && r.y1 == 57 && r.x2 == 423 && r.y2 == 243);
+  // A slice across north reaches the top of the circle.
+  r = sweepSliceBounds(240, 240, 180, 350, 20, 0);
+  CHECK(r.y1 == 60 && r.x1 < 240 && r.x2 > 240 && r.y2 == 240);
+  // A slice across west reaches the left edge, but not the top.
+  r = sweepSliceBounds(240, 240, 180, 260, 20, 0);
+  CHECK(r.x1 == 60 && r.y1 > 60 && r.x2 == 240);
+  // A full turn is the whole disc.
+  r = sweepSliceBounds(240, 240, 180, 123, 360, 2);
+  CHECK(r.x1 == 58 && r.y1 == 58 && r.x2 == 422 && r.y2 == 422);
+
+  // Moving from 40 to 43 degrees in the day redraws 10 to 43 degrees: the old
+  // fan (10 to 40) and the new one (13 to 43). Both lie in the north-east.
+  r = sweepDirtyArea(240, 240, 180, 40, 43, 30, 0);
+  const RadarRect expected = sweepSliceBounds(240, 240, 180, 10, 33, 0);
+  CHECK(r.x1 == expected.x1 && r.y1 == expected.y1 && r.x2 == expected.x2 &&
+        r.y2 == expected.y2);
+  CHECK(r.x1 == 240 && r.y2 == 240 && r.x2 < 420 && r.y1 > 60);
+  // Small enough: far less than the whole radar (360 x 360).
+  CHECK((r.x2 - r.x1 + 1) * (r.y2 - r.y1 + 1) < 360 * 360 / 4);
+  // Crossing north (358 to 2) wraps around.
+  r = sweepDirtyArea(240, 240, 180, 358, 2, 30, 0);
+  CHECK(r.y1 == 60 && r.x1 < 240 && r.x2 > 240);
+  // At night only the line: from 90 to 92 is a thin strip to the east.
+  r = sweepDirtyArea(240, 240, 180, 90, 92, 0, 0);
+  CHECK(r.x1 == 240 && r.x2 == 420 && r.y1 == 240 && r.y2 - r.y1 < 10);
+  // A big jump (screen stalled) redraws the whole disc.
+  r = sweepDirtyArea(240, 240, 180, 0, 340, 30, 0);
+  CHECK(r.x1 == 60 && r.y1 == 60 && r.x2 == 420 && r.y2 == 420);
+}
+
+static void testRadarNoAircraft() {
+  puts("radar: no aircraft in range message and the next range");
+  // Next range: 20 -> 40 -> 80, nothing after 80.
+  CHECK(radarNextRangeKm(20) == 40);
+  CHECK(radarNextRangeKm(40) == 80);
+  CHECK(radarNextRangeKm(80) == 0);
+  CHECK(radarNextRangeKm(100) == 0);
+  CHECK(radarNextRangeKm(30) == 40);  // An odd range goes to the next standard one
+  CHECK(radarNextRangeKm(0) == 20);
+
+  // Counting uses the same rule as the radar: in range, with a position and
+  // flying.
+  Aircraft list[4] = {
+      radarTestAircraft("AAA1", 30.0f, 90),
+      radarTestAircraft("BBB2", 60.0f, 180),  // Only inside 80 km
+      radarTestAircraft("CCC3", 10.0f, 0),
+      radarTestAircraft("DDD4", 5.0f, 270),
+  };
+  list[2].onGround = true;     // On the ground: never shown
+  list[3].hasPosition = false;  // No position: never shown
+  CHECK(radarCountAircraft(list, 4, 20) == 0);
+  CHECK(radarCountAircraft(list, 4, 40) == 1);
+  CHECK(radarCountAircraft(list, 4, 80) == 2);
+  CHECK(radarCountAircraft(list, 0, 40) == 0);
+  CHECK(radarCountAircraft(list + 2, 2, 80) == 0);  // Only ground and no position
+
+  // The message: only with data and nothing on the radar.
+  CHECK(!radarShowsNoAircraft(false, 0));  // Before the first data: no message
+  CHECK(radarShowsNoAircraft(true, 0));
+  CHECK(!radarShowsNoAircraft(true, 1));
+  CHECK(radarShowsNoAircraft(true, radarCountAircraft(list, 4, 20)));
+  CHECK(!radarShowsNoAircraft(true, radarCountAircraft(list, 4, 40)));
+  CHECK(radarShowsNoAircraft(true, radarCountAircraft(list + 2, 2, 80)));
+
+  char text[32];
+  radarNoAircraftSubtitle(40, text, sizeof(text));
+  CHECK(strcmp(text, "Binnen 40 km is het stil") == 0);
+  radarNoAircraftSubtitle(80, text, sizeof(text));
+  CHECK(strcmp(text, "Binnen 80 km is het stil") == 0);
+}
+
+static void testRadarEdgeInfo() {
+  puts("radar: edge info, aircraft count and time");
+  char text[8];
+  radarFormatCount(false, 0, text, sizeof(text));
+  CHECK(strcmp(text, "-") == 0);  // Not known yet
+  radarFormatCount(false, 5, text, sizeof(text));
+  CHECK(strcmp(text, "-") == 0);
+  radarFormatCount(true, -1, text, sizeof(text));
+  CHECK(strcmp(text, "-") == 0);
+  radarFormatCount(true, 0, text, sizeof(text));
+  CHECK(strcmp(text, "0") == 0);
+  radarFormatCount(true, 3, text, sizeof(text));
+  CHECK(strcmp(text, "3") == 0);
+  radarFormatCount(true, 99, text, sizeof(text));
+  CHECK(strcmp(text, "99") == 0);
+  radarFormatCount(true, 100, text, sizeof(text));
+  CHECK(strcmp(text, "99+") == 0);
+  radarFormatCount(true, 12, text, 2);  // Too small a buffer: cut off, still a string
+  CHECK(strcmp(text, "1") == 0);
+
+  // Icon, gap and text centered as one row in the 60 px box.
+  RadarCornerLayout l = radarCornerLayout(60, 16, 8, 12);
+  CHECK(l.iconX == 12 && l.textX == 36);
+  CHECK(l.iconX == 60 - (l.textX + 12));  // Same space left and right
+  l = radarCornerLayout(60, 16, 8, 24);
+  CHECK(l.iconX == 6 && l.textX == 30);
+  // Night: only the moon, centered.
+  l = radarCornerLayout(60, 16, 8, 0);
+  CHECK(l.iconX == 22 && l.textX == 22);
+  // Vertical: the icon and the text line sit on the middle of the 24 px box.
+  CHECK(radarCornerTop(83, 24, 16) == 87);
+  CHECK(radarCornerTop(83, 24, 24) == 83);
+  CHECK(radarCornerTop(83, 24, 26) == 82);
+
+  // The time uses the same text as the clock: "14:32", "--:--" while unknown.
+  ClockData clock;
+  clocklogic::formatTime(clock, text, sizeof(text));
+  CHECK(strcmp(text, "--:--") == 0);
+  clock.timeValid = true;
+  clock.hour = 14;
+  clock.minute = 32;
+  clocklogic::formatTime(clock, text, sizeof(text));
+  CHECK(strcmp(text, "14:32") == 0);
+}
+
 void runRadarTests() {
   testRadarRings();
   testRadarRingLabelLayout();
   testRadarProjection();
   testAltitudeBand();
   testRadarPlaceAircraft();
+  testRadarSweep();
+  testRadarNoAircraft();
+  testRadarEdgeInfo();
 }

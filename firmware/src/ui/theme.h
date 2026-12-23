@@ -144,8 +144,18 @@ constexpr int kNorthArrowHeight = 9;
 constexpr int kHomeDotSize = 8;
 constexpr int kHomeRingSize = 20;  // Diameter, 2 px wide, in accent
 constexpr int kHomeRingWidth = 2;
-constexpr int kRadarSweepSeconds = 6;
+// Sweep: a 2 px line in accent from the center to the outer ring (at night in
+// kNightSweepLine), and in the day two fans in accent trailing the line.
+constexpr int kRadarSweepSeconds = 6;  // One revolution
 constexpr int kRadarSweepSecondsNight = 14;
+constexpr int kSweepRadius = 180;
+constexpr int kSweepFanWideDeg = 30;
+constexpr int kSweepFanWideOpaPercent = 7;
+constexpr int kSweepFanNarrowDeg = 12;
+constexpr int kSweepFanNarrowOpaPercent = 12;
+// Time between sweep steps: 40 ms is 25 steps per second. Only the slice the
+// sweep passed over is redrawn per step (see sweepDirtyArea()).
+constexpr int kSweepFrameMs = 40;
 constexpr int kAircraftIconSize = 26;  // With callsign
 constexpr int kAircraftIconSizeNoLabel = 22;
 constexpr int kCallsignOffsetX = 16;     // From the center of the icon
@@ -157,6 +167,34 @@ constexpr int kCornerBoxHeight = 24;
 constexpr int kCountBoxX = 65;
 constexpr int kTimeBoxX = 355;
 constexpr int kCornerBoxY = 83;
+
+// "Geen vliegtuigen in bereik" on the radar, measured from
+// docs/design/schermen/status-geen-vliegtuigen.png. Vertical positions are
+// offsets of the element's center from the screen center. Title and subtitle
+// sit in a box in the background color, like the ring labels, so the rings
+// and the sweep behind them do not run through the text.
+constexpr int kNoAircraftTitleY = 66;      // "Geen vliegtuigen in bereik", Inter 600 20 px, white
+constexpr int kNoAircraftSubtitleY = 89;   // "Binnen 40 km is het stil", Inter 600 15 px, Gedempt
+constexpr int kNoAircraftButtonY = 136;    // "Bereik vergroten", pill of 48 px high
+constexpr int kNoAircraftButtonPadX = 22;  // About 172 px wide with the text
+constexpr int kNoAircraftTextPadX = 6;
+
+// "Locatie geschat" on the radar (#71), from artboard 7e of the design
+// (StatusLocatie): a pill in Let op at the place of "40 km", the home point in
+// Let op with a wider ring, and a notice card under the home point.
+constexpr int kEstimatedPillTopY = 70;       // Top of the pill
+constexpr int kEstimatedPillHeight = 34;     // Radius is half of it
+constexpr int kEstimatedPillPadX = 14;
+constexpr int kEstimatedPillGap = 7;         // Between the pin and the text
+constexpr int kEstimatedPinSize = 16;        // Box of the pin icon
+constexpr int kEstimatedPinLineWidth = 2;
+constexpr int kEstimatedHomeRingSize = 46;   // Diameter, 2 px wide, in Let op
+constexpr int kEstimatedNoticeX = 95;        // Left of the card
+constexpr int kEstimatedNoticeY = 322;       // Top of the card
+constexpr int kEstimatedNoticeWidth = 290;
+constexpr int kEstimatedNoticePadX = 16;
+constexpr int kEstimatedNoticePadY = 12;
+constexpr int kEstimatedNoticeGap = 3;       // Between title (16 px, white) and text (15 px, Tekst 2)
 
 // Clock screen. Vertical positions are offsets of the element's center from
 // the screen center, measured from docs/design/schermen/klok.png.
@@ -188,7 +226,47 @@ constexpr int kWeatherCardHeight = 124;
 constexpr int kWeatherHourWidth = 64;
 constexpr int kWeatherHourGap = 4;
 constexpr int kWeatherHourIconSize = 32;
+// Status screens (canvas artboards 7a "Verbinden met wifi" and 7c "Geen
+// wifi", docs/design/schermen/status-*.png). Values are the top y of each
+// element, centered horizontally unless noted.
+constexpr int kStatusIconSize = 80;           // Wi-Fi symbol
+constexpr int kStatusSpinnerRadius = 200;     // Center line of the turning arc
+constexpr int kStatusSpinnerWidth = 5;
+constexpr int kStatusSpinnerSweep = 90;       // Length of the arc in degrees
+constexpr int kStatusSpinnerTurnMs = 1600;    // One full turn
+constexpr int kConnectingIconY = 126;
+constexpr int kConnectingTitleY = 222;
+constexpr int kConnectingNetworkY = 262;
+constexpr int kConnectingHelpY = 300;
+constexpr int kConnectingHelpWidth = 300;
+constexpr int kConnectingAttemptY = 372;
+constexpr int kNoWifiRingRadius = 200;        // Thin ring in Lijn, 1 px
+constexpr int kNoWifiIconY = 108;
+constexpr int kNoWifiTitleY = 202;
+constexpr int kNoWifiTextY = 244;
+constexpr int kNoWifiTextWidth = 280;
+constexpr int kNoWifiButtonsY = 320;
+constexpr int kNoWifiButtonWidth = 140;       // Two buttons, 16 px apart
+constexpr int kNoWifiButtonGap = 16;
+constexpr int kNoWifiFooterY = 394;
+constexpr int kStatusLineSpace = 4;           // Extra space between text lines
 constexpr int kIconSize = 16;  // Home and aircraft icons next to text
 constexpr int kIconGap = 8;
+
+// List screen "In de buurt", measured from docs/design/schermen/lijst.png.
+// Rows, scroll bar arc and their positions are in list_logic.h.
+constexpr int kListCloseY = 19;          // Top of the 48 px round close button
+constexpr int kListCloseCross = 14;      // The X inside it, 2 px lines
+constexpr int kListTitleY = 75;          // Top of the title row (26 px high)
+constexpr int kListTitleHeight = 26;
+constexpr int kListTitleGap = 10;        // Between title and count badge
+constexpr int kListBadgePadX = 9;
+constexpr int kListIconCircle = 36;      // Round surface behind the icon
+constexpr int kListIconCircleX = 6;      // From the left of the row
+constexpr int kListIconSize = 20;
+constexpr int kListTextX = 56;           // Callsign and detail line
+constexpr int kListCallsignY = 9;
+constexpr int kListDetailY = 32;
+constexpr int kListDistancePadRight = 6;
 
 }  // namespace theme

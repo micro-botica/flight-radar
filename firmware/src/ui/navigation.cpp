@@ -1,6 +1,7 @@
 #include "navigation.h"
 
 #include "clock_screen.h"
+#include "list_screen.h"
 #include "radar_screen.h"
 #include "theme.h"
 #include "weather_screen.h"
@@ -101,6 +102,11 @@ lv_obj_t* createScreen(Screen s) {
     return scr;
   }
 
+  if (s == Screen::List) {
+    listScreenCreate(scr);
+    return scr;
+  }
+
   // Placeholder until the screen is built.
   lv_obj_t* label = lv_label_create(scr);
   lv_label_set_text(label, screenName(s));
@@ -166,6 +172,7 @@ void navInit() {
 void navGoTo(Screen screen) {
   if (screen == current) return;
   const lv_scr_load_anim_t anim = animFor(current, screen);
+  if (screen == Screen::List) listScreenScrollToTop();  // Always open at the nearest
   current = screen;
   lv_scr_load_anim(screenObj(screen), anim, kAnimMs, 0, false);
   updateDots();

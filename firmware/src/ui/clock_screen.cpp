@@ -1,25 +1,24 @@
 #include "clock_screen.h"
 
 #include <math.h>
-#include <string.h>
-
 #include "icons.h"
+#include "lv_util.h"
 #include "navigation.h"
 #include "theme.h"
 
 namespace {
 
 lv_obj_t* arc = nullptr;
+constexpr int kArcRotation = 270;  // 0 at the top
 lv_obj_t* profileRow = nullptr;
 lv_obj_t* profileLabel = nullptr;
 lv_obj_t* timeLabel = nullptr;
 lv_obj_t* dateLabel = nullptr;
 lv_obj_t* nearbyLabel = nullptr;
 
-// Sets the label text only when it changed, so LVGL redraws nothing otherwise.
-void setText(lv_obj_t* label, const char* text) {
-  if (strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
-}
+using ui::setHidden;
+using ui::setText;
+using ui::setTextColor;
 
 // 60 minute ticks inside the seconds arc, longer and lighter every 5 minutes.
 void onDrawTicks(lv_event_t* e) {
@@ -75,7 +74,7 @@ void createArc(lv_obj_t* screen) {
   lv_obj_set_size(arc, size, size);
   lv_obj_center(arc);
   lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-  lv_arc_set_rotation(arc, 270);  // 0 at the top
+  lv_arc_set_rotation(arc, kArcRotation);
   lv_arc_set_bg_angles(arc, 0, 360);
   lv_arc_set_range(arc, 0, 60);
   lv_arc_set_value(arc, 0);
@@ -85,6 +84,34 @@ void createArc(lv_obj_t* screen) {
   lv_obj_set_style_arc_width(arc, theme::kClockArcWidth, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(arc, theme::color(theme::kAccent), LV_PART_INDICATOR);
   lv_obj_set_style_arc_rounded(arc, false, LV_PART_INDICATOR);
+}
+
+// Sets the arc back to `value` (a new minute) without one big redraw. LVGL
+// would invalidate the whole square around the ring, which the board draws
+// as a wipe from top to bottom. Only small boxes along the part that was lit
+// are redrawn instead, so the arc is simply empty again at once.
+void setArcBack(int oldValue, int value) {
+  lv_disp_t* disp = lv_obj_get_disp(arc);
+  lv_disp_enable_invalidation(disp, false);
+  lv_arc_set_value(arc, value);
+  lv_disp_enable_invalidation(disp, true);
+
+  lv_area_t coords;
+  lv_obj_get_coords(arc, &coords);
+  const lv_coord_t radius = lv_area_get_width(&coords) / 2;
+  const lv_coord_t cx = coords.x1 + radius;
+  const lv_coord_t cy = coords.y1 + radius;
+  int start = 0;
+  int end = 0;
+  for (int i = 0; clocklogic::secondsArcPiece(value, oldValue, i, start, end); i++) {
+    // Each piece lies within one quarter, so after rotating it stays in 0..360.
+    const int rotatedStart = (start + kArcRotation) % 360;
+    lv_area_t area;
+    lv_draw_arc_get_area(cx, cy, radius, rotatedStart, rotatedStart + (end - start),
+                         theme::kClockArcWidth, false, &area);
+    lv_area_increase(&area, 2, 2);  // margin for anti-aliasing and rounding
+    lv_obj_invalidate_area(arc, &area);
+  }
 }
 
 void createNearbyButton(lv_obj_t* screen) {
@@ -145,23 +172,23 @@ void clockScreenUpdate(const ClockData& data) {
   // Unknown time: "--:--" and the waiting text in the muted color.
   clocklogic::formatTime(data, text, sizeof(text));
   setText(timeLabel, text);
-  lv_obj_set_style_text_color(
-      timeLabel, theme::color(data.timeValid ? theme::kTextWhite : theme::kMuted), 0);
+  setTextColor(timeLabel, theme::color(data.timeValid ? theme::kTextWhite : theme::kMuted));
   clocklogic::formatDate(data, text, sizeof(text));
   setText(dateLabel, text);
-  lv_obj_set_style_text_color(dateLabel,
-                              theme::color(data.timeValid ? theme::kText2 : theme::kMuted), 0);
+  setTextColor(dateLabel, theme::color(data.timeValid ? theme::kText2 : theme::kMuted));
   clocklogic::formatNearby(data, text, sizeof(text));
   setText(nearbyLabel, text);
 
   const char* name = data.profileName != nullptr ? data.profileName : "";
   setText(profileLabel, name);
-  if (name[0] == '\0') {
-    lv_obj_add_flag(profileRow, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_clear_flag(profileRow, LV_OBJ_FLAG_HIDDEN);
-  }
+  setHidden(profileRow, name[0] == '\0');
 
+  // Changes once per second at most, so the arc redraws once per second.
   const int value = clocklogic::secondsArcValue(data);
-  if (lv_arc_get_value(arc) != value) lv_arc_set_value(arc, value);
+  const int oldValue = lv_arc_get_value(arc);
+  if (clocklogic::secondsArcGoesBack(oldValue, value)) {
+    setArcBack(oldValue, value);
+  } else if (oldValue != value) {
+    lv_arc_set_value(arc, value);
+  }
 }

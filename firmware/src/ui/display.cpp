@@ -36,13 +36,20 @@ constexpr int8_t kPinLcdSck = 2;
 constexpr int8_t kPinLcdMosi = 1;
 constexpr int kLcdSpiClockHz = 10 * 1000 * 1000;
 
+// Pixel clock of the RGB bus. 12 MHz gives about 44 frames a second and
+// leaves the PSRAM more room than 16 MHz (58 frames), see issue #173.
+constexpr uint32_t kPixelClockHz = 12 * 1000 * 1000;
+
 constexpr int kPinBacklight = 6;
 constexpr int kBacklightChannel = 1;
 constexpr int kBacklightFrequencyHz = 20000;
 constexpr int kBacklightResolutionBits = 10;
 
-// LVGL draw buffers: 60 lines of 480 pixels, two of them, kept in PSRAM.
-constexpr uint32_t kDrawBufferLines = 60;
+// LVGL draw buffers: 20 lines of 480 pixels, two of them, kept in internal
+// RAM. The panel reads its frame buffer from PSRAM all the time; buffers in
+// PSRAM as well made every redraw a PSRAM to PSRAM copy, and the panel then
+// got its pixels too late and the picture shifted sideways (issue #173).
+constexpr uint32_t kDrawBufferLines = 20;
 constexpr uint32_t kDrawBufferPixels = kDisplayWidth * kDrawBufferLines;
 
 spi_device_handle_t lcdSpi = nullptr;
@@ -251,7 +258,7 @@ bool displayInit() {
       8 /* hsync_pulse_width */, 10 /* hsync_back_porch */,
       1 /* vsync_polarity */, 8 /* vsync_front_porch */,
       3 /* vsync_pulse_width */, 8 /* vsync_back_porch */,
-      0 /* pclk_active_neg */, 16000000 /* prefer_speed */,
+      0 /* pclk_active_neg */, kPixelClockHz /* prefer_speed */,
       false /* useBigEndian */, 0 /* de_idle_high */, 0 /* pclk_idle_high */,
       kDisplayWidth * 10 /* bounce_buffer_size_px */);
 
@@ -275,11 +282,11 @@ bool displayInit() {
 
   const size_t bufBytes = kDrawBufferPixels * sizeof(lv_color_t);
   auto* buf1 = static_cast<lv_color_t*>(
-      heap_caps_malloc(bufBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      heap_caps_malloc(bufBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   auto* buf2 = static_cast<lv_color_t*>(
-      heap_caps_malloc(bufBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      heap_caps_malloc(bufBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   if (buf1 == nullptr || buf2 == nullptr) {
-    Serial.println("Display: could not allocate LVGL buffers in PSRAM");
+    Serial.println("Display: could not allocate LVGL buffers in internal RAM");
     return false;
   }
   lv_disp_draw_buf_init(&drawBuf, buf1, buf2, kDrawBufferPixels);
