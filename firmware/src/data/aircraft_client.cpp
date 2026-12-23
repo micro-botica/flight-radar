@@ -82,6 +82,7 @@ void AircraftClient::setTarget(bool wifiConnected, bool hasLocation, float lat, 
   // radar never shows the aircraft of the previous place.
   if (!active || !aircraftfetch::samePlace(lat, lon, target_.lat, target_.lon)) hasNew_ = false;
   target_.active = active;
+  target_.wifi = wifiConnected;
   target_.lat = lat;
   target_.lon = lon;
   target_.rangeKm = rangeKm;
@@ -102,21 +103,55 @@ bool AircraftClient::takeList(AircraftList& out) {
   return fresh;
 }
 
+AircraftClient::Status AircraftClient::status() {
+  Status out;
+  if (lock_ == nullptr) return out;
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  out.state = health_.state();
+  out.retryInMs = schedule_.retryInMs(millis());
+  out.quotaLimit = quota_.limit;
+  out.quotaRemaining = quota_.remaining;
+  xSemaphoreGive(lock_);
+  return out;
+}
+
+// Called by the task. One log line per change of state.
+void AircraftClient::setState(fetchhealth::State state, uint32_t now) {
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  const bool changed = health_.set(state, now);
+  xSemaphoreGive(lock_);
+  if (changed) Serial.printf("Aircraft: state %s\n", fetchhealth::stateName(state));
+}
+
 void AircraftClient::taskMain(void* self) { static_cast<AircraftClient*>(self)->run(); }
 
 void AircraftClient::run() {
+  using fetchhealth::State;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(kPollMs));
     xSemaphoreTake(lock_, portMAX_DELAY);
     const Target target = target_;
     xSemaphoreGive(lock_);
-    if (!target.active) continue;
+    if (!target.active) {
+      setState(target.wifi ? State::Idle : State::NoNetwork, millis());
+      continue;
+    }
     if (!schedule_.due(millis(), target.lat, target.lon, target.rangeKm)) continue;
 
     const uint32_t start = millis();
-    const bool ok = fetch(target, work_);
-    schedule_.fetched(millis(), target.lat, target.lon, target.rangeKm, ok);
-    if (ok) {
+    uint32_t retryAfterMs = 0;
+    fetchhealth::Quota quota;
+    const State answer = fetch(target, work_, retryAfterMs, quota);
+    // A good answer that used the last request of the quota still delivers
+    // its list, but the next request waits for the quota reset.
+    const State scheduled = fetchhealth::afterAnswer(answer, quota);
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    schedule_.fetched(millis(), target.lat, target.lon, target.rangeKm, scheduled,
+                      fetchhealth::waitHintMs(scheduled, retryAfterMs, quota), esp_random());
+    if (quota.known()) quota_ = quota;
+    xSemaphoreGive(lock_);
+
+    if (answer == State::Ok) {
       xSemaphoreTake(lock_, portMAX_DELAY);
       // The place may have changed while the request ran: then this list
       // belongs to the old place and is thrown away.
@@ -128,7 +163,9 @@ void AircraftClient::run() {
         for (size_t i = 0; i < work_.count; i++) ready_.items[i] = work_.items[i];
         hasNew_ = true;
       }
+      const bool changed = health_.set(scheduled, millis(), true);
       xSemaphoreGive(lock_);
+      if (changed) Serial.printf("Aircraft: state %s\n", fetchhealth::stateName(scheduled));
       if (!current) {
         Serial.println("Aircraft: location changed during the fetch, list dropped");
         continue;
@@ -137,13 +174,23 @@ void AircraftClient::run() {
                     (unsigned)work_.count, target.rangeKm, (unsigned)work_.total,
                     (unsigned long)(millis() - start), (unsigned)ESP.getFreeHeap());
     } else {
-      Serial.printf("Aircraft: fetch failed, retry in %lu s\n",
+      setState(answer, millis());
+      Serial.printf("Aircraft: fetch failed (%s), retry in %lu s\n", fetchhealth::stateName(answer),
+                    (unsigned long)(schedule_.waitMs() / 1000));
+    }
+    if (quota.known()) {
+      Serial.printf("Aircraft: quota %ld of %ld left, full again in %lu s\n", quota.remaining,
+                    quota.limit, (unsigned long)(quota.resetMs / 1000));
+    }
+    if (scheduled == State::RateLimited) {
+      Serial.printf("Aircraft: rate limited, next request in %lu s\n",
                     (unsigned long)(schedule_.waitMs() / 1000));
     }
   }
 }
 
-bool AircraftClient::fetch(const Target& target, AircraftList& out) {
+fetchhealth::State AircraftClient::fetch(const Target& target, AircraftList& out,
+                                         uint32_t& retryAfterMs, fetchhealth::Quota& quota) {
   // Public data and nothing secret is sent, so the certificate is not pinned
   // (same as the weather and postcode lookups).
   WiFiClientSecure client;
@@ -151,10 +198,19 @@ bool AircraftClient::fetch(const Target& target, AircraftList& out) {
   HTTPClient http;
   http.setTimeout(8000);
   http.setUserAgent("flight-radar/0.1 (ESP32)");
+  const char* headers[] = {"Retry-After", "x-ratelimit-limit", "x-ratelimit-remaining",
+                           "x-ratelimit-reset"};
+  http.collectHeaders(headers, sizeof(headers) / sizeof(headers[0]));
   const String url = String("https://") + aircraftfetch::kHost +
                      aircraftfetch::requestPath(target.lat, target.lon, target.rangeKm).c_str();
-  if (!http.begin(client, url)) return false;
+  if (!http.begin(client, url)) return fetchhealth::State::Unreachable;
   const int code = http.GET();
+  if (code > 0) {
+    quota = fetchhealth::parseQuota(http.header("x-ratelimit-limit").c_str(),
+                                    http.header("x-ratelimit-remaining").c_str(),
+                                    http.header("x-ratelimit-reset").c_str());
+    retryAfterMs = fetchhealth::parseRetryAfterMs(http.header("Retry-After").c_str());
+  }
   bool ok = false;
   if (code == HTTP_CODE_OK) {
     PsramBody body;
@@ -172,5 +228,5 @@ bool AircraftClient::fetch(const Target& target, AircraftList& out) {
     Serial.printf("Aircraft: HTTP %d\n", code);
   }
   http.end();
-  return ok;
+  return fetchhealth::classify(code, ok);
 }

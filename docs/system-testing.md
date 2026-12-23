@@ -278,7 +278,7 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 | First fetch | Boot with Wi-Fi and a profile with coordinates, watch serial | Within a few seconds: `Weather: 6.5 C, code 3, wind ZW 2 Bft, rain 2%` (values of the moment) |
 | Values match | Compare with open-meteo.com or a weather app for the same place | Temperature, wind and weather type roughly match |
 | Every 15 minutes | Leave the board on for 35 minutes | A new `Weather:` line about every 15 minutes, not more often |
-| No internet | Block internet on the router | `Weather: fetch failed, retry in 60 s`, then 120 s, 240 s and so on up to 900 s. No crash. |
+| No internet | Block internet on the router | `Weather: state server unreachable` and `Weather: fetch failed (server unreachable), retry in 60 s`, then about 120 s, 240 s and so on up to 900 s (each up to a quarter shorter, at random; #14). No crash. |
 | Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
 | New location | Switch to a profile in another city | A fetch follows right away with the weather of the new place |
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
@@ -322,11 +322,30 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | Clock count | Swipe to the clock | "N in de buurt" matches the number of aircraft on the radar |
 | UI stays smooth | Swipe and watch the radar during a fetch | No pause of a second when a fetch runs |
 | New range | Change the range of the active profile to 80 km | A fetch follows right away, more aircraft appear, the log says `in 80 km` |
-| No internet | Block internet on the router | `Aircraft: fetch failed, retry in 30 s`, no crash, the radar keeps the last aircraft. Better error handling follows in #14. |
+| No internet | Block internet on the router | See "Error handling for online data (issue #14)" below |
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
 | Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
 | Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
 | Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
+
+## Error handling for online data (issue #14)
+
+The states, the backoff (cap and jitter), `Retry-After`, the optional quota headers (`x-ratelimit-*`, as sent by adsb.lol) and the rules for old data are covered by native tests (`test_fetch_health.cpp`, `test_aircraft.cpp`, `test_weather.cpp`). The firmware builds with `pio run`. Nothing of this has run on the board. The rules are in `docs/decisions.md`, section 5. The aircraft checks are tracked in #137 (T11), the weather checks in #129 (T10) and the Wi-Fi check in #92 (T04).
+
+There is no "Geen gegevens" message on the radar yet: its design comes with #174. Until then the radar simply shows no message while the data is missing.
+
+| Check | How | Expected |
+|---|---|---|
+| Quota in the log | Only when the aircraft server sends `x-ratelimit-*` headers (adsb.lol does, adsb.fi does not): watch serial | After each aircraft line: `Aircraft: quota 290 of 500 left, full again in 10927 s` (numbers of the moment); the count goes down by one per request. With adsb.fi there is no quota line. |
+| Quota used up | Only with a server that sends a quota: let it run until the quota is 0 | The last list is shown, then `Aircraft: state rate limited` and `Aircraft: rate limited, next request in ... s` with the time until the reset. No requests until then (no new `Aircraft:` lines). After 30 s: `Aircraft: no new list for 30 s (rate limited), radar cleared`, radar and list empty, no "Geen vliegtuigen in bereik". |
+| HTTP 429 | If the server answers 429 (log `Aircraft: HTTP 429`) | `Aircraft: fetch failed (rate limited)` and a wait of at least 60 s, or as long as `Retry-After` or the quota reset says. A new range or profile does not start a request during the wait. |
+| No internet, aircraft | Block internet on the router (Wi-Fi stays up) | `Aircraft: state server unreachable`, retries after about 10, 20, 40, 80, 160 and then every 300 s (each up to a quarter shorter). No crash. The aircraft stay for 30 s, then `radar cleared`: radar and list empty, the clock shows "Naar radar", no "Geen vliegtuigen in bereik". |
+| Back online | Unblock internet | At the next retry the aircraft come back, `Aircraft: state ok`, then every 10 s again |
+| Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft go after 30 s. When the router is back, fetching starts again by itself (see also T04). |
+| Empty sky while failing | With an empty radar ("Geen vliegtuigen in bereik" visible), block internet | The message disappears at the first failed fetch, because an empty radar no longer means nothing flies |
+| Weather kept | Block internet for less than 2 hours | The weather screen keeps the last weather |
+| Weather too old | Block internet for more than 2 hours (or note it during a long outage) | `Weather: no new weather for 120 min, cleared`; the weather screen shows `--°` and `Weer wordt opgehaald` |
+| Postcode lookup | Finish first-time setup with internet blocked | `Profile 0: postcode lookup failed, retry in 30 s`, then about 60, 120 s and so on up to 600 s; after unblocking the next try finds the coordinates |
 
 ## Live aircraft in the browser preview (issue #127)
 
