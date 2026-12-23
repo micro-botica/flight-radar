@@ -40,8 +40,14 @@
     <button type="button" data-place="heemskerk" aria-pressed="false">Heemskerk</button>
     <button type="button" data-place="empty" aria-pressed="false">Empty sky</button>
   </div>
+  <div class="places" role="group" aria-label="Wi-Fi router">
+    <button type="button" data-router="1" aria-pressed="true">Router on</button>
+    <button type="button" data-router="0" aria-pressed="false">Router off</button>
+    <button type="button" id="setup-done">Finish setup</button>
+  </div>
   <p id="source">Loading aircraft...</p>
   <p>Drag with the mouse to swipe: left and right between radar, clock and weather, up for the list, down for settings. Click the dots to jump.</p>
+  <p>Status screens: switch the router off and the radar shows "Verbinden met wifi" after 10 seconds, then "Geen wifi" after three failed attempts. Switch it on or tap "Opnieuw" and they go away by themselves. "Instellen" shows the QR code; "Finish setup" plays the phone part.</p>
   <p id="status">Loading...</p>
   <script>
     var Module = {
@@ -126,16 +132,27 @@
     }
 
     Module.onRuntimeInitialized = function () {
-      document.querySelectorAll('.places button').forEach(function (button) {
+      document.querySelectorAll('[data-place]').forEach(function (button) {
         button.addEventListener('click', function () {
           if (button.dataset.place === place) return;
           place = button.dataset.place;
-          document.querySelectorAll('.places button').forEach(function (b) {
+          document.querySelectorAll('[data-place]').forEach(function (b) {
             b.setAttribute('aria-pressed', String(b === button));
           });
           lastFetched = null;
           loadPlace();
         });
+      });
+      document.querySelectorAll('[data-router]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          Module._sim_router(Number(button.dataset.router));
+          document.querySelectorAll('[data-router]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b === button));
+          });
+        });
+      });
+      document.getElementById('setup-done').addEventListener('click', function () {
+        Module._sim_setup_done();
       });
       loadPlace();
       setInterval(function () { if (place !== 'empty') loadPlace(); }, RELOAD_MS);

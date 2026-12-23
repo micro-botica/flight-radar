@@ -14,10 +14,12 @@
 
 #include "data/aircraft_motion.h"
 #include "data/fake_aircraft_source.h"
+#include "data/wifi_manager.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
+#include "ui/status_screen.h"
 #include "ui/theme.h"
 #include "ui/weather_screen.h"
 
@@ -277,11 +279,96 @@ void updateWeather() {
   weatherScreenUpdate(data);
 }
 
+// Simulated router for the status screens (#79): the real WifiManager runs
+// against this driver, so the screens appear and disappear as on the board.
+// In the browser the buttons under the display switch the router on and off
+// (sim_router) and finish the setup (sim_setup_done). Natively the router
+// answers at once, so screenshots show the radar; SIM_WIFI=on uses the
+// browser timing and SIM_WIFI=off starts with the router off.
+constexpr const char* kSimSsid = "Thuisnetwerk";
+
+struct SimWifiDriver : WifiDriver {
+  bool routerOn = true;
+  uint32_t scanMs = 800;
+  uint32_t joinMs = 1200;
+  bool joining = false;
+  bool connected = false;
+  uint32_t scanDoneAt = 0;
+  uint32_t joinedAt = 0;
+
+  void init() override {}
+  void disconnect() override { joining = connected = false; }
+  void startScan() override { scanDoneAt = SDL_GetTicks() + scanMs; }
+  int scanComplete() override {
+    if (SDL_GetTicks() < scanDoneAt) return kScanRunning;
+    return routerOn ? 1 : 0;
+  }
+  std::string scanSsid(int) override { return kSimSsid; }
+  int scanRssi(int) override { return -55; }
+  void scanDelete() override {}
+  void connect(const std::string&, const std::string&) override {
+    joining = true;
+    joinedAt = SDL_GetTicks() + joinMs;
+  }
+  bool isConnected() override {
+    if (!routerOn) joining = connected = false;
+    if (joining && SDL_GetTicks() >= joinedAt) {
+      joining = false;
+      connected = true;
+    }
+    return connected;
+  }
+  int rssi() override { return -55; }
+  std::string localIp() override { return "192.168.1.50"; }
+  void log(const std::string& message) override { std::printf("%s\n", message.c_str()); }
+};
+
+struct SimWifiClock : WifiClock {
+  uint32_t millis() override { return SDL_GetTicks(); }
+};
+
+SimWifiDriver simWifiDriver;
+SimWifiClock simWifiClock;
+WifiManager simWifi(simWifiDriver, simWifiClock);
+StatusTracker statusTracker;
+bool simSetup = false;  // "Instellen" was tapped: the QR code is shown
+
+void simRetry() {
+  statusTracker.retry();
+  simWifi.retryNow();
+}
+
+void simOpenSetup() { simSetup = true; }
+
+void startWifi() {
+  simWifi.setNetworks({{kSimSsid, "geheim"}});
+  simWifi.begin();
+  statusScreenOnRetry(simRetry);
+  statusScreenOnSetup(simOpenSetup);
+}
+
+void updateStatus() {
+  if (!simSetup) simWifi.update();
+  StatusInput in;
+  in.setupActive = simSetup;
+  in.wifi = simWifi.status();
+  const time_t now = std::time(nullptr);
+  tm local{};
+#ifdef _WIN32
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
+  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B");
+}
+
 void loopOnce() {
   handleEvents();
   updateAircraft();
   updateClock();
   updateWeather();
+  updateStatus();
   runTestSwipe();
   lv_timer_handler();
   if (screenshotPath != nullptr && --framesLeft <= 0) {
@@ -327,6 +414,17 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, 
   liveStartMs = now - static_cast<uint32_t>(age * 1000.0f);
   lastMoveMs = now - kMoveStepMs;  // Show at once
   return 1;
+}
+
+// Called by shell.html: switches the simulated Wi-Fi router on (1) or off (0).
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_router(int on) { simWifiDriver.routerOn = on != 0; }
+
+// Called by shell.html: the user finished the setup on the phone. Wi-Fi
+// starts again, as saveSetup() does on the board.
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_setup_done() {
+  if (!simSetup) return;
+  simSetup = false;
+  simWifi.begin();
 }
 
 // Called by shell.html when live data cannot be loaded: back to the recording.
@@ -378,6 +476,12 @@ int main(int, char**) {
   // Same UI as the firmware.
   navInit();
   radarOnRangeRequest(onRangeRequest);
+#ifndef __EMSCRIPTEN__
+  const char* wifiEnv = std::getenv("SIM_WIFI");
+  if (wifiEnv == nullptr) simWifiDriver.scanMs = simWifiDriver.joinMs = 0;
+  if (wifiEnv != nullptr && std::strcmp(wifiEnv, "off") == 0) simWifiDriver.routerOn = false;
+#endif
+  startWifi();
 
 #ifdef __EMSCRIPTEN__
   emscripten_set_main_loop(loopOnce, 0, 1);

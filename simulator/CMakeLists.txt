@@ -41,12 +41,16 @@ set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/icons.cpp
   ${FIRMWARE_DIR}/src/ui/navigation.cpp
   ${FIRMWARE_DIR}/src/ui/radar_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/setup_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/status_screen.cpp
   ${FIRMWARE_DIR}/src/ui/weather_screen.cpp)
 
 # Data files without Arduino that the simulator uses: the aircraft parser
-# for the fake aircraft source (recording of real data, issue #13).
+# for the fake aircraft source (recording of real data, issue #13) and the
+# Wi-Fi manager with a simulated router for the status screens (#79).
 set(DATA_SOURCES
-  ${FIRMWARE_DIR}/src/data/aircraft_parser.cpp)
+  ${FIRMWARE_DIR}/src/data/aircraft_parser.cpp
+  ${FIRMWARE_DIR}/src/data/wifi_manager.cpp)
 
 add_executable(simulator main.cpp ${UI_SOURCES} ${DATA_SOURCES} ${FONT_SOURCES} ${LVGL_SOURCES})
 
@@ -65,7 +69,7 @@ if(EMSCRIPTEN)
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=33554432
     # shell.html passes live aircraft data to sim_live_data() (#127).
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sim_live_data,_sim_use_recording,_sim_no_aircraft
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sim_live_data,_sim_use_recording,_sim_router,_sim_setup_done,_sim_no_aircraft
     -sEXPORTED_RUNTIME_METHODS=stringToUTF8,lengthBytesUTF8
     --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html)
   set_target_properties(simulator PROPERTIES OUTPUT_NAME index SUFFIX ".html")

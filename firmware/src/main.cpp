@@ -23,7 +23,7 @@
 #include "ui/display.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
-#include "ui/setup_screen.h"
+#include "ui/status_screen.h"
 
 static ArduinoWifiDriver wifiDriver;
 static ArduinoWifiClock wifiClock;
@@ -59,6 +59,7 @@ static void onRangeRequest(int nextRangeKm) {
 
 static SetupPortal setupPortal;
 static bool showSetup = false;
+static StatusTracker statusTracker;
 
 // The result of the first-time setup becomes the first location profile.
 // Coordinates are filled in by resolveCoordinates() once Wi-Fi is up, because
@@ -72,7 +73,30 @@ static void saveSetup(const SetupResult& r) {
   if (profiles.add(p) < 0) Serial.println("Setup: could not save profile");
   wifi.setNetworks(profiles.networks());
   wifi.begin();
-  navShowStatus(false);
+}
+
+// Status screens (#79): setup, "Verbinden met wifi" and "Geen wifi" appear
+// and disappear by themselves, StatusTracker decides which one.
+static void retryWifi() {
+  statusTracker.retry();
+  wifi.retryNow();
+}
+
+static void openSetup() {
+  if (!setupPortal.active()) setupPortal.begin(saveSetup);
+}
+
+static void updateStatus() {
+  StatusInput in;
+  in.setupActive = setupPortal.active();
+  in.wifi = wifi.status();
+  if (timeSync.hasTime()) {
+    const time_t now = time(nullptr);
+    tm local;
+    localtime_r(&now, &local);
+    in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
+  }
+  statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName());
 }
 
 // Looks up the coordinates of profiles that have a postcode but no
@@ -200,18 +224,19 @@ void setup() {
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
   radarOnRangeRequest(onRangeRequest);
-  if (showSetup) {
-    setupPortal.begin(saveSetup);
-    showSetupScreen(navStatusLayer(), setupPortal.apName());
-    navShowStatus(true);
-  }
+  if (showSetup) setupPortal.begin(saveSetup);
+  statusScreenOnRetry(retryWifi);
+  statusScreenOnSetup(openSetup);
+  updateStatus();
   lv_timer_handler();  // Draw the first frame before the backlight comes on.
   displaySetBacklight(100);
   Serial.println("Display ready");
 }
 
 void loop() {
-  wifi.update();
+  // The setup portal runs its own access point; scanning meanwhile would
+  // disturb it. saveSetup() starts Wi-Fi again when the user is done.
+  if (!setupPortal.active()) wifi.update();
   setupPortal.update();
   timeSync.update(wifi.isConnected());
   // The active profile follows the connected network.
@@ -221,6 +246,7 @@ void loop() {
   updateWeather();
   updateAircraft();
   updateClock();
+  updateStatus();
   displayUpdate();
   static uint32_t lastLog = 0;
   if (millis() - lastLog >= 5000) {
