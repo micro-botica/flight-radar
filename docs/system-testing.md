@@ -53,9 +53,27 @@ The portal logic (access point name, QR payload, scan list, validation, HTML esc
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
 | Step 4 and connect | Save | Done page shows, AP stops, radar connects to the chosen Wi-Fi |
 | Survives reboot | Reset the board | It connects without showing the portal |
-| Wrong password | Save a wrong password | Known gap: no way back into setup yet. Erase the NVS namespace `setup` (to be handled with #58 or #78) |
+| Wrong password | Save a wrong password | After three failed attempts `Geen wifi` appears and `Instellen` opens the setup again (#79). Known gap: saving the same network again adds a second profile, and the old one with the wrong password is still tried first. Fix the password on the profile page (radar.local) instead, or erase the NVS namespace `setup`. |
 
 Setup data is stored in NVS namespace `setup` as a temporary measure until the postcode lookup and profile editing land. It is saved as the first location profile (#69).
+
+## Status screens for Wi-Fi (issue #79)
+
+Which screen shows when (setup, `Verbinden met wifi`, `Geen wifi`), the 10 s grace period after a lost connection, the three attempts and all texts are covered by native tests (`status_logic.h`, `test_status.cpp`); `WifiManager::retryNow()` and the countdown to the next attempt by `test_wifi.cpp`. The firmware builds with `pio run`. The screens run in the browser preview against the real `WifiManager` with a simulated router (buttons `Router on`, `Router off`, `Finish setup` under the display). They have not run on the board. The Wi-Fi checks are tracked in #92 (T04), the `Instellen` button in #99 (T05). `Locatie geschat` is not built yet: it needs the IP location from #71.
+
+| Check | How | Expected |
+|---|---|---|
+| Connecting at boot | Reset the board with the router on | `Verbinden met wifi` with the network name and a turning blue arc, then the radar by itself once connected |
+| Turning arc is smooth | Watch the connecting screen | The arc turns evenly (one turn in about 1.6 s), no stutter or flicker of the texts |
+| Short drop shows nothing | Switch the router off and on again within a few seconds | The radar stays on screen if the connection is back within 10 s |
+| Long drop | Switch the router off for 2 minutes | After 10 s `Verbinden met wifi` with `Poging 2 van 3` or `3 van 3`, then `Geen wifi` with the network name, a countdown to the next attempt and `Laatst verbonden om HH:MM` |
+| No flashing between screens | Keep the router off and watch `Geen wifi` for a few minutes | It stays on `Geen wifi`; during an attempt the text reads `Bezig met een nieuwe poging.` |
+| Back by itself | Switch the router on again while `Geen wifi` shows | The screen disappears by itself within the next attempt (at most 60 s) |
+| Opnieuw | Tap `Opnieuw` on `Geen wifi` | `Verbinden met wifi` with `Poging 1 van 3` right away, serial shows `WiFi: retry requested` |
+| Instellen | Tap `Instellen` on `Geen wifi` | The setup QR code appears and access point `Radar-XXXX` starts. The network list on the phone is not empty (a background scan of the Wi-Fi manager may still be running at that moment). After saving on the phone the board connects to the new network. |
+| Touch targets | Tap the two buttons near their edges | Both react, 140 x 48 px each |
+
+Known gap: once `Instellen` is open there is no way back to `Geen wifi` without finishing the setup or a reset.
 
 ## Location profiles (issue #69)
 

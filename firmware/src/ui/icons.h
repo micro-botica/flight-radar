@@ -35,3 +35,13 @@ void iconDrawWeather(lv_draw_ctx_t* ctx, lv_coord_t x, lv_coord_t y, lv_coord_t 
 // iconWeatherSet().
 lv_obj_t* iconWeatherCreate(lv_obj_t* parent, lv_coord_t size, WeatherIcon icon);
 void iconWeatherSet(lv_obj_t* obj, WeatherIcon icon);
+
+// Wi-Fi symbol: three arcs and a dot, drawn in a size x size box.
+//   Connecting: outer arc in Lijn sterk, the rest in Accent.
+//   Off: everything in Fout, crossed out with a diagonal line.
+enum class WifiIcon { Connecting, Off };
+
+void iconDrawWifi(lv_draw_ctx_t* ctx, lv_coord_t x, lv_coord_t y, lv_coord_t size, WifiIcon icon);
+
+// Creates a transparent object of size x size px that draws the Wi-Fi symbol.
+lv_obj_t* iconWifiCreate(lv_obj_t* parent, lv_coord_t size, WifiIcon icon);
