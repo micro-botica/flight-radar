@@ -203,15 +203,15 @@ Every release gets short release notes in Dutch with screenshots and a few GIFs 
 
    This runs the simulator in capture mode (`SIM_CAPTURE`) and writes one PNG per screen (radar, list, clock, weather, no aircraft, the Wi-Fi status screens and the setup QR code) and two GIFs (radar sweep, swiping between screens) to `docs/releases/v0.1.0/`. The aircraft come from the recording and the time is fixed, so the images only change when the UI changes.
 2. Copy [docs/releases/TEMPLATE.md](docs/releases/TEMPLATE.md) to `docs/releases/v0.1.0/notes.md`, replace `vX.Y.Z` with the version and fill in what is new and the known issues.
-3. Open a pull request with the images and the notes and merge it into `main`. The image links in the notes point to the tag, so they only work once the images are on `main` before the tag is made.
-4. Create the release from an up-to-date `main`. The notes come first, GitHub's list of merged pull requests is added below them:
+3. Open a pull request with the images and the notes and merge it into the branch the release is made from: the release branch (`release/vX.Y`) if there is one, otherwise `main`. The image links in the notes point to the tag, so they only work when the images are on that branch before the tag is made. Merge the release branch back into `main` afterwards, as for every fix.
+4. Create the release from the up-to-date release branch, or from `main` if there is no release branch. The notes come first, GitHub's list of merged pull requests is added below them:
 
    ```
-   gh release create v0.1.0 --target main --title "Flight Radar v0.1.0" \
+   gh release create v0.1.0 --target release/v0.1 --title "Flight Radar v0.1.0" \
      --notes-file docs/releases/v0.1.0/notes.md --generate-notes
    ```
 
-   Add `--prerelease` for a version such as `v0.2.0-beta1`. On the website works too: [Draft a new release](https://github.com/micro-botica/flight-radar/releases/new), type the tag, pick `main`, paste the notes, click **Generate release notes** and then **Publish release**.
+   Add `--prerelease` for a version such as `v0.2.0-beta1`. On the website works too: [Draft a new release](https://github.com/micro-botica/flight-radar/releases/new), type the tag, pick the release branch (or `main` if there is none), paste the notes, click **Generate release notes** and then **Publish release**.
 5. After a few minutes the workflow has added the firmware files. To change the notes afterwards: `gh release edit v0.1.0 --notes-file docs/releases/v0.1.0/notes.md` (this replaces the whole text, so paste the generated list back in if you want to keep it).
 
 Versions are `vMAJOR.MINOR.PATCH`: raise the last number for fixes, the middle one for new features and the first one for big changes. We stay on `v0.x` until everything works on the board. A tag such as `v0.2.0-beta1` is meant for testing; tick **Set as a pre-release** for it.
