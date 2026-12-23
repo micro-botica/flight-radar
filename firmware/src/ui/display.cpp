@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <Wire.h>
+#include <driver/spi_master.h>
 #include <esp_heap_caps.h>
 #include <lvgl.h>
 
@@ -24,10 +25,14 @@ constexpr uint8_t kExpanderRegConfig = 0x03;
 constexpr uint8_t kTouchAddress = 0x15;
 constexpr uint8_t kTouchRegFingerCount = 0x02;  // Followed by X and Y.
 
-// The ST7701S is configured over a 3-wire SPI bus, bit-banged through the
-// expander. The pixel data itself goes over the parallel RGB bus below.
+// The ST7701S is configured over a 3-wire SPI bus: 9-bit words, the first
+// bit tells command (0) from data (1). Clock and data are ESP32 pins, driven
+// by the SPI hardware like the Waveshare reference code does; reset and chip
+// select sit on the expander. The pixel data itself goes over the parallel
+// RGB bus below.
 constexpr int8_t kPinLcdSck = 2;
 constexpr int8_t kPinLcdMosi = 1;
+constexpr int kLcdSpiClockHz = 10 * 1000 * 1000;
 
 constexpr int kPinBacklight = 6;
 constexpr int kBacklightChannel = 1;
@@ -144,7 +149,7 @@ const uint8_t kSt7701InitOperations[] = {
     END_WRITE,
 };
 
-Arduino_DataBus* bus = nullptr;
+spi_device_handle_t lcdSpi = nullptr;
 Arduino_ESP32RGBPanel* rgbPanel = nullptr;
 Arduino_RGB_Display* gfx = nullptr;
 
@@ -169,6 +174,93 @@ bool expanderWrite(uint8_t reg, uint8_t value) {
   Wire.write(reg);
   Wire.write(value);
   return Wire.endTransmission() == 0;
+}
+
+// Sets one expander output bit high or low. Read-modify-write, so the other
+// bits stay as they are.
+bool expanderSetBit(int8_t bit, bool high) {
+  uint8_t config = 0;
+  uint8_t output = 0;
+  if (!expanderRead(kExpanderRegConfig, &config) ||
+      !expanderRead(kExpanderRegOutput, &output)) {
+    return false;
+  }
+  const uint8_t mask = 1u << bit;
+  output = high ? (output | mask) : (output & ~mask);
+  bool ok = expanderWrite(kExpanderRegOutput, output);
+  return expanderWrite(kExpanderRegConfig, config & ~mask) && ok;  // Output.
+}
+
+// Sends one 9-bit word to the ST7701S: a command or a data byte.
+bool lcdSend(bool isData, uint8_t value) {
+  spi_transaction_t t = {};
+  t.cmd = isData ? 1 : 0;
+  t.addr = value;
+  return spi_device_polling_transmit(lcdSpi, &t) == ESP_OK;
+}
+
+// Runs the register setup in kSt7701InitOperations (Arduino_GFX batch
+// format) over the hardware SPI bus. The chip stays selected throughout.
+bool lcdRunInit() {
+  spi_bus_config_t busCfg = {};
+  busCfg.mosi_io_num = kPinLcdMosi;
+  busCfg.miso_io_num = -1;
+  busCfg.sclk_io_num = kPinLcdSck;
+  busCfg.quadwp_io_num = -1;
+  busCfg.quadhd_io_num = -1;
+  if (spi_bus_initialize(SPI2_HOST, &busCfg, SPI_DMA_DISABLED) != ESP_OK) return false;
+  spi_device_interface_config_t devCfg = {};
+  devCfg.command_bits = 1;  // Command or data
+  devCfg.address_bits = 8;  // The byte itself
+  devCfg.mode = 0;
+  devCfg.clock_speed_hz = kLcdSpiClockHz;
+  devCfg.spics_io_num = -1;  // Chip select is on the expander
+  devCfg.queue_size = 1;
+  if (spi_bus_add_device(SPI2_HOST, &devCfg, &lcdSpi) != ESP_OK) return false;
+
+  bool ok = true;
+  const size_t len = sizeof(kSt7701InitOperations);
+  for (size_t i = 0; i < len; i++) {
+    switch (kSt7701InitOperations[i]) {
+      case BEGIN_WRITE:
+      case END_WRITE:
+        break;
+      case WRITE_COMMAND_8:
+        ok = lcdSend(false, kSt7701InitOperations[++i]) && ok;
+        break;
+      case WRITE_C8_D8:
+        ok = lcdSend(false, kSt7701InitOperations[++i]) && ok;
+        ok = lcdSend(true, kSt7701InitOperations[++i]) && ok;
+        break;
+      case WRITE_C8_D16:
+        ok = lcdSend(false, kSt7701InitOperations[++i]) && ok;
+        ok = lcdSend(true, kSt7701InitOperations[++i]) && ok;
+        ok = lcdSend(true, kSt7701InitOperations[++i]) && ok;
+        break;
+      case WRITE_BYTES: {
+        const uint8_t n = kSt7701InitOperations[++i];
+        for (uint8_t k = 0; k < n; k++) ok = lcdSend(true, kSt7701InitOperations[++i]) && ok;
+        break;
+      }
+      case DELAY:
+        delay(kSt7701InitOperations[++i]);
+        break;
+      default:
+        Serial.printf("Display: unknown init operation %u\n", kSt7701InitOperations[i]);
+        return false;
+    }
+  }
+  return ok;
+}
+
+// Resets the LCD controller and selects it for the register setup.
+bool lcdResetAndSelect() {
+  bool ok = expanderSetBit(kExpanderLcdCs, true);
+  ok = expanderSetBit(kExpanderLcdReset, false) && ok;
+  delay(10);
+  ok = expanderSetBit(kExpanderLcdReset, true) && ok;
+  delay(120);
+  return expanderSetBit(kExpanderLcdCs, false) && ok;
 }
 
 // Pulses the touch controller reset line, which hangs off the expander.
@@ -221,8 +313,20 @@ void flushToPanel(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* pixels)
 bool displayInit() {
   Wire.begin(kPinI2cSda, kPinI2cScl);
 
-  bus = new Arduino_XCA9554SWSPI(kExpanderLcdReset, kExpanderLcdCs, kPinLcdSck,
-                                 kPinLcdMosi, &Wire, kExpanderAddress);
+  // Arduino_GFX's own buses do not fit this board: Arduino_XCA9554SWSPI
+  // drives clock and data through the expander too, and with the bit-banged
+  // Arduino_SWSPI the panel missed commands (wrong colors or no picture). The
+  // register setup therefore runs here, before the RGB panel starts.
+  if (!lcdResetAndSelect()) {
+    Serial.println("Display: I/O expander not responding");
+    return false;
+  }
+  const bool initOk = lcdRunInit();
+  expanderSetBit(kExpanderLcdCs, true);  // Register setup done: deselect.
+  if (!initOk) {
+    Serial.println("Display: panel register setup failed");
+    return false;
+  }
 
   // Pin order: DE, VSYNC, HSYNC, PCLK, R0-R4, G0-G5, B0-B4.
   rgbPanel = new Arduino_ESP32RGBPanel(
@@ -241,8 +345,8 @@ bool displayInit() {
 
   gfx = new Arduino_RGB_Display(
       kDisplayWidth, kDisplayHeight, rgbPanel, 0 /* rotation */,
-      true /* auto_flush */, bus, GFX_NOT_DEFINED /* RST, done by the bus */,
-      kSt7701InitOperations, sizeof(kSt7701InitOperations));
+      true /* auto_flush */, nullptr /* bus: register setup done above */,
+      GFX_NOT_DEFINED /* RST, done above */, nullptr, 0);
 
   if (!gfx->begin()) {
     Serial.println("Display: panel init failed");

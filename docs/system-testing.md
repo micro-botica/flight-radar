@@ -281,4 +281,10 @@ The simulator builds and runs natively on Linux (SDL2, screenshot checked). The 
 
 ## Display and touch
 
-No open checks yet. Add a section when a display or touch issue needs the board.
+### Panel setup over hardware SPI (issue #149)
+
+The ST7701S panel gets its register setup over the ESP32 SPI hardware (GPIO 2 clock, GPIO 1 data), with reset and chip select on the I/O expander. Verified on the board with a test build: a test image of red, green, blue and white stripes showed the right colors, stable over several resets, and the setup screen shows the Wi-Fi QR code. Still to check with the next release, in T01 (#115):
+
+| Check | How | Expected |
+|---|---|---|
+| Picture after flashing the release | Flash `-full.bin` of the next beta and press RESET a few times | The QR code appears every time, no black screen and no wrong colors |
