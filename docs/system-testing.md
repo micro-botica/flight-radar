@@ -338,6 +338,16 @@ The simulator builds and runs natively on Linux (SDL2, screenshot checked). The 
 
 ## Display and touch
 
+### Picture shifting sideways (issue #173)
+
+The panel reads its frame buffer from PSRAM about 44 times a second. The LVGL draw buffers now sit in internal RAM (2 x 20 lines) and the pixel clock is 12 MHz instead of 16 MHz, so the panel gets its pixels in time. Before this the picture jumped to the right and came back in on the left, on the clock and weather screens and on the radar before the first aircraft arrived. Verified on the board by Mick on 23 December 2026: radar after startup, clock and weather no longer shift. Free internal heap after the first aircraft fetch went from about 195 kB to about 150 kB. Still to check in T02 (#102):
+
+| Check | How | Expected |
+|---|---|---|
+| No shift over a longer time | Leave the board on the clock and weather screens for an hour, swipe now and then | The picture never jumps sideways |
+| No shift with many aircraft | Range 80 km, many aircraft and the sweep running | The picture stays in place, no stripes |
+| Memory stays enough | Watch `free heap` in the serial log for an hour | It stays well above 50 kB and the board does not restart |
+
 ### Panel setup over hardware SPI (issue #149)
 
 The ST7701S panel gets its register setup over the ESP32 SPI hardware (GPIO 2 clock, GPIO 1 data), with reset and chip select on the I/O expander. Verified on the board with a test build: a test image of red, green, blue and white stripes showed the right colors, stable over several resets, and the setup screen shows the Wi-Fi QR code. Still to check with the next release, in T01 (#115):
