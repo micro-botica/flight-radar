@@ -76,6 +76,10 @@ void timedFlush(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* pixels) {
   copyUs += esp_timer_get_time() - start;
 }
 
+// Goes into the report. During a measurement nothing is sent over serial,
+// because that can wait for the computer and would count as a slow frame.
+bool measuring = false;
+
 void note(const char* format, ...) {
   char line[160];
   va_list args;
@@ -84,7 +88,7 @@ void note(const char* format, ...) {
   va_end(args);
   notes += line;
   notes += '\n';
-  Serial.println(line);
+  if (!measuring) Serial.println(line);
 }
 
 void showText(const char* title, const char* text) {
@@ -179,6 +183,7 @@ void play(const Pass& pass, bool fixedSteps, Result& r) {
   lv_refr_now(nullptr);  // The first picture is not measured
   if (pass.extra == Extra::WifiConnect) wifiStart();
 
+  measuring = true;
   const int64_t begin = esp_timer_get_time();
   for (int i = 1;; i++) {
     if (fixedSteps) {
@@ -212,6 +217,7 @@ void play(const Pass& pass, bool fixedSteps, Result& r) {
     }
   }
   r.playUs += esp_timer_get_time() - begin;
+  measuring = false;
   sceneEnd();
   if (pass.extra == Extra::WifiConnect) wifiStop();
 }
@@ -266,19 +272,29 @@ void printReport() {
   Serial.println("===== REPORT END =====");
 }
 
+// What was seen at the last power-on. Kept through a reset, because opening
+// the serial monitor can reset the board.
+struct PowerOn {
+  uint32_t marker;
+  uint32_t programMs, displayMs, pictureMs;
+  char clock[64];
+};
+constexpr uint32_t kPowerOnMarker = 0xF11687AD;
+RTC_NOINIT_ATTR PowerOn powerOn;
+
 // The clock chip (PCF85063) has one byte of memory that is free to use. It
 // survives only when the chip keeps its power.
-void checkClockChip() {
+void checkClockChip(char* out, size_t size) {
   constexpr uint8_t kAddress = 0x51, kRamByte = 0x03, kMarker = 0xA5;
   Wire.beginTransmission(kAddress);
   Wire.write(kRamByte);
   if (Wire.endTransmission() != 0 || Wire.requestFrom(kAddress, static_cast<uint8_t>(2)) != 2) {
-    note("Clock chip: no answer");
+    snprintf(out, size, "no answer");
     return;
   }
   const uint8_t ram = Wire.read(), seconds = Wire.read();
-  note("Clock chip: kept power since the last run of this test: %s, oscillator stopped: %s",
-       ram == kMarker ? "yes" : "no", seconds & 0x80 ? "yes" : "no");
+  snprintf(out, size, "%s, stop flag %s", ram == kMarker ? "kept running without power" : "lost power or first run",
+           seconds & 0x80 ? "set" : "clear");
   Wire.beginTransmission(kAddress);
   Wire.write(kRamByte);
   Wire.write(kMarker);
@@ -288,30 +304,36 @@ void checkClockChip() {
 }  // namespace
 
 void setup() {
-  // Time since power-on, bootloader included. Only right after a power-on:
-  // this counter keeps running through a reset.
-  const uint64_t atSetup = esp_rtc_get_time_us();
-  const bool powerOn = esp_reset_reason() == ESP_RST_POWERON;
+  // Time since power-on, bootloader included. This counter keeps running
+  // through a reset, so it only says something right after a power-on.
+  const uint32_t programMs = esp_rtc_get_time_us() / 1000;
+  const bool isPowerOn = esp_reset_reason() == ESP_RST_POWERON;
   Serial.begin(115200);
   const bool ok = displayInit();
-  const uint64_t atDisplay = esp_rtc_get_time_us();
+  const uint32_t displayMs = esp_rtc_get_time_us() / 1000;
   if (ok) {
     showText("Flight Radar", "Testprogramma opstartanimatie");
     displaySetBacklight(100);
   }
-  const uint64_t atPicture = esp_rtc_get_time_us();
+  if (isPowerOn) {
+    powerOn = {kPowerOnMarker, programMs, displayMs, static_cast<uint32_t>(esp_rtc_get_time_us() / 1000), ""};
+    checkClockChip(powerOn.clock, sizeof(powerOn.clock));
+  }
 
   delay(2500);  // Time for the serial monitor to connect
   note("Startup animation test, built " __DATE__ " " __TIME__);
-  note("Started by: %s", powerOn ? "power-on" : "reset (start times below are not valid)");
-  note("Start of the program: %lu ms, display ready: %lu ms, first picture and light: %lu ms",
-       static_cast<unsigned long>(atSetup / 1000), static_cast<unsigned long>(atDisplay / 1000),
-       static_cast<unsigned long>(atPicture / 1000));
+  if (powerOn.marker == kPowerOnMarker) {
+    note("Last power-on: program after %lu ms, display ready %lu ms, first picture and light %lu ms",
+         static_cast<unsigned long>(powerOn.programMs), static_cast<unsigned long>(powerOn.displayMs),
+         static_cast<unsigned long>(powerOn.pictureMs));
+    note("Clock chip at the last power-on: %s", powerOn.clock);
+  } else {
+    note("No power-on seen yet: unplug the board for a minute and plug it in again");
+  }
   if (!ok) {
     note("Display setup failed, stopping");
     return;
   }
-  checkClockChip();
 
   sceneBuffer = static_cast<lv_color_t*>(heap_caps_malloc(kSceneBufferBytes, MALLOC_CAP_SPIRAM));
   spriteBuffer = static_cast<uint8_t*>(heap_caps_malloc(kSpriteBufferBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));

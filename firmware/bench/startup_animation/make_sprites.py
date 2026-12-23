@@ -99,7 +99,7 @@ def size_at(s):
 def used_images():
     used = set()
     t = 0.395
-    while t <= 2.72:
+    while t <= 2.7:
         s = distance(t)
         used.add((size_at(s), int(math.floor(heading_at(s) / 5 + 0.5)) % 72))
         t += 0.0005
