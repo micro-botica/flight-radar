@@ -19,6 +19,7 @@ int main() {
   runListTests();
   runLocationTests();
   runFetchHealthTests();
+  runBackgroundTests();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

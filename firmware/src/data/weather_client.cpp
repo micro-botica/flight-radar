@@ -1,8 +1,9 @@
 #include "weather_client.h"
 
 #include <Arduino.h>
-#include <HTTPClient.h>
-#include <WiFiClientSecure.h>
+
+#include "data/background_fetcher.h"
+#include "data/https_get.h"
 
 void WeatherClient::setState(fetchhealth::State state, uint32_t now) {
   if (health_.set(state, now)) {
@@ -20,6 +21,8 @@ void WeatherClient::update(bool wifiConnected, bool hasLocation, float lat, floa
                   (unsigned long)(weathercore::kStaleMs / 60000));
     if (callback_) callback_(weather_);
   }
+  applyResult(lat, lon);
+  if (fetcher_.busy(bgjobs::Kind::Weather)) return;  // The answer is not in yet
   if (!hasLocation) {
     setState(fetchhealth::State::Idle, now);
     return;
@@ -29,50 +32,53 @@ void WeatherClient::update(bool wifiConnected, bool hasLocation, float lat, floa
     return;
   }
   if (!schedule_.due(now, lat, lon)) return;
-  uint32_t retryAfterMs = 0;
-  const fetchhealth::State result = fetch(lat, lon, retryAfterMs);
-  schedule_.fetched(millis(), lat, lon, result, retryAfterMs, esp_random());
-  setState(result, millis());
-  if (result == fetchhealth::State::Ok) {
-    Serial.printf("Weather: %.1f C, code %d, wind %s %d Bft, rain %d%%\n",
-                  weather_.temperatureC, weather_.weatherCode,
-                  weather::windDirectionText(weather_.windDirectionDeg),
-                  weather::beaufort(weather_.windSpeedMs), weather_.precipitationChance);
-    if (callback_) callback_(weather_);
-  } else {
-    Serial.printf("Weather: fetch failed (%s), retry in %lu s\n",
-                  fetchhealth::stateName(result), (unsigned long)(schedule_.waitMs() / 1000));
-  }
+  fetcher_.requestWeather(lat, lon);
 }
 
-fetchhealth::State WeatherClient::fetch(float lat, float lon, uint32_t& retryAfterMs) {
-  // Public forecast data and nothing secret is sent, so the certificate is
-  // not pinned (same as the postcode lookup).
-  WiFiClientSecure client;
-  client.setInsecure();
-  HTTPClient http;
-  http.setTimeout(8000);
+// Applies an answer from the background task. `lat` and `lon` are where the
+// weather is needed now: an answer for a place that is no longer active is
+// not shown, but it still counts for the schedule, which then asks for the
+// new place.
+void WeatherClient::applyResult(float lat, float lon) {
+  BackgroundFetcher::WeatherResult r;
+  if (!fetcher_.takeWeather(r)) return;
+  const uint32_t now = millis();
+  schedule_.fetched(now, r.lat, r.lon, r.state, r.retryAfterMs, esp_random());
+  setState(r.state, now);
+  if (r.state != fetchhealth::State::Ok) {
+    Serial.printf("Weather: fetch failed (%s), retry in %lu s\n", fetchhealth::stateName(r.state),
+                  (unsigned long)(schedule_.waitMs() / 1000));
+    return;
+  }
+  if (!weathercore::samePlace(lat, lon, r.lat, r.lon)) {
+    Serial.println("Weather: location changed during the fetch, answer dropped");
+    return;
+  }
+  weather_ = r.weather;
+  Serial.printf("Weather: %.1f C, code %d, wind %s %d Bft, rain %d%%\n", weather_.temperatureC,
+                weather_.weatherCode, weather::windDirectionText(weather_.windDirectionDeg),
+                weather::beaufort(weather_.windSpeedMs), weather_.precipitationChance);
+  if (callback_) callback_(weather_);
+}
+
+fetchhealth::State fetchWeather(float lat, float lon, Weather& out, uint32_t& retryAfterMs) {
+  HttpsGet request(32 * 1024);  // The answer is a few kB
   const char* headers[] = {"Retry-After"};
-  http.collectHeaders(headers, 1);
-  const String url = String("https://") + weathercore::kHost +
-                     weathercore::requestPath(lat, lon).c_str();
-  if (!http.begin(client, url)) return fetchhealth::State::Unreachable;
-  const int code = http.GET();
+  request.collectHeaders(headers, 1);
+  const int code = request.get(weathercore::kHost, weathercore::requestPath(lat, lon).c_str());
   bool dataOk = false;
   if (code == HTTP_CODE_OK) {
-    // Parse into a copy: a broken answer must not wipe the last good weather.
-    Weather fresh = weather_;
-    const String body = http.getString();
-    dataOk = weathercore::parseResponse(body.c_str(), fresh) == weathercore::Result::Ok;
+    // Parse into a copy: a broken answer must not change `out`.
+    Weather fresh;
+    dataOk = weathercore::parseResponse(request.body(), fresh) == weathercore::Result::Ok;
     if (dataOk) {
-      weather_ = fresh;
+      out = fresh;
     } else {
       Serial.println("Weather: could not read the answer");
     }
   } else {
-    Serial.printf("Weather: HTTP %d\n", code);
-    if (code == 429) retryAfterMs = fetchhealth::parseRetryAfterMs(http.header("Retry-After").c_str());
+    Serial.printf("Weather: HTTP %d after %lu ms\n", code, (unsigned long)request.elapsedMs());
+    if (code == 429) retryAfterMs = fetchhealth::parseRetryAfterMs(request.header("Retry-After").c_str());
   }
-  http.end();
   return fetchhealth::classify(code, dataOk);
 }

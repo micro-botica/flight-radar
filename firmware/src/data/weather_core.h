@@ -168,6 +168,12 @@ inline Result parseResponse(const std::string& json, Weather& out) {
 // kMinGapMs and never while rate limited.
 constexpr fetchhealth::Policy kPolicy = {kIntervalMs, kRetryMinMs, kIntervalMs, kMinGapMs};
 
+// About 1 km: smaller changes are rounding of the same postcode. Also used to
+// drop an answer that arrives after the location changed (issue #190).
+inline bool samePlace(float latA, float lonA, float latB, float lonB) {
+  return fabsf(latA - latB) <= 0.01f && fabsf(lonA - lonB) <= 0.01f;
+}
+
 class Schedule {
  public:
   bool due(uint32_t now, float lat, float lon) const {
@@ -186,10 +192,7 @@ class Schedule {
   uint32_t retryInMs(uint32_t now) const { return schedule_.retryInMs(now); }
 
  private:
-  // About 1 km: smaller changes are rounding of the same postcode.
-  bool movedFrom(float lat, float lon) const {
-    return fabsf(lat - lat_) > 0.01f || fabsf(lon - lon_) > 0.01f;
-  }
+  bool movedFrom(float lat, float lon) const { return !samePlace(lat, lon, lat_, lon_); }
 
   fetchhealth::Schedule schedule_{kPolicy};
   bool started_ = false;

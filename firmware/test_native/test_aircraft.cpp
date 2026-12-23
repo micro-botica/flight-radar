@@ -174,7 +174,7 @@ static void testAircraftFetch() {
   CHECK(s.due(5000 + kRetryBaseMs, 52.4f, 4.8f, 40));
   CHECK(s.retryInMs(5000 + 4000) == kRetryBaseMs - 4000);
   s.fetched(20000, 52.4f, 4.8f, 40, State::ServerError);
-  CHECK(s.waitMs() == 2 * kRetryBaseMs);  // Backoff doubles
+  CHECK(s.waitMs() == 30000);  // Second step (style guide version 6)
   // Rate limited: a new place does not get around the wait.
   s.fetched(30000, 52.4f, 4.8f, 40, State::RateLimited, 120000);
   CHECK(s.waitMs() == 120000);
@@ -184,6 +184,26 @@ static void testAircraftFetch() {
   s.fetched(0xFFFFF000u, 52.4f, 4.8f, 40, State::Ok);
   CHECK(!s.due(0x00000100u, 52.4f, 4.8f, 40));
   CHECK(s.due(0xFFFFF000u + kIntervalMs, 52.4f, 4.8f, 40));
+
+  // Retries: 10 s, 30 s, 60 s and then every 2 minutes, without jitter;
+  // a success starts again at 10 s.
+  {
+    Schedule r;
+    uint32_t t = 0;
+    const uint32_t expected[] = {10000, 30000, 60000, 120000, 120000, 120000};
+    for (uint32_t want : expected) {
+      r.fetched(t, 52.4f, 4.8f, 40, State::Unreachable, 0, 0xFFFFFFFFu);
+      CHECK(r.waitMs() == want);
+      t += r.waitMs();
+    }
+    r.fetched(t, 52.4f, 4.8f, 40, State::Ok);
+    CHECK(r.waitMs() == kIntervalMs);
+    r.fetched(t + kIntervalMs, 52.4f, 4.8f, 40, State::BadData, 0, 12345);
+    CHECK(r.waitMs() == 10000);
+    // 429 waits at least a minute, also at the first step.
+    r.fetched(t + 30000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);
+    CHECK(r.waitMs() == fetchhealth::kRateLimitMinMs);
+  }
 
   // The radar may say "Geen vliegtuigen in bereik" only with a list and
   // while fetching works.

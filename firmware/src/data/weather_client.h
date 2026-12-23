@@ -5,16 +5,24 @@
 #include "data/weather_core.h"
 #include "model/weather.h"
 
+class BackgroundFetcher;
+
 // Fetches the weather for the active location from Open-Meteo: right away
 // for a new location, then every 15 minutes, with an exponential backoff
 // after a failure (issue #14). The last good weather stays available when a
 // fetch fails, for at most weathercore::kStaleMs; then it is cleared.
+//
+// The request itself runs in the background task (issue #190): update()
+// only decides when to ask and applies the answer when it is in, so it
+// never waits for the network.
 class WeatherClient {
  public:
   using ChangeCallback = std::function<void(const Weather& weather)>;
 
+  explicit WeatherClient(BackgroundFetcher& fetcher) : fetcher_(fetcher) {}
+
   // Call from loop(). hasLocation is false while the active profile has no
-  // coordinates yet. A fetch blocks for up to a few seconds.
+  // coordinates yet. Returns at once.
   void update(bool wifiConnected, bool hasLocation, float lat, float lon);
 
   // Last successfully fetched weather (valid == false before the first one).
@@ -29,11 +37,17 @@ class WeatherClient {
   uint32_t retryInMs(uint32_t now) const { return schedule_.retryInMs(now); }
 
  private:
-  fetchhealth::State fetch(float lat, float lon, uint32_t& retryAfterMs);
   void setState(fetchhealth::State state, uint32_t now);
+  void applyResult(float lat, float lon);
 
+  BackgroundFetcher& fetcher_;
   Weather weather_;
   fetchhealth::Health health_;
   weathercore::Schedule schedule_;
   ChangeCallback callback_;
 };
+
+// One request to Open-Meteo. Runs in the background task and takes at most
+// fetchbudget::kAttemptMs. On Ok `out` holds the new weather; otherwise it
+// is left alone. `retryAfterMs` is set on a 429 with a Retry-After header.
+fetchhealth::State fetchWeather(float lat, float lon, Weather& out, uint32_t& retryAfterMs);

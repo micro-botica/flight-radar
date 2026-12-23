@@ -1,27 +1,15 @@
 #include "ip_location.h"
 
-#include <Arduino.h>
-#include <HTTPClient.h>
-#include <WiFiClientSecure.h>
+#include "data/https_get.h"
 
 bool fetchIpLocation(float& lat, float& lon) {
-  // Nothing secret is sent and the answer is only an estimate, so the
-  // certificate is not pinned (no CA bundle to maintain on the device).
-  WiFiClientSecure client;
-  client.setInsecure();
-  HTTPClient http;
-  http.setTimeout(8000);
-  String url = String("https://") + iplocation::kHost + iplocation::kPath;
-  if (!http.begin(client, url)) return false;
-  int code = http.GET();
-  bool ok = false;
-  if (code == HTTP_CODE_OK) {
-    String body = http.getString();
-    ok = iplocation::parseResponse(body.c_str(), lat, lon);
-    if (!ok) Serial.println("IP location: unusable answer");
-  } else {
-    Serial.printf("IP location: HTTP %d\n", code);
+  HttpsGet request(16 * 1024);  // The answer is well under 2 kB
+  const int code = request.get(iplocation::kHost, iplocation::kPath);
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("IP location: HTTP %d after %lu ms\n", code, (unsigned long)request.elapsedMs());
+    return false;
   }
-  http.end();
+  const bool ok = iplocation::parseResponse(request.body(), lat, lon);
+  if (!ok) Serial.println("IP location: unusable answer");
   return ok;
 }

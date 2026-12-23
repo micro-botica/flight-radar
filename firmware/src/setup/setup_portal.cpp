@@ -14,6 +14,11 @@ static WebServer server(80);
 static std::vector<PortalNetwork> lastScan;
 static SetupResult pending;
 static bool finished = false;
+// When the done page was sent; the portal closes kCloseDelayMs later.
+static uint32_t finishedAt = 0;
+// Time for the phone to receive the done page before the access point goes.
+// Waited for without blocking, so the screen keeps animating (#190).
+static constexpr uint32_t kCloseDelayMs = 500;
 
 void SetupPortal::begin(DoneCallback onDone) {
   onDone_ = onDone;
@@ -84,6 +89,7 @@ void SetupPortal::handleSave() {
   server.send(200, "text/html", portal::donePage(clean.ssid).c_str());
   pending = clean;
   finished = true;  // acted on in update(), after the response went out
+  finishedAt = millis();
 }
 
 void SetupPortal::handleRedirect() {
@@ -98,9 +104,8 @@ void SetupPortal::update() {
   if (!active_) return;
   dns.processNextRequest();
   server.handleClient();
-  if (finished) {
+  if (finished && millis() - finishedAt >= kCloseDelayMs) {
     finished = false;
-    delay(500);  // let the phone receive the done page
     server.stop();
     dns.stop();
     WiFi.softAPdisconnect(true);
