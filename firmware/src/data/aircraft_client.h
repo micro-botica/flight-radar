@@ -5,8 +5,13 @@
 
 #include "data/aircraft_fetch_core.h"
 #include "data/aircraft_parser.h"
+#include "data/fetch_health.h"
 
-// Fetches the aircraft around the active location from adsb.lol every 10 s.
+// Fetches the aircraft around the active location from adsb.fi every 10 s
+// (aircraftfetch::kIntervalMs). After a failure it backs off exponentially;
+// on HTTP 429, or when a server reports a used-up quota in x-ratelimit-*
+// headers (adsb.lol does, adsb.fi sends none), it waits for Retry-After or the
+// quota reset (issue #14).
 //
 // The HTTPS request blocks for a second or more, so it runs in its own
 // FreeRTOS task and the UI loop never waits for it. The loop tells the client
@@ -26,9 +31,21 @@ class AircraftClient {
   // since the last call; returns false otherwise (out is left alone).
   bool takeList(AircraftList& out);
 
+  // What the client is doing, for the radar and a future "Geen gegevens"
+  // message (#174): the state of the last attempt, the time until the next
+  // try and the quota of the last answer (-1 when not reported).
+  struct Status {
+    fetchhealth::State state = fetchhealth::State::Idle;
+    uint32_t retryInMs = 0;
+    long quotaLimit = -1;
+    long quotaRemaining = -1;
+  };
+  Status status();
+
  private:
   struct Target {
     bool active = false;
+    bool wifi = false;
     float lat = 0.0f;
     float lon = 0.0f;
     int rangeKm = 0;
@@ -36,7 +53,9 @@ class AircraftClient {
 
   static void taskMain(void* self);
   void run();
-  bool fetch(const Target& target, AircraftList& out);
+  fetchhealth::State fetch(const Target& target, AircraftList& out, uint32_t& retryAfterMs,
+                           fetchhealth::Quota& quota);
+  void setState(fetchhealth::State state, uint32_t now);
 
   SemaphoreHandle_t lock_ = nullptr;
   Target target_;              // Written by loop(), read by the task
@@ -44,4 +63,6 @@ class AircraftClient {
   bool hasNew_ = false;
   AircraftList work_;          // Only used by the task
   aircraftfetch::Schedule schedule_;  // Only used by the task
+  fetchhealth::Health health_;        // Written by the task, read under lock_
+  fetchhealth::Quota quota_;          // Written by the task, read under lock_
 };

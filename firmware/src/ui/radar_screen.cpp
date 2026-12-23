@@ -5,6 +5,7 @@
 
 #include "icons.h"
 #include "lv_util.h"
+#include "radar_edge_logic.h"
 #include "radar_logic.h"
 #include "sweep_logic.h"
 #include "theme.h"
@@ -85,6 +86,16 @@ lv_obj_t* homeDot = nullptr;
 lv_obj_t* estimatedPill = nullptr;
 lv_obj_t* noticeCard = nullptr;
 lv_obj_t* noticeTitle = nullptr;
+
+// Edge info (style guide, "Radarscherm"): the aircraft count top left (a
+// moon at night) and the time top right, each centered in a 60 x 24 px box.
+// The objects are only touched when their text or mode changes, so the
+// screen stays still between updates.
+lv_obj_t* countIcon = nullptr;
+lv_obj_t* moonIcon = nullptr;
+lv_obj_t* countLabel = nullptr;
+lv_obj_t* timeLabel = nullptr;
+char timeText[8] = "--:--";
 
 // The radar is only decoration: nothing on it may take touches away from the
 // screen, which handles the swipe gestures.
@@ -564,6 +575,84 @@ void createLocationEstimated(lv_obj_t* parent) {
   updateLocationNotice();
 }
 
+// Draws the moon: a disc with a smaller disc in the night background cut
+// out at the top right, so a crescent stays at the bottom left.
+void drawMoon(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_target(e);
+  lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  lv_draw_rect_dsc_t dsc;
+  lv_draw_rect_dsc_init(&dsc);
+  dsc.radius = LV_RADIUS_CIRCLE;
+  dsc.bg_opa = LV_OPA_COVER;
+  dsc.bg_color = theme::color(theme::kNightMuted);
+  const lv_area_t disc = {static_cast<lv_coord_t>(area.x1 + 1), static_cast<lv_coord_t>(area.y1 + 1),
+                          static_cast<lv_coord_t>(area.x2 - 1), static_cast<lv_coord_t>(area.y2 - 1)};
+  lv_draw_rect(ctx, &dsc, &disc);
+  dsc.bg_color = theme::color(theme::kNightBackground);
+  const lv_area_t cut = {static_cast<lv_coord_t>(disc.x1 + 5), static_cast<lv_coord_t>(disc.y1 - 4),
+                         static_cast<lv_coord_t>(disc.x2 + 3), static_cast<lv_coord_t>(disc.y2 - 6)};
+  lv_draw_rect(ctx, &dsc, &cut);
+}
+
+lv_obj_t* createCornerLabel(lv_obj_t* parent) {
+  lv_obj_t* label = lv_label_create(parent);
+  lv_obj_set_style_text_font(label, theme::kFontCorner, 0);
+  lv_obj_set_style_text_color(label, theme::color(theme::kText2), 0);
+  passTouches(label);
+  return label;
+}
+
+void createEdgeInfo(lv_obj_t* parent) {
+  countIcon = iconAircraftCreate(parent, theme::kIconSize, 0.0f, theme::color(theme::kText2));
+  moonIcon = lv_obj_create(parent);
+  lv_obj_remove_style_all(moonIcon);
+  lv_obj_set_size(moonIcon, theme::kIconSize, theme::kIconSize);
+  lv_obj_add_event_cb(moonIcon, drawMoon, LV_EVENT_DRAW_MAIN, nullptr);
+  passTouches(moonIcon);
+  lv_obj_add_flag(moonIcon, LV_OBJ_FLAG_HIDDEN);
+  countLabel = createCornerLabel(parent);
+  lv_label_set_text(countLabel, "");
+
+  // The time is centered in its box with a fixed width, so a new minute only
+  // redraws this small label.
+  timeLabel = createCornerLabel(parent);
+  lv_obj_set_width(timeLabel, theme::kCornerBoxWidth);
+  lv_obj_set_style_text_align(timeLabel, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_pos(timeLabel, theme::kTimeBoxX,
+                 radarCornerTop(theme::kCornerBoxY, theme::kCornerBoxHeight,
+                                lv_font_get_line_height(theme::kFontCorner)));
+  lv_label_set_text(timeLabel, timeText);
+}
+
+// Shows the count (or the moon) and the time for the current data and mode.
+// Positions only change when the width of the count changes.
+void updateEdgeInfo() {
+  if (countLabel == nullptr) return;  // Not created yet
+  const bool night = labelMode == RadarLabelMode::Night;
+  ui::setHidden(countIcon, night);
+  ui::setHidden(countLabel, night);
+  ui::setHidden(moonIcon, !night);
+  ui::setTextColor(timeLabel, theme::color(night ? theme::kNightText : theme::kText2));
+  ui::setText(timeLabel, timeText);
+
+  char buf[8];
+  radarFormatCount(hasData || shownCount > 0, shownCount, buf, sizeof(buf));
+  ui::setText(countLabel, buf);
+  lv_point_t size;
+  lv_txt_get_size(&size, night ? "" : buf, theme::kFontCorner, 0, 0, LV_COORD_MAX,
+                  LV_TEXT_FLAG_NONE);
+  const RadarCornerLayout layout = radarCornerLayout(theme::kCornerBoxWidth, theme::kIconSize,
+                                                     theme::kIconGap, night ? 0 : size.x);
+  const int iconY = radarCornerTop(theme::kCornerBoxY, theme::kCornerBoxHeight, theme::kIconSize);
+  lv_obj_t* icon = night ? moonIcon : countIcon;
+  lv_obj_set_pos(icon, theme::kCountBoxX + layout.iconX, iconY);
+  lv_obj_set_pos(countLabel, theme::kCountBoxX + layout.textX,
+                 radarCornerTop(theme::kCornerBoxY, theme::kCornerBoxHeight,
+                                lv_font_get_line_height(theme::kFontCorner)));
+}
+
 void hide(lv_obj_t* obj) { lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN); }
 
 void show(lv_obj_t* obj) { lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN); }
@@ -610,6 +699,7 @@ void updateAircraft() {
                                    obstacleCount, hints, blips, kRadarMaxAircraft);
   shownCount = n;
   updateNoAircraft();
+  updateEdgeInfo();
   lastLabelCount = 0;
   for (int i = 0; i < n && lastLabelCount < kRadarMaxLabels; i++) {
     if (!blips[i].labeled) continue;
@@ -665,6 +755,7 @@ void radarCreate(lv_obj_t* screen) {
   createNorth(radarLayer(RadarLayer::EdgeInfo));
   createNoAircraft(radarLayer(RadarLayer::EdgeInfo));
   createLocationEstimated(radarLayer(RadarLayer::EdgeInfo));
+  createEdgeInfo(radarLayer(RadarLayer::EdgeInfo));
   createAircraftPool();
   updateAircraft();
 }
@@ -693,6 +784,7 @@ void radarSetAircraft(const Aircraft* list, int count) {
 void radarSetHasData(bool value) {
   hasData = value;
   updateNoAircraft();
+  updateEdgeInfo();
   updateLocationNotice();
 }
 
@@ -724,4 +816,9 @@ int radarRingLabelAreas(RadarRect* out, int max) {
     out[count++] = {area.x1, area.y1, area.x2, area.y2};
   }
   return count;
+}
+
+void radarSetClock(const ClockData& data) {
+  clocklogic::formatTime(data, timeText, sizeof(timeText));
+  if (timeLabel != nullptr) ui::setText(timeLabel, timeText);
 }

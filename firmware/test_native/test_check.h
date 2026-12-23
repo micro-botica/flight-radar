@@ -25,3 +25,4 @@ void runAircraftTests();  // test_aircraft.cpp
 void runStatusTests();  // test_status.cpp
 void runListTests();  // test_list.cpp
 void runLocationTests();  // test_location.cpp
+void runFetchHealthTests();  // test_fetch_health.cpp

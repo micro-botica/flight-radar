@@ -39,15 +39,17 @@ Logic is covered by mock tests (#94). The checks below need a real radio and rou
 
 ## First-time setup via phone (issues #24, #99)
 
-The portal logic (access point name, QR payload, scan list, validation, HTML escaping) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
+The portal logic (access point name, QR payload, scan list, validation, HTML escaping, access point address and the list of connectivity check URLs) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
 
 | Check | How | Expected |
 |---|---|---|
 | Firmware builds | `cd firmware && pio run` without `include/secrets.h` | Build succeeds (LVGL QR code enabled, `Preferences`, `WebServer`, `DNSServer` found) |
 | Access point starts | Flash a board with no saved setup and no `secrets.h`. | Access point `Radar-XXXX` (last 2 MAC bytes) appears, open network |
-| QR code and name | Look at the display | QR code and the text `Wi-Fi: Radar-XXXX` are readable |
+| QR code and name | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX` and `Then open 4.3.2.1` are readable |
 | QR joins the network | Scan the QR with iOS and Android camera | Phone joins `Radar-XXXX` |
-| Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically on iOS and Android. If not, `192.168.4.1` works. |
+| Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/` (#160) |
+| Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically (or a "Sign in to network" notification appears) on iOS and Android (#160). If not, browsing to `http://4.3.2.1` works. |
+| Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
 | Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates |
 | Step 2 password | Type a password, toggle show | Text and dots toggle |
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
@@ -224,6 +226,20 @@ The rules are covered by native tests in `radar_logic.h`: when the message shows
 | Swipes | Start a swipe on the message or the button | The swipe works as anywhere else on the radar; a plain tap on the button changes the range |
 | Back to the profile range | Switch to another location profile | The radar uses that profile's range again |
 
+## Edge info on the radar (issue #80)
+
+Top left on the radar shows the number of aircraft on the radar: a 16 px aircraft icon and the number, centered together in a 60 x 24 px box at (65, 83). Top right shows the time ("14:32") in a 60 x 24 px box at (355, 83). Both are Space Grotesk 500 20 px in Tekst 2 (style guide, "Radarscherm"). The count is the number of aircraft drawn on the radar, so aircraft on the ground are not counted; it reads "-" until the first data for the current place and range has arrived, and "99+" above 99. The time comes from the same data as the clock screen and reads "--:--" until the time is known. At night (`radarSetLabelMode(RadarLabelMode::Night)`) a moon replaces the icon and the number, and the time is in the night text color. Night mode is not switched on anywhere yet, so the moon can only be checked once night mode exists (natively with `SIM_NIGHT=1`). The labels are only redrawn when their text changes: the time once a minute, the count when the number changes.
+
+The text and layout rules are covered by native tests (`radar_edge_logic.h` in `test_radar.cpp`): the count text ("-", the number, "99+"), icon and number centered together in the box, the moon centered alone, the vertical centering and the time text. The firmware builds with `pio run`; how it looks is checked in the browser preview and on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Count | Look at the radar with a few aircraft in range | Top left an aircraft icon pointing up and the number of aircraft on the radar, light grey, centered under the edge of the screen, well inside the round edge |
+| Same as the clock | Compare the count with the button on the clock screen | The radar shows the same number as `X in de buurt` |
+| Before data | Restart the board and watch the radar | The count reads "-" until the first aircraft data arrives, then the number. The time reads "--:--" until the time is known. |
+| Time | Look at the radar | Top right the time, the same as on the clock screen; it changes with the minute, without flicker elsewhere on the radar |
+| Night | Switch on night mode (once it exists) | A small grey moon top left instead of the icon and number; the time in the darker night color |
+
 ## Aircraft list (issue #53)
 
 The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): which aircraft are listed (the same ones as the radar: flying, with a position, inside the range, nearest first), the count next to the title, the altitude text ("1.600 m", rounded to 100 m), the distance text ("17 km", below 10 km "4,5 km"), the row texts and color band, and the length and position of the arc-shaped scroll bar. The firmware builds with `pio run`; the screen is only checked in the browser preview, with the live or recorded aircraft of the simulator. Tapping a row does nothing yet: the detail card (#20) does not exist, the hook `listOnSelect()` is ready for it. Scrolling and swipes are tracked in #104 (T03), the look in #102 (T02).
@@ -281,7 +297,7 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 | First fetch | Boot with Wi-Fi and a profile with coordinates, watch serial | Within a few seconds: `Weather: 6.5 C, code 3, wind ZW 2 Bft, rain 2%` (values of the moment) |
 | Values match | Compare with open-meteo.com or a weather app for the same place | Temperature, wind and weather type roughly match |
 | Every 15 minutes | Leave the board on for 35 minutes | A new `Weather:` line about every 15 minutes, not more often |
-| No internet | Block internet on the router | `Weather: fetch failed, retry in 60 s`, then 120 s, 240 s and so on up to 900 s. No crash. |
+| No internet | Block internet on the router | `Weather: state server unreachable` and `Weather: fetch failed (server unreachable), retry in 60 s`, then about 120 s, 240 s and so on up to 900 s (each up to a quarter shorter, at random; #14). No crash. |
 | Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
 | New location | Switch to a profile in another city | A fetch follows right away with the weather of the new place |
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
@@ -313,7 +329,7 @@ The clock and weather screens are refreshed on every pass of the main loop (abou
 
 ## Aircraft fetch (issue #11)
 
-The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was sent from a PC to adsb.lol with the same URL the firmware builds (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
+The request path, the radius in nautical miles and the fetch schedule are covered by native tests (`aircraft_fetch_core.h`). The request was first sent from a PC to adsb.lol (`/v2/point/52.4386/4.8133/22`): HTTP 200, 13 aircraft, about 6 kB; at 80 km about 11 kB. Since issue #182 the board uses adsb.fi (`https://opendata.adsb.fi/api/v2/lat/52.4386/lon/4.8133/dist/22`), checked from a PC on 23 December 2026: HTTP 200, same fields, list called `aircraft`. adsb.lol allows only 500 requests a day without a key. Still to check in T11 (#137): the board keeps showing aircraft for a whole day. The firmware builds with `pio run`. The fetch task, TLS on the board and the hand-over to the radar have not run on the board. Tracked in #137 (T11).
 
 The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does not wait for the HTTPS request. The answer is collected in PSRAM, not in the internal heap. When the active profile moves to another place, the radar and the count on the clock are emptied at once and a list that was still being fetched for the old place is dropped (the place check is covered by native tests, `PlaceWatch` in `aircraft_fetch_core.h`; issue #141).
 
@@ -325,11 +341,30 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | Clock count | Swipe to the clock | "N in de buurt" matches the number of aircraft on the radar |
 | UI stays smooth | Swipe and watch the radar during a fetch | No pause of a second when a fetch runs |
 | New range | Change the range of the active profile to 80 km | A fetch follows right away, more aircraft appear, the log says `in 80 km` |
-| No internet | Block internet on the router | `Aircraft: fetch failed, retry in 30 s`, no crash, the radar keeps the last aircraft. Better error handling follows in #14. |
+| No internet | Block internet on the router | See "Error handling for online data (issue #14)" below |
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
 | Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
 | Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
 | Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
+
+## Error handling for online data (issue #14)
+
+The states, the backoff (cap and jitter), `Retry-After`, the optional quota headers (`x-ratelimit-*`, as sent by adsb.lol) and the rules for old data are covered by native tests (`test_fetch_health.cpp`, `test_aircraft.cpp`, `test_weather.cpp`). The firmware builds with `pio run`. Nothing of this has run on the board. The rules are in `docs/decisions.md`, section 5. The aircraft checks are tracked in #137 (T11), the weather checks in #129 (T10) and the Wi-Fi check in #92 (T04).
+
+There is no "Geen gegevens" message on the radar yet: its design comes with #174. Until then the radar simply shows no message while the data is missing.
+
+| Check | How | Expected |
+|---|---|---|
+| Quota in the log | Only when the aircraft server sends `x-ratelimit-*` headers (adsb.lol does, adsb.fi does not): watch serial | After each aircraft line: `Aircraft: quota 290 of 500 left, full again in 10927 s` (numbers of the moment); the count goes down by one per request. With adsb.fi there is no quota line. |
+| Quota used up | Only with a server that sends a quota: let it run until the quota is 0 | The last list is shown, then `Aircraft: state rate limited` and `Aircraft: rate limited, next request in ... s` with the time until the reset. No requests until then (no new `Aircraft:` lines). After 30 s: `Aircraft: no new list for 30 s (rate limited), radar cleared`, radar and list empty, no "Geen vliegtuigen in bereik". |
+| HTTP 429 | If the server answers 429 (log `Aircraft: HTTP 429`) | `Aircraft: fetch failed (rate limited)` and a wait of at least 60 s, or as long as `Retry-After` or the quota reset says. A new range or profile does not start a request during the wait. |
+| No internet, aircraft | Block internet on the router (Wi-Fi stays up) | `Aircraft: state server unreachable`, retries after about 10, 20, 40, 80, 160 and then every 300 s (each up to a quarter shorter). No crash. The aircraft stay for 30 s, then `radar cleared`: radar and list empty, the clock shows "Naar radar", no "Geen vliegtuigen in bereik". |
+| Back online | Unblock internet | At the next retry the aircraft come back, `Aircraft: state ok`, then every 10 s again |
+| Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft go after 30 s. When the router is back, fetching starts again by itself (see also T04). |
+| Empty sky while failing | With an empty radar ("Geen vliegtuigen in bereik" visible), block internet | The message disappears at the first failed fetch, because an empty radar no longer means nothing flies |
+| Weather kept | Block internet for less than 2 hours | The weather screen keeps the last weather |
+| Weather too old | Block internet for more than 2 hours (or note it during a long outage) | `Weather: no new weather for 120 min, cleared`; the weather screen shows `--°` and `Weer wordt opgehaald` |
+| Postcode lookup | Finish first-time setup with internet blocked | `Profile 0: postcode lookup failed, retry in 30 s`, then about 60, 120 s and so on up to 600 s; after unblocking the next try finds the coordinates |
 
 ## Live aircraft in the browser preview (issue #127)
 
