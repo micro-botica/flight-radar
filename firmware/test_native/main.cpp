@@ -17,6 +17,9 @@ int main() {
   runAircraftTests();
   runStatusTests();
   runListTests();
+  runProfileTests();
+  runWebPinTests();
+  runDisplayTests();
   runLocationTests();
   runFetchHealthTests();
   runBackgroundTests();

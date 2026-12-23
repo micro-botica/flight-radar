@@ -11,12 +11,14 @@
 #include "data/arduino_wifi_driver.h"
 #include "data/background_fetcher.h"
 #include "data/fake_aircraft_source.h"
+#include "data/fake_busy_sky.h"
 #include "data/fetch_health.h"
 #include "data/geocoder.h"
 #include "data/ip_location.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
 #include "data/time_sync.h"
+#include "data/web_pin.h"
 #include "data/weather_client.h"
 #include "data/wifi_manager.h"
 #include "fw_version.h"
@@ -34,7 +36,8 @@ static ArduinoWifiDriver wifiDriver;
 static ArduinoWifiClock wifiClock;
 static WifiManager wifi(wifiDriver, wifiClock);
 static ProfileStore profiles;
-static ProfileWeb profileWeb(profiles);
+static WebPin webPin;  // PIN for the web pages (#200)
+static ProfileWeb profileWeb(profiles, webPin);
 static TimeSync timeSync;
 // Postcode lookup, IP location and weather, in a task of their own (#190).
 static BackgroundFetcher backgroundFetcher;
@@ -226,6 +229,7 @@ static void updateClock() {
   const Profile* profile = profiles.active();
   data.profileName = profile != nullptr ? profile->name.c_str() : "";
   data.aircraftCount = aircraftInRange;
+  data.webPin = webPin.pin();
   clockScreenUpdate(data);
   radarSetClock(data);  // The time top right on the radar
 }
@@ -259,7 +263,18 @@ static void onRetryAircraft() {
 static void updateAircraft() {
   const int rangeKm = activeRangeKm();
   bool hasData = true;
-#if defined(FAKE_AIRCRAFT)
+#if defined(FAKE_BUSY_SKY)
+  // Build flag FAKE_BUSY_SKY (env waveshare_s3_lcd_21_busy): a busy sky of
+  // made-up aircraft around the recording's center, without network (#81).
+  static uint32_t lastBusy = 0;
+  static bool busyStarted = false;
+  const uint32_t nowMs = millis();
+  if (busyStarted && nowMs - lastBusy < kBusySkyIntervalMs) return;
+  busyStarted = true;
+  lastBusy = nowMs;
+  fakeBusySky(FakeAircraftSource::kLat, FakeAircraftSource::kLon,
+              static_cast<float>(nowMs) / 1000.0f, aircraftList);
+#elif defined(FAKE_AIRCRAFT)
   // Build flag FAKE_AIRCRAFT (env waveshare_s3_lcd_21_fake): play back the
   // recording around its own center, without network.
   static FakeAircraftSource fake;
@@ -373,6 +388,7 @@ void setup() {
   // No profile and no secrets.h fallback: first-time setup via phone.
   showSetup = profiles.profiles().empty();
 #endif
+  webPin.begin();  // Before Wi-Fi: a new PIN uses the entropy source on its own.
   profileWeb.onProfilesChanged([]() { wifi.setNetworks(profiles.networks()); });
   if (!showSetup) {
     wifi.setNetworks(profiles.networks());

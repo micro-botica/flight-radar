@@ -70,13 +70,18 @@ void ProfileWeb::start() {
   const uint32_t mdnsStart = millis();
   if (MDNS.begin(kHostname)) MDNS.addService("http", "tcp", 80);
   const uint32_t mdnsMs = millis() - mdnsStart;
-  server_.on("/", HTTP_GET, [this]() { handleList(); });
-  server_.on("/edit", HTTP_GET, [this]() { handleEdit(); });
-  server_.on("/save", HTTP_POST, [this]() { handleSave(); });
-  server_.on("/activate", HTTP_POST, [this]() { handleActivate(); });
-  server_.on("/delete", HTTP_GET, [this]() { handleDeleteConfirm(); });
-  server_.on("/delete", HTTP_POST, [this]() { handleDelete(); });
+  // The PIN page itself is open; every other page needs the PIN first.
+  server_.on("/login", HTTP_GET, [this]() { handleLogin(); });
+  server_.on("/login", HTTP_POST, [this]() { handleLoginPost(); });
+  server_.on("/logout", HTTP_POST, [this]() { handleLogout(); });
+  server_.on("/", HTTP_GET, [this]() { guarded(&ProfileWeb::handleList); });
+  server_.on("/edit", HTTP_GET, [this]() { guarded(&ProfileWeb::handleEdit); });
+  server_.on("/save", HTTP_POST, [this]() { guarded(&ProfileWeb::handleSave); });
+  server_.on("/activate", HTTP_POST, [this]() { guarded(&ProfileWeb::handleActivate); });
+  server_.on("/delete", HTTP_GET, [this]() { guarded(&ProfileWeb::handleDeleteConfirm); });
+  server_.on("/delete", HTTP_POST, [this]() { guarded(&ProfileWeb::handleDelete); });
   server_.onNotFound([this]() { redirectHome(); });
+  WebPin::collectHeaders(server_);
   server_.begin();
   running_ = true;
   Serial.printf("Profile web: http://%s.local (%s), mDNS start %lu ms\n", kHostname,
@@ -92,7 +97,77 @@ void ProfileWeb::stop() {
 void ProfileWeb::update(bool wifiConnected) {
   if (wifiConnected && !running_) start();
   if (!wifiConnected && running_) stop();
+  pin_.update();
   if (running_) server_.handleClient();
+}
+
+void ProfileWeb::guarded(void (ProfileWeb::*handler)()) {
+  if (pin_.authorized(server_)) {
+    (this->*handler)();
+    return;
+  }
+  String url = "/login";
+  const String path = server_.uri();
+  // Come back to the same page afterwards, when it is a plain GET without
+  // arguments (a form or an edit link starts again from the overview).
+  if (server_.method() == HTTP_GET && server_.args() == 0 && path != "/" &&
+      webpin::safeNextPath(path.c_str())) {
+    url += "?next=" + path;
+  }
+  server_.sendHeader("Location", url);
+  server_.send(303);
+}
+
+void ProfileWeb::handleLogin() {
+  String next = server_.arg("next");
+  if (!webpin::safeNextPath(next.c_str())) next = "/";
+  if (pin_.authorized(server_)) {
+    server_.sendHeader("Location", next);
+    server_.send(303);
+    return;
+  }
+  String body;
+  const uint32_t wait = pin_.secondsLeft();
+  const String e = server_.arg("e");
+  if (wait > 0) {
+    body += "<div class=\"msg err\">Too many wrong PINs. Try again in " + String(wait) +
+            " seconds.</div>";
+  } else if (e == "wrong") {
+    body += "<div class=\"msg err\">That PIN is not right.</div>";
+  } else if (e == "invalid") {
+    body += "<div class=\"msg err\">Enter the 6 digits.</div>";
+  }
+  body += "<p>Enter the PIN of this Flight Radar. To see it, hold your finger on the "
+          "clock screen of the board for a moment.</p>"
+          "<form method=\"post\" action=\"/login\">"
+          "<input type=\"hidden\" name=\"next\" value=\"" + esc(next) + "\">"
+          "<label>PIN</label><input name=\"pin\" inputmode=\"numeric\" "
+          "autocomplete=\"off\" maxlength=\"7\" required autofocus>"
+          "<button class=\"primary\">Continue</button></form>"
+          "<p class=\"sub\">This browser stays logged in for 30 days or until the "
+          "board restarts.</p>";
+  sendPage("Flight Radar", body, wait > 0 ? 429 : 200);
+}
+
+void ProfileWeb::handleLoginPost() {
+  String next = server_.arg("next");
+  if (!webpin::safeNextPath(next.c_str())) next = "/";
+  const WebPin::Login result = pin_.login(server_, server_.arg("pin"));
+  String url;
+  switch (result) {
+    case WebPin::Login::Ok: url = next; break;
+    case WebPin::Login::Wrong: url = "/login?e=wrong&next=" + next; break;
+    case WebPin::Login::Invalid: url = "/login?e=invalid&next=" + next; break;
+    case WebPin::Login::Locked: url = "/login?next=" + next; break;
+  }
+  server_.sendHeader("Location", url);
+  server_.send(303);
+}
+
+void ProfileWeb::handleLogout() {
+  pin_.logout(server_);
+  server_.sendHeader("Location", "/login");
+  server_.send(303);
 }
 
 void ProfileWeb::sendPage(const String& title, const String& body, int status) {
@@ -163,6 +238,7 @@ void ProfileWeb::handleList() {
     body += "<p class=\"sub\">Maximum of " + String((unsigned)PROFILE_MAX_COUNT) +
             " profiles reached.</p>";
   }
+  body += "<form method=\"post\" action=\"/logout\"><button>Log out</button></form>";
   sendPage("Location profiles", body);
 }
 

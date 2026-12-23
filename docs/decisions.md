@@ -186,3 +186,29 @@ The radar, the weather and the postcode lookup depend on free web services. Wi-F
 
 - The handling does not depend on the source: headers that are missing are simply ignored. Should a source with a daily quota be used again, the radar stops asking when the quota is used up instead of earning 429 answers.
 - The rules are in pure headers and covered by native tests (`test_fetch_health.cpp`, plus the schedule tests in `test_aircraft.cpp` and `test_weather.cpp`).
+
+## 6. Licenses and terms for gift and sale
+
+Status: findings recorded (issue #73). The choices below are open until Mick and Maarten decide them.
+
+### Context
+
+The radar will be given away and may be sold later. The full inventory of libraries, fonts, assets and data services, with sources, is in [licenses.md](licenses.md). The texts that must ship with the device are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
+### Findings
+
+1. **All libraries and fonts allow commercial use** (MIT, BSD, zlib, Apache 2.0, SIL OFL 1.1, LGPL 2.1). They require copyright notices and license texts with the device. The LGPL 2.1 of the Arduino-ESP32 core also requires that the receiver can rebuild the firmware, which the public source covers.
+2. **adsb.lol now limits keyless use to 500 requests per day per IP.** The firmware asks every 10 seconds (8,640 per day), so a gift device stops showing aircraft after about 83 minutes per day. Free keys give 1,000 (adhoc) or 7,200 (feeder) per day, for personal use only. Commercial use needs a sponsor plan (20 to 999 euro per month). This replaces "free, no key" in decision 1.
+3. **adsb.lol data is ODbL.** Commercial use is allowed, but public display needs a notice that the data comes from adsb.lol under the ODbL.
+4. **adsb.fi is personal and non-commercial only** and forbids reselling. It cannot be the fallback in a sold device without an agreement.
+5. **The firmware still uses Open-Meteo**, whose free API is non-commercial only. Decision 4 chose MET Norway, which allows commercial use with credit.
+6. **PDOK** is free and open; the exact license of the Locatieserver data is not yet confirmed.
+7. **The NTP Pool forbids `pool.ntp.org` as default in shipped products.** A vendor zone is needed, or only Google Public NTP is used.
+8. **No IP location service is used.**
+9. **A sold device is radio equipment:** CE marking under the Radio Equipment Directive, its cybersecurity rules (from August 2025) and later the Cyber Resilience Act (from 11 December 2027) apply, plus rules such as RoHS and WEEE. Only outlined, not researched in detail.
+
+Note: these findings were written before the aircraft moved to adsb.fi (#182) and before the IP location fallback via FreeIPAPI (#183). Findings 2, 4 and 8 have to be checked again against that.
+
+### Open decisions
+
+See "Open decisions for Mick and Maarten" in [licenses.md](licenses.md): gift only or also sale, adsb.lol key and refresh rate, paid plans and who pays, where attributions appear, NTP vendor zone, CE marking, and the origin of the airplane SVGs.

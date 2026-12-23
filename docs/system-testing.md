@@ -90,6 +90,9 @@ Not built or run yet. Needs the board and `pio run`. Tracked in #116 (T06).
 | Follows Wi-Fi | Connect to the network of profile B while A is active | Serial shows `Profile: switched to ... (B)` |
 | Manual switch | Call `setActive()` on another profile | Change callback fires once. It stays until the Wi-Fi network changes. |
 | No profiles | Erase NVS and boot | `secrets.h` fallback connects, no crash |
+| No flash write on reconnect (#141) | With profile A active, switch the router off and on (or walk out of range and back) so the board reconnects to A's network | Serial shows no `Profiles: saved` line and the picture does not jump. Switching to profile B shows `Profiles: saved, active <B>` once. |
+
+Since #141 the active profile is only written to flash when the stored index really changes. The decision (`profilecore::activeChange()` in `data/profile_core.h`) is covered by native tests in `test_profile.cpp`; the firmware builds with `pio run`. Not run on the board.
 
 ## Profile web page (issue #78)
 
@@ -108,7 +111,26 @@ Not built or run yet: no `pio run` and no board were available. Needs the board,
 | New network | Add a profile with the SSID of another network | Wi-Fi manager knows it without a reboot |
 | Persistence | Reset the board | Profiles are still there |
 
-Known gap: the page has no login, anyone on the network can edit.
+Since issue #200 every page first asks for the PIN, see the next section.
+
+## PIN for the web pages (issue #200)
+
+The PIN format, random PINs and session tokens, the limit on wrong attempts, the table of logged-in browsers, the cookie and the PIN text on the clock are covered by native tests (`test_webpin.cpp`, `test_clock.cpp`). The firmware builds with `pio run`. Not run on the board yet. Needs the board on Wi-Fi and a phone and a PC on the same network. Tracked in #117 (T07).
+
+| Check | How | Expected |
+|---|---|---|
+| PIN on the clock | Go to the clock screen, hold a finger on an empty part of the screen for about a second | The date is replaced by `Pincode 123 456` (the board's own digits) for 30 seconds, then the date returns. Holding again hides it at once. The "In de buurt" button and swipes still work. |
+| PIN made once | Note the PIN, reset the board, look again. Also add or delete a profile and look again | Same PIN every time. Serial shows `Web PIN: new PIN created` only on the very first boot, never the digits. |
+| Page asks for the PIN | Open `http://flightradar.local` on a phone that never logged in | PIN page instead of the profiles. `/edit`, `/delete?i=1` and a POST to `/save` or `/activate` also land on the PIN page and change nothing. |
+| Right PIN | Type the PIN (with or without the space) | Overview of the profiles opens. |
+| Remembered | Close the browser, open the page again; also after a few hours | No PIN asked again. A second phone or browser does have to enter it. |
+| Wrong PIN | Type a wrong PIN | "That PIN is not right." |
+| Five wrong PINs | Type five wrong PINs in a row | "Too many wrong PINs. Try again in 60 seconds." Also the right PIN is refused during that minute, on every phone. After the minute the right PIN works. |
+| Log out | Tap Log out at the bottom of the overview | PIN page. Going back to `/` asks for the PIN again. |
+| Restart | Reset the board, reload the page on a logged-in phone | PIN is asked again (logins are kept in RAM only). |
+| Cookie | In a PC browser open the developer tools, Application or Storage, Cookies | Cookie `frsession` with HttpOnly and SameSite Strict, expires after 30 days. |
+
+Choices: logins live in RAM, at most four browsers at once (a fifth login replaces the oldest), 30 days or until the board restarts. One counter for wrong PINs for all browsers, so switching phones gives no extra tries. The PIN is shown on the clock until the settings screen (#58) exists; it then moves there. Not covered: the page runs over plain HTTP on the home network, so someone who can read the Wi-Fi traffic could copy the cookie.
 
 ## Postcode lookup (issue #70)
 
@@ -212,6 +234,18 @@ The placement rules are covered by native tests (`radarPlaceAircraft()` in `rada
 | No flicker | Watch several updates | Aircraft jump to their new place without flashing or disappearing for a moment |
 | Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
 | Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
+
+## Busy radar (issue #81)
+
+With 20 or more aircraft the radar stays readable: at most 4 callsigns by day (3 at night), for the nearest aircraft whose callsign fits; a callsign that would touch a ring label, the home point, another callsign or any icon is not shown and its place goes to the next aircraft. The rules were already in `radarPlaceAircraft()` (#17, #22, #140); night mode does not exist yet, so the night count (`kRadarMaxLabelsNight`, 3) is passed as a parameter and used as soon as the radar is switched to `RadarLabelMode::Night`. Icons stay tappable: callsigns and the other layers above the icons do not take touches, and where two 48 x 48 touch areas overlap the nearer aircraft is on top. To keep the redraws small (#173), an update only redraws an icon that moved, turned or changed color or size, and a callsign keeps its label object, so a callsign is only redrawn when its text, place or visibility changes.
+
+A made-up busy sky (`data/fake_busy_sky.h`, 28 aircraft that keep flying through the 40 km range) is shown by the "Busy sky" button in the browser preview, by `SIM_BUSY_SKY=1` on the native simulator and on the board by the build `pio run -d firmware -e waveshare_s3_lcd_21_busy -t upload`. Native tests (`test_radar.cpp`) run the placement on that sky at many moments, by day, with the callsigns of the previous update and at night: always 20 or more aircraft on the radar, at most 4 (3) callsigns, none touching a ring label, the home point, another callsign or any icon, none past the round edge. The label reuse (`radarAssignLabelSlots()`) is tested too. All three board builds build with `pio run`; the screen was only checked in the browser preview, not on the board. Tracked in #102 (T02).
+
+| Check | How | Expected |
+|---|---|---|
+| Busy radar | Flash `waveshare_s3_lcd_21_busy` and watch the radar for a minute | 28 aircraft, at most 4 callsigns, no callsign touches another callsign, an icon, a ring label or the home point |
+| Smooth when busy | Same | The sweep stays smooth and the aircraft move once a second without flicker; callsigns that stay do not flash |
+| Tap on a busy radar | Same: tap and swipe on icons, also where two icons are close | Swipes work from every icon; nothing on the radar blocks the touch (the detail card itself comes with #20) |
 
 ## No aircraft in range (issue #82)
 
@@ -461,6 +495,19 @@ The parser for the adsb.lol and adsb.fi answers is covered by native tests, whic
 | Memory | Log free heap before and after 100 parses | Free heap stays the same: no leak |
 | Busy sky | Use a range of 80 km around Schiphol at a busy hour | Parsing takes well under a second and the list holds the 64 nearest aircraft |
 
+## Startup animation test program (issue #148)
+
+A separate program (`firmware/bench/startup_animation/`, environment `bench_startup`) measures if the board can play the startup animation. It builds with `pio run` and the pictures were checked on a PC against LVGL 8.4 and compared with the GIFs in `docs/design/opstartanimatie/`. It has not run on the board. The steps and how to read the report are in [startup-animation.md](startup-animation.md). Tracked in #161 (T13).
+
+| Check | How | Expected |
+|---|---|---|
+| Speed of tests 1 and 4 | Run the program, first table in the report | `longest` under 83.3 ms, preferably under 60 ms |
+| Other ways of drawing | Compare tests 2, 3 and 5 with test 1 | The differences are known, so we can choose |
+| Wi-Fi at the same time | Test 6, with the network filled in in `secrets.h` | No visible stops while scanning and connecting |
+| Saving at the same time | Test 7 | The time of saving is known. The picture does not jump or flash |
+| Tearing | Film tests 1 to 4 in slow motion | No horizontal cuts in the airplane or the trail |
+| Power-on | Unplug for a minute, plug in, look at the display and then at the report | No flash of light before the first picture. The report has the start times and says if the clock chip kept running |
+
 ## Browser preview (issue #19)
 
 The simulator builds and runs natively on Linux (SDL2, screenshot checked). The browser build runs in GitHub Actions.
@@ -475,13 +522,25 @@ The simulator builds and runs natively on Linux (SDL2, screenshot checked). The 
 
 ### Picture shifting sideways (issue #173)
 
-The panel reads its frame buffer from PSRAM about 44 times a second. The LVGL draw buffers now sit in internal RAM (2 x 20 lines) and the pixel clock is 12 MHz instead of 16 MHz, so the panel gets its pixels in time. Before this the picture jumped to the right and came back in on the left, on the clock and weather screens and on the radar before the first aircraft arrived. Verified on the board by Mick on 23 December 2026: radar after startup, clock and weather no longer shift. Free internal heap after the first aircraft fetch went from about 195 kB to about 150 kB. Still to check in T02 (#102):
+The panel reads its frame buffer from PSRAM about 44 times a second. The LVGL draw buffers now sit in internal RAM (2 x 20 lines) and the pixel clock is 12 MHz instead of 16 MHz, so the panel gets its pixels in time. Before this the picture jumped to the right and came back in on the left, on the clock and weather screens and on the radar before the first aircraft arrived. Verified on the board by Mick on 23 December 2026: radar after startup, clock and weather no longer shift. Free internal heap after the first aircraft fetch went from about 195 kB to about 150 kB. The panel setup passed a bounce buffer size, but Arduino core 2.0.17 (ESP-IDF 4.4) has no bounce buffer and Arduino_GFX ignores the value there; since #141 it is 0, so the code matches what really runs. Nothing changes on the board, the checks below cover it. Still to check in T02 (#102):
 
 | Check | How | Expected |
 |---|---|---|
 | No shift over a longer time | Leave the board on the clock and weather screens for an hour, swipe now and then | The picture never jumps sideways |
 | No shift with many aircraft | Range 80 km, many aircraft and the sweep running | The picture stays in place, no stripes |
 | Memory stays enough | Watch `free heap` in the serial log for an hour | It stays well above 50 kB and the board does not restart |
+
+### Sweep tearing (issue #205)
+
+On the board the sweep line sometimes broke into pieces: parts of the line lagged behind the rest. The panel reads its single frame buffer in PSRAM top to bottom, about 44 times a second, while LVGL writes a changed area into it in bands of 20 rows. When the panel passed the sweep area halfway through those writes, that frame showed part of the old and part of the new line (tearing). The firmware now starts the RGB panel itself, so it hears the vsync interrupt of every frame, and writes each band just after the panel has read past it: that frame still shows the old picture there and the next frame shows the whole new one. The timing math is covered by native tests (`scanout_logic.h`, `test_display.cpp`), including a simulated sweep redraw for every vsync phase. The firmware builds with `pio run`; nothing of this runs in the browser preview. Pixel clock (12 MHz) and draw buffers (2 x 20 lines in internal RAM) from issue #173 are unchanged. Still to check in T02 (#102):
+
+| Check | How | Expected |
+|---|---|---|
+| Sweep in one piece | Watch the radar for a few minutes, in the day mode, with and without aircraft (80 km range at a busy time) | The sweep line and its fans stay one straight, connected shape; no part lags behind |
+| Rest of the screen | Swipe between radar, clock, weather and list, open the settings and a detail card | Everything draws as before: no stripes, no wrong colors, touch reacts as fast as before |
+| No shift (issue #173) | Leave the board on the radar for an hour | The picture never jumps sideways |
+
+If the sweep still tears now and then: a redraw only stays in one piece when LVGL renders it within about one frame (23 ms). Note how often it happens and how many aircraft are in range.
 
 ### Panel setup over hardware SPI (issue #149)
 

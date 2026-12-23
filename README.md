@@ -42,7 +42,9 @@ Ideas for later are listed as optional milestones on the [project board](https:/
 
 ## Managing location profiles
 
-Once the radar is on your Wi-Fi, open `http://flightradar.local` on a phone on the same network (or use the IP address from the serial log). There you can add, edit, activate and delete location profiles. The active profile cannot be deleted. The page has no login, so only use it on a network you trust. See `docs/system-testing.md` for what is still to be verified on the board.
+Once the radar is on your Wi-Fi, open `http://flightradar.local` on a phone on the same network (or use the IP address from the serial log). There you can add, edit, activate and delete location profiles. The active profile cannot be deleted.
+
+The page asks for the six-digit PIN of the board once per phone or browser. To see the PIN, hold your finger on the clock screen of the board for a moment: the PIN replaces the date for 30 seconds. The PIN is made once per board and stays the same; a browser stays logged in for 30 days or until the board restarts. After five wrong PINs nobody can try for 60 seconds. See `docs/system-testing.md` for what is still to be verified on the board.
 
 ## Hardware
 
@@ -92,6 +94,8 @@ flight-radar/
 └── docs/
     ├── decisions.md     # why we made which choices
     ├── design/          # style guide (colors, fonts, sizes)
+    ├── releases/        # release notes template and images per version
+    ├── startup-animation.md # what the board can do for the startup animation, and the test program
     └── system-testing.md # open checks that need the board, and how to run them
 ```
 
@@ -188,9 +192,29 @@ A release never contains Wi-Fi details or API keys.
 
 ### Making a release
 
-1. Go to [Draft a new release](https://github.com/micro-botica/flight-radar/releases/new), type a new tag such as `v0.1.0` and pick `main` as the target.
-2. Click **Generate release notes** and then **Publish release**.
-3. After a few minutes the workflow has added the firmware files.
+**What goes into which release.** Each release matches milestones on the project board: v0.1.0 is what works on the board now, v0.2.0 completes milestones 02 and 03 (data and radar), v0.3.0 milestone 05 (interaction) and v1.0.0 milestone 06 (finishing). `main` is always the next release. When a release gets its first test version (`-beta1`), a branch `release/vX.Y` is made from `main`. Only fixes for that release go into that branch, each fix is merged back into `main` as well, and the release is tagged on that branch. Work for the next release is merged into `main` right away.
+
+Every release gets short release notes in Dutch with screenshots and a few GIFs of the screens. The images live in the repository under `docs/releases/<version>/`, not as files on the release: a release has exactly three files, `-full.bin`, `-update.bin` and `SHA256SUMS.txt`.
+
+1. Build the native simulator ([simulator/README.md](simulator/README.md)) and make the images:
+
+   ```
+   pip install pillow
+   python tools/release_media.py v0.1.0
+   ```
+
+   This runs the simulator in capture mode (`SIM_CAPTURE`) and writes one PNG per screen (radar, list, clock, weather, no aircraft, the Wi-Fi status screens and the setup QR code) and two GIFs (radar sweep, swiping between screens) to `docs/releases/v0.1.0/`. The aircraft come from the recording and the time is fixed, so the images only change when the UI changes.
+2. Copy [docs/releases/TEMPLATE.md](docs/releases/TEMPLATE.md) to `docs/releases/v0.1.0/notes.md`, replace `vX.Y.Z` with the version and fill in what is new and the known issues.
+3. Open a pull request with the images and the notes and merge it into the branch the release is made from: the release branch (`release/vX.Y`) if there is one, otherwise `main`. The image links in the notes point to the tag, so they only work when the images are on that branch before the tag is made. Merge the release branch back into `main` afterwards, as for every fix.
+4. Create the release from the up-to-date release branch, or from `main` if there is no release branch. The notes come first, GitHub's list of merged pull requests is added below them:
+
+   ```
+   gh release create v0.1.0 --target release/v0.1 --title "Flight Radar v0.1.0" \
+     --notes-file docs/releases/v0.1.0/notes.md --generate-notes
+   ```
+
+   Add `--prerelease` for a version such as `v0.2.0-beta1`. On the website works too: [Draft a new release](https://github.com/micro-botica/flight-radar/releases/new), type the tag, pick the release branch (or `main` if there is none), paste the notes, click **Generate release notes** and then **Publish release**.
+5. After a few minutes the workflow has added the firmware files. To change the notes afterwards: `gh release edit v0.1.0 --notes-file docs/releases/v0.1.0/notes.md` (this replaces the whole text, so paste the generated list back in if you want to keep it).
 
 Versions are `vMAJOR.MINOR.PATCH`: raise the last number for fixes, the middle one for new features and the first one for big changes. We stay on `v0.x` until everything works on the board. A tag such as `v0.2.0-beta1` is meant for testing; tick **Set as a pre-release** for it.
 
@@ -218,6 +242,19 @@ The full working agreements are in [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 - The other person reviews the PR before it is merged.
 - Wi-Fi passwords and API keys never go into Git, only into your local `secrets.h`.
 
+### Using @claude on GitHub
+
+Mention `@claude` in an issue, a PR comment or a PR review. The workflow in `.github/workflows/claude.yml` runs on the Claude subscription of whoever wrote the comment.
+
+Each of us adds our own token once:
+
+1. Install Claude Code and run `claude setup-token`. Log in with your own Claude account (Pro or Max).
+2. Copy the token that it prints.
+3. In this repository go to Settings > Secrets and variables > Actions > New repository secret.
+4. Name: `CLAUDE_TOKEN_MICK` (Mick) or `CLAUDE_TOKEN_MAARTEN` (Maarten). Paste the token and save.
+
+Secrets are write-only, so neither of us can see the other's token.
+
 ## Makers
 
 Made by **Maarten** ([@Remotev2](https://github.com/Remotev2)) and **Mick** ([@MVelden1](https://github.com/MVelden1)), with help from [Claude](https://claude.ai) by Anthropic for the setup, planning and programming.
@@ -227,3 +264,5 @@ Inspired by the [ESP32 Plane Radar](https://makerworld.com/nl/models/2872376-esp
 ## License
 
 [MIT](LICENSE)
+
+Third-party libraries, fonts and data services have their own licenses and terms. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the notices that ship with the device and [docs/licenses.md](docs/licenses.md) for what is needed before giving the radar away or selling it.
