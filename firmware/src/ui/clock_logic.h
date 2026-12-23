@@ -85,17 +85,19 @@ inline bool secondsArcGoesBack(int oldValue, int newValue) { return newValue < o
 // Piece `index` of the ring between newValue and oldValue, in degrees
 // clockwise from the top (6 degrees per second). Pieces end on multiples of
 // kSecondsArcPieceDeg, so each piece stays within one quarter of the circle.
-// Returns false past the last piece.
+// Returns false past the last piece and leaves startDeg and endDeg as they were.
 inline bool secondsArcPiece(int newValue, int oldValue, int index, int& startDeg,
                             int& endDeg) {
   const int from = newValue * 6;
   const int to = oldValue * 6;
   const int first = from / kSecondsArcPieceDeg;
-  startDeg = (first + index) * kSecondsArcPieceDeg;
-  if (startDeg < from) startDeg = from;
-  if (startDeg >= to) return false;
-  endDeg = (first + index + 1) * kSecondsArcPieceDeg;
-  if (endDeg > to) endDeg = to;
+  int start = (first + index) * kSecondsArcPieceDeg;
+  if (start < from) start = from;
+  if (start >= to) return false;
+  int end = (first + index + 1) * kSecondsArcPieceDeg;
+  if (end > to) end = to;
+  startDeg = start;
+  endDeg = end;
   return true;
 }
 
