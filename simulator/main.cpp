@@ -17,6 +17,7 @@
 #include "data/wifi_manager.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
+#include "ui/detail_card.h"
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
@@ -181,9 +182,37 @@ constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
 bool noAircraft = false;
 int rangeKm = kRadarDefaultRangeKm;
 
+// Mock type names for the detail card (#20). On the board adsb.fi sends the
+// type in words ("desc"); the recording and the live adsb.lol data of the
+// preview do not, so the common types get a name here.
+void addMockTypeNames(AircraftList& list) {
+  static const char* const kTypes[][2] = {
+      {"A20N", "Airbus A-320neo"},  {"A21N", "Airbus A-321neo"}, {"A319", "Airbus A-319"},
+      {"A320", "Airbus A-320"},     {"A321", "Airbus A-321"},    {"A333", "Airbus A-330-300"},
+      {"A359", "Airbus A-350-900"}, {"B38M", "Boeing 737 MAX 8"}, {"B738", "Boeing 737-800"},
+      {"B739", "Boeing 737-900"},   {"B77W", "Boeing 777-300ER"}, {"B789", "Boeing 787-9"},
+      {"E190", "Embraer ERJ-190-100"}, {"E290", "Embraer ERJ-190-400"},
+      {"E75L", "Embraer ERJ-170-200"},
+  };
+  for (size_t i = 0; i < list.count; i++) {
+    Aircraft& a = list.items[i];
+    if (a.typeName[0] != '\0') continue;
+    for (const auto& t : kTypes) {
+      if (std::strcmp(a.type, t[0]) == 0) {
+        std::snprintf(a.typeName, sizeof(a.typeName), "%s", t[1]);
+        break;
+      }
+    }
+  }
+}
+
 void showAircraft(const AircraftList& list) {
   radarSetAircraft(list.items, static_cast<int>(list.count));
   listScreenSetAircraft(list.items, static_cast<int>(list.count), rangeKm);
+  static AircraftList named;
+  named = list;
+  addMockTypeNames(named);
+  detailCardSetAircraft(named.items, static_cast<int>(named.count), rangeKm);
   radarSetHasData(true);
   aircraftInRange = radarCountAircraft(list.items, static_cast<int>(list.count), rangeKm);
 }

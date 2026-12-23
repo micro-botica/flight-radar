@@ -14,10 +14,10 @@
 // Shortened adsb.lol answer around Zaandam (52.4386, 4.8133). The first
 // aircraft is real data from the live-data branch; the others cover the
 // edge cases: on the ground, no position, missing fields.
-static const char kAdsbLol[] = R"({
+static const char kAdsbLol[] = R"json({
   "ac": [
     {"hex": "485778", "type": "adsb_icao", "flight": "KLM930  ", "r": "PH-EXR",
-     "t": "E75L", "alt_baro": 12650, "alt_geom": 13375, "gs": 338.1,
+     "t": "E75L", "desc": "EMBRAER ERJ-170-200 (long wing)", "alt_baro": 12650, "alt_geom": 13375, "gs": 338.1,
      "track": 152.9, "true_heading": 158.69, "baro_rate": -1088,
      "geom_rate": -1088, "lat": 52.727646, "lon": 3.797073, "nav_modes":
      ["autopilot", "vnav"], "mlat": [], "seen": 0.0, "dst": 40.867, "dir": 295.5},
@@ -29,7 +29,7 @@ static const char kAdsbLol[] = R"({
      "geom_rate": 64, "track": -0.4, "lat": 52.45, "lon": 4.82}
   ],
   "now": 1765100000000, "total": 4
-})";
+})json";
 
 static void testAircraftParser() {
   puts("parses adsb.lol JSON into a sorted list of Aircraft");
@@ -54,6 +54,7 @@ static void testAircraftParser() {
   CHECK(strcmp(klm.icao, "485778") == 0);
   CHECK(strcmp(klm.registration, "PH-EXR") == 0);
   CHECK(strcmp(klm.type, "E75L") == 0);
+  CHECK(strcmp(klm.typeName, "Embraer ERJ-170-200") == 0);  // No brackets, title case
   CHECK(klm.airline[0] == '\0');  // No ownOp in the answer
   CHECK(klm.altitudeFt == 12650);
   CHECK(klm.groundSpeedKt == 338);
@@ -98,6 +99,20 @@ static void testAircraftParserSourcesAndErrors() {
   CHECK(list.count == 1);
   CHECK(strcmp(list.items[0].callsign, "RYR72HA") == 0);
   CHECK(strcmp(list.items[0].type, "B38M") == 0);
+  CHECK(strcmp(list.items[0].typeName, "Boeing 737 MAX 8") == 0);
+
+  // A long type name is cut at a space, mixed case stays as it is.
+  const char longName[] =
+      R"({"aircraft":[{"hex":"4ca7b4","desc":"DE HAVILLAND CANADA DHC-8-400 Dash 8"},)"
+      R"({"hex":"4ca7b5","desc":"BOEING 787-9 Dreamliner"},{"hex":"4ca7b6"}]})";
+  CHECK(aircraftparser::parse(longName, sizeof(longName) - 1, 52.0f, 4.0f, list) ==
+        aircraftparser::Result::Ok);
+  CHECK(list.count == 3);
+  if (list.count == 3) {
+    CHECK(strcmp(list.items[0].typeName, "DE Havilland Canada") == 0);
+    CHECK(strcmp(list.items[1].typeName, "Boeing 787-9 Dreamliner") == 0);
+    CHECK(list.items[2].typeName[0] == '\0');
+  }
 
   const char empty[] = R"({"ac":[],"total":0})";
   CHECK(aircraftparser::parse(empty, sizeof(empty) - 1, 52.0f, 4.0f, list) ==

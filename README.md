@@ -30,7 +30,7 @@ Planned for the first version:
 - Radar view with range rings, a north indicator and a rotating sweep
 - A clear message when no aircraft are in range, with a button to look further (20, 40 or 80 km)
 - Aircraft icons pointing in their direction of flight, with callsign
-- Tap an aircraft for details: type, altitude, speed and distance
+- Tap an aircraft on the radar or in the list for details: airline, type, registration, altitude, speed, distance and direction
 - Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down for settings
 - List of nearby aircraft, nearest first, with type, altitude and distance, scrollable with an arc-shaped scroll bar
 - Clock, automatically synchronised over the internet
