@@ -2,7 +2,7 @@
 
 A live aircraft radar on a round 2.1 inch touchscreen. Over Wi-Fi the display fetches ADS-B data for aircraft around your home location and shows them as blips on a classic radar, alongside the time and the current weather.
 
-> **Status:** work in progress. We are in the kick-off phase; there is no working firmware yet.
+> **Status:** work in progress. The firmware builds, but it has not been tested on the board yet.
 
 ## Screens
 
@@ -92,6 +92,32 @@ Build and flash instructions will follow once the PlatformIO project is in place
 2. Clone this repository.
 3. Copy `firmware/include/secrets.example.h` to `firmware/include/secrets.h` (for example `cp firmware/include/secrets.example.h firmware/include/secrets.h`) and fill in your Wi-Fi details. `secrets.h` is ignored by Git and is only meant for development; end users set up the display with their phone: without a known Wi-Fi network the display starts an access point `Radar-XXXX` and shows a QR code. Scan it, pick your Wi-Fi network and enter your postcode on the page that opens.
 4. Connect the board over USB-C and click **Upload** in PlatformIO.
+
+## Releases
+
+Finished versions are on the [releases page](https://github.com/micro-botica/flight-radar/releases). You do not need PlatformIO to install one.
+
+| File | Use | Address |
+|---|---|---|
+| `flight-radar-vX.Y.Z-full.bin` | New board, or start again from scratch. Erases saved Wi-Fi and location profiles | `0x0` |
+| `flight-radar-vX.Y.Z-update.bin` | Newer version on a board that already runs Flight Radar. Keeps the settings | `0x10000` |
+
+To install:
+
+1. Open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome or Edge.
+2. Connect the board over USB-C, click **Connect** and pick the board. If it does not show up, hold BOOT, press RESET and release BOOT.
+3. Choose the file, enter the address from the table and click **Program**.
+4. Press RESET. A new board shows a QR code to set up Wi-Fi and your location.
+
+A release never contains Wi-Fi details or API keys.
+
+### Making a release
+
+1. Go to [Draft a new release](https://github.com/micro-botica/flight-radar/releases/new), type a new tag such as `v0.1.0` and pick `main` as the target.
+2. Click **Generate release notes** and then **Publish release**.
+3. After a few minutes the workflow has added the firmware files.
+
+Versions are `vMAJOR.MINOR.PATCH`: raise the last number for fixes, the middle one for new features and the first one for big changes. We stay on `v0.x` until everything works on the board. A tag such as `v0.2.0-beta1` is meant for testing; tick **Set as a pre-release** for it.
 
 ## Roadmap
 

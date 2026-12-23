@@ -19,6 +19,8 @@ Tracked in #115 (T01).
 | Firmware builds | `cd firmware && pio run`, with and without `include/secrets.h` | Build succeeds both times |
 | Native tests | `cd firmware && pio test -e native` (or `pio run -e native` if that is how the env is set up) | All tests pass |
 | Board boots | Flash with `pio run -t upload`, then `pio device monitor` | Serial output appears, no reboot loop |
+| Full release file | Write `flight-radar-vX.Y.Z-full.bin` to `0x0` with [esptool-js](https://espressif.github.io/esptool-js/), press RESET | The board boots, serial shows `Flight Radar vX.Y.Z starting` and the setup QR code appears |
+| Update release file | On a board with saved Wi-Fi, write a newer `-update.bin` to `0x10000`, press RESET | The new version is in the serial output and the board connects without a new setup |
 
 ## Wi-Fi manager (issues #10, #92, #94)
 
