@@ -6,7 +6,7 @@
 #include "data/aircraft_fetch_core.h"
 #include "data/aircraft_parser.h"
 
-// Fetches the aircraft around the active location from adsb.lol every 10 s.
+// Fetches the aircraft around the active location from adsb.fi every 10 s.
 //
 // The HTTPS request blocks for a second or more, so it runs in its own
 // FreeRTOS task and the UI loop never waits for it. The loop tells the client
