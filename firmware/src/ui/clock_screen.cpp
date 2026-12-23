@@ -9,6 +9,7 @@
 namespace {
 
 lv_obj_t* arc = nullptr;
+constexpr int kArcRotation = 270;  // 0 at the top
 lv_obj_t* profileRow = nullptr;
 lv_obj_t* profileLabel = nullptr;
 lv_obj_t* timeLabel = nullptr;
@@ -73,7 +74,7 @@ void createArc(lv_obj_t* screen) {
   lv_obj_set_size(arc, size, size);
   lv_obj_center(arc);
   lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-  lv_arc_set_rotation(arc, 270);  // 0 at the top
+  lv_arc_set_rotation(arc, kArcRotation);
   lv_arc_set_bg_angles(arc, 0, 360);
   lv_arc_set_range(arc, 0, 60);
   lv_arc_set_value(arc, 0);
@@ -83,6 +84,34 @@ void createArc(lv_obj_t* screen) {
   lv_obj_set_style_arc_width(arc, theme::kClockArcWidth, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(arc, theme::color(theme::kAccent), LV_PART_INDICATOR);
   lv_obj_set_style_arc_rounded(arc, false, LV_PART_INDICATOR);
+}
+
+// Sets the arc back to `value` (a new minute) without one big redraw. LVGL
+// would invalidate the whole square around the ring, which the board draws
+// as a wipe from top to bottom. Only small boxes along the part that was lit
+// are redrawn instead, so the arc is simply empty again at once.
+void setArcBack(int oldValue, int value) {
+  lv_disp_t* disp = lv_obj_get_disp(arc);
+  lv_disp_enable_invalidation(disp, false);
+  lv_arc_set_value(arc, value);
+  lv_disp_enable_invalidation(disp, true);
+
+  lv_area_t coords;
+  lv_obj_get_coords(arc, &coords);
+  const lv_coord_t radius = lv_area_get_width(&coords) / 2;
+  const lv_coord_t cx = coords.x1 + radius;
+  const lv_coord_t cy = coords.y1 + radius;
+  int start = 0;
+  int end = 0;
+  for (int i = 0; clocklogic::secondsArcPiece(value, oldValue, i, start, end); i++) {
+    // Each piece lies within one quarter, so after rotating it stays in 0..360.
+    const int rotatedStart = (start + kArcRotation) % 360;
+    lv_area_t area;
+    lv_draw_arc_get_area(cx, cy, radius, rotatedStart, rotatedStart + (end - start),
+                         theme::kClockArcWidth, false, &area);
+    lv_area_increase(&area, 2, 2);  // margin for anti-aliasing and rounding
+    lv_obj_invalidate_area(arc, &area);
+  }
 }
 
 void createNearbyButton(lv_obj_t* screen) {
@@ -156,5 +185,10 @@ void clockScreenUpdate(const ClockData& data) {
 
   // Changes once per second at most, so the arc redraws once per second.
   const int value = clocklogic::secondsArcValue(data);
-  if (lv_arc_get_value(arc) != value) lv_arc_set_value(arc, value);
+  const int oldValue = lv_arc_get_value(arc);
+  if (clocklogic::secondsArcGoesBack(oldValue, value)) {
+    setArcBack(oldValue, value);
+  } else if (oldValue != value) {
+    lv_arc_set_value(arc, value);
+  }
 }

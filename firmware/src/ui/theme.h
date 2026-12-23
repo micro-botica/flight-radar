@@ -179,6 +179,23 @@ constexpr int kNoAircraftButtonY = 136;    // "Bereik vergroten", pill of 48 px 
 constexpr int kNoAircraftButtonPadX = 22;  // About 172 px wide with the text
 constexpr int kNoAircraftTextPadX = 6;
 
+// "Locatie geschat" on the radar (#71), from artboard 7e of the design
+// (StatusLocatie): a pill in Let op at the place of "40 km", the home point in
+// Let op with a wider ring, and a notice card under the home point.
+constexpr int kEstimatedPillTopY = 70;       // Top of the pill
+constexpr int kEstimatedPillHeight = 34;     // Radius is half of it
+constexpr int kEstimatedPillPadX = 14;
+constexpr int kEstimatedPillGap = 7;         // Between the pin and the text
+constexpr int kEstimatedPinSize = 16;        // Box of the pin icon
+constexpr int kEstimatedPinLineWidth = 2;
+constexpr int kEstimatedHomeRingSize = 46;   // Diameter, 2 px wide, in Let op
+constexpr int kEstimatedNoticeX = 95;        // Left of the card
+constexpr int kEstimatedNoticeY = 322;       // Top of the card
+constexpr int kEstimatedNoticeWidth = 290;
+constexpr int kEstimatedNoticePadX = 16;
+constexpr int kEstimatedNoticePadY = 12;
+constexpr int kEstimatedNoticeGap = 3;       // Between title (16 px, white) and text (15 px, Tekst 2)
+
 // Clock screen. Vertical positions are offsets of the element's center from
 // the screen center, measured from docs/design/schermen/klok.png.
 constexpr int kClockArcRadius = 200;  // Center line of the seconds arc
@@ -235,5 +252,21 @@ constexpr int kNoWifiFooterY = 394;
 constexpr int kStatusLineSpace = 4;           // Extra space between text lines
 constexpr int kIconSize = 16;  // Home and aircraft icons next to text
 constexpr int kIconGap = 8;
+
+// List screen "In de buurt", measured from docs/design/schermen/lijst.png.
+// Rows, scroll bar arc and their positions are in list_logic.h.
+constexpr int kListCloseY = 19;          // Top of the 48 px round close button
+constexpr int kListCloseCross = 14;      // The X inside it, 2 px lines
+constexpr int kListTitleY = 75;          // Top of the title row (26 px high)
+constexpr int kListTitleHeight = 26;
+constexpr int kListTitleGap = 10;        // Between title and count badge
+constexpr int kListBadgePadX = 9;
+constexpr int kListIconCircle = 36;      // Round surface behind the icon
+constexpr int kListIconCircleX = 6;      // From the left of the row
+constexpr int kListIconSize = 20;
+constexpr int kListTextX = 56;           // Callsign and detail line
+constexpr int kListCallsignY = 9;
+constexpr int kListDetailY = 32;
+constexpr int kListDistancePadRight = 6;
 
 }  // namespace theme

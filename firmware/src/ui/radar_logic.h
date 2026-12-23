@@ -3,6 +3,7 @@
 // Pure radar rules, free of LVGL so they can be tested on a PC.
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "model/aircraft.h"
@@ -164,6 +165,25 @@ constexpr bool radarShowsNoAircraft(bool hasData, int shownCount) {
 inline void radarNoAircraftSubtitle(int rangeKm, char* out, size_t size) {
   if (size == 0) return;
   snprintf(out, size, "Binnen %d km is het stil", rangeKm);
+}
+
+// "Locatie geschat" (#71): the location comes from the IP address, not from a
+// postcode. The ring labels then follow the LocationEstimated mode, also at
+// night, because the warning pill sits where "40 km" is.
+constexpr RadarLabelMode radarEffectiveLabelMode(RadarLabelMode mode, bool estimated) {
+  return estimated ? RadarLabelMode::LocationEstimated : mode;
+}
+
+// How long the notice card under the home point stays after the location
+// became estimated, or after the pill was tapped.
+constexpr uint32_t kRadarLocationNoticeMs = 20000;
+
+// Whether the notice card shows: while the location is estimated, for
+// kRadarLocationNoticeMs after `shownAtMs`, and not while "Geen vliegtuigen in
+// bereik" shows, because that message sits in the same place.
+constexpr bool radarShowsLocationNotice(bool estimated, uint32_t shownAtMs, uint32_t nowMs,
+                                        bool noAircraftShown) {
+  return estimated && !noAircraftShown && nowMs - shownAtMs < kRadarLocationNoticeMs;
 }
 
 constexpr int kRadarIconSizeLabeled = 26;  // Icon with a callsign

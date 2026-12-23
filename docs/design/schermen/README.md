@@ -47,6 +47,16 @@ De kleur van een vliegtuig geeft de hoogte aan: oranje is laag (onder 1 km), daa
 <td align="center"><img src="status-locatie-geschat.png" width="200" alt="Locatie geschat"><br>Locatie geschat</td>
 <td></td>
 </tr>
+<tr>
+<td align="center"><img src="status-zoeken.png" width="200" alt="Vliegtuigen zoeken"><br>Vliegtuigen zoeken</td>
+<td align="center"><img src="status-geen-gegevens.png" width="200" alt="Geen gegevens"><br>Geen gegevens</td>
+<td></td>
+</tr>
+<tr>
+<td align="center"><img src="status-zoeken-nacht.png" width="200" alt="Vliegtuigen zoeken in nachtmodus"><br>Vliegtuigen zoeken, nacht</td>
+<td align="center"><img src="status-geen-gegevens-nacht.png" width="200" alt="Geen gegevens in nachtmodus"><br>Geen gegevens, nacht</td>
+<td></td>
+</tr>
 </table>
 
 ## Instellen via je telefoon
