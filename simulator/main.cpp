@@ -21,6 +21,7 @@
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
 #include "ui/status_screen.h"
+#include "ui/sweep_logic.h"
 #include "ui/theme.h"
 #include "ui/weather_screen.h"
 
@@ -53,6 +54,40 @@ int queueHead = 0;
 int queueCount = 0;
 PointerState last = {0, 0, false};
 bool running = true;
+
+// Time source for everything in the simulator (LVGL tick, aircraft, Wi-Fi).
+// Normally the real time. In capture mode (SIM_CAPTURE, see runCapture()) a
+// virtual clock that moves a fixed step per loop, so every run of the
+// capture gives the same pictures, however fast the computer is.
+bool virtualTime = false;
+uint32_t virtualMs = 1000;
+constexpr uint32_t kCaptureStepMs = 20;
+
+uint32_t nowMs() { return virtualTime ? virtualMs : SDL_GetTicks(); }
+
+// Local time for the clock and the status screens: the PC's time, or in
+// capture mode a fixed afternoon that runs on with the virtual clock.
+tm localNow() {
+  tm local{};
+  if (virtualTime) {
+    local.tm_year = 2026 - 1900;
+    local.tm_mon = 5;  // June
+    local.tm_mday = 16;
+    local.tm_hour = 14;
+    local.tm_min = 32;
+    local.tm_sec = static_cast<int>(virtualMs / 1000);
+    local.tm_isdst = -1;
+    std::mktime(&local);  // Normalizes the seconds and fills in the weekday
+    return local;
+  }
+  const time_t now = std::time(nullptr);
+#ifdef _WIN32
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  return local;
+}
 
 void pushPointer(int x, int y, bool pressed) {
   if (queueCount == kQueueSize) {  // Drop the oldest, keep the newest
@@ -145,13 +180,13 @@ void runTestSwipe() {
   pushPointer(x, y, step <= kSteps);
 }
 
-void saveScreenshot() {
+void saveScreenshot(const char* path) {
   SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(
       framebuffer, kSize, kSize, 16, kSize * sizeof(lv_color_t), SDL_PIXELFORMAT_RGB565);
-  if (surface != nullptr && SDL_SaveBMP(surface, screenshotPath) == 0) {
-    std::printf("Saved %s\n", screenshotPath);
+  if (surface != nullptr && SDL_SaveBMP(surface, path) == 0) {
+    std::printf("Saved %s\n", path);
   } else {
-    std::printf("Could not save %s: %s\n", screenshotPath, SDL_GetError());
+    std::printf("Could not save %s: %s\n", path, SDL_GetError());
   }
   SDL_FreeSurface(surface);
 }
@@ -193,7 +228,7 @@ void onRangeRequest(int nextRangeKm) {
   radarSetRange(nextRangeKm);
   radarSetHasData(false);  // Like the board: wait for the next list
   aircraftInRange = -1;
-  lastMoveMs = SDL_GetTicks();
+  lastMoveMs = nowMs();
 }
 
 void setNoAircraft(bool on) {
@@ -202,12 +237,12 @@ void setNoAircraft(bool on) {
   radarSetRange(rangeKm);
   radarSetHasData(false);
   aircraftInRange = -1;
-  lastMoveMs = SDL_GetTicks() - kMoveStepMs;  // Show at once
+  lastMoveMs = nowMs() - kMoveStepMs;  // Show at once
   if (!on && !live) fakeAircraft = FakeAircraftSource();  // Shows a frame at once
 }
 
 void updateAircraft() {
-  const uint32_t now = SDL_GetTicks();
+  const uint32_t now = nowMs();
   if (noAircraft) {
     // A new (empty) list every second, as if the fetch found nothing.
     if (now - lastMoveMs < kMoveStepMs) return;
@@ -241,16 +276,10 @@ void updateAircraft() {
   showAircraft(aircraftList);
 }
 
-// Mock data for the clock: the PC's local time, a profile name and the
+// Mock data for the clock: the local time (see localNow()), a profile name and the
 // number of aircraft in range from the recording, as the board would show them.
 void updateClock() {
-  const time_t now = std::time(nullptr);
-  tm local{};
-#ifdef _WIN32
-  localtime_s(&local, &now);
-#else
-  localtime_r(&now, &local);
-#endif
+  const tm local = localNow();
   ClockData data;
   clocklogic::setTime(data, local);
   data.profileName = "Thuis";
@@ -300,9 +329,9 @@ struct SimWifiDriver : WifiDriver {
 
   void init() override {}
   void disconnect() override { joining = connected = false; }
-  void startScan() override { scanDoneAt = SDL_GetTicks() + scanMs; }
+  void startScan() override { scanDoneAt = nowMs() + scanMs; }
   int scanComplete() override {
-    if (SDL_GetTicks() < scanDoneAt) return kScanRunning;
+    if (nowMs() < scanDoneAt) return kScanRunning;
     return routerOn ? 1 : 0;
   }
   std::string scanSsid(int) override { return kSimSsid; }
@@ -310,11 +339,11 @@ struct SimWifiDriver : WifiDriver {
   void scanDelete() override {}
   void connect(const std::string&, const std::string&) override {
     joining = true;
-    joinedAt = SDL_GetTicks() + joinMs;
+    joinedAt = nowMs() + joinMs;
   }
   bool isConnected() override {
     if (!routerOn) joining = connected = false;
-    if (joining && SDL_GetTicks() >= joinedAt) {
+    if (joining && nowMs() >= joinedAt) {
       joining = false;
       connected = true;
     }
@@ -326,7 +355,7 @@ struct SimWifiDriver : WifiDriver {
 };
 
 struct SimWifiClock : WifiClock {
-  uint32_t millis() override { return SDL_GetTicks(); }
+  uint32_t millis() override { return nowMs(); }
 };
 
 SimWifiDriver simWifiDriver;
@@ -334,6 +363,7 @@ SimWifiClock simWifiClock;
 WifiManager simWifi(simWifiDriver, simWifiClock);
 StatusTracker statusTracker;
 bool simSetup = false;  // "Instellen" was tapped: the QR code is shown
+StatusView lastStatus;  // What the status layer shows, for the capture mode
 
 void simRetry() {
   statusTracker.retry();
@@ -341,6 +371,14 @@ void simRetry() {
 }
 
 void simOpenSetup() { simSetup = true; }
+
+// The user finished the setup on the phone. Wi-Fi starts again, as
+// saveSetup() does on the board.
+void simFinishSetup() {
+  if (!simSetup) return;
+  simSetup = false;
+  simWifi.begin();
+}
 
 void startWifi() {
   simWifi.setNetworks({{kSimSsid, "geheim"}});
@@ -354,18 +392,195 @@ void updateStatus() {
   StatusInput in;
   in.setupActive = simSetup;
   in.wifi = simWifi.status();
-  const time_t now = std::time(nullptr);
-  tm local{};
-#ifdef _WIN32
-  localtime_s(&local, &now);
-#else
-  localtime_r(&now, &local);
-#endif
+  const tm local = localNow();
   in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
-  statusScreenUpdate(statusTracker.update(in, SDL_GetTicks()), "Radar-1A2B");
+  lastStatus = statusTracker.update(in, nowMs());
+  statusScreenUpdate(lastStatus, "Radar-1A2B");
+}
+
+// Capture mode for the release notes (native only): SIM_CAPTURE=dir plays
+// the script below on the virtual clock and saves every screen as
+// dir/<name>.bmp and every clip as dir/<name>-000.bmp, -001.bmp, ... (one
+// frame every kClipFrameMs). tools/release_media.py turns them into PNG
+// files and GIFs. The aircraft come from the recording, the time is fixed,
+// so the pictures only change when the UI changes.
+enum class CaptureOp { Do, Wait, WaitFor, Shot, ClipBegin, ClipEnd };
+
+struct CaptureStep {
+  CaptureOp op;
+  void (*action)();      // Do
+  bool (*condition)();   // WaitFor
+  uint32_t ms;           // Wait: duration. WaitFor: time limit
+  const char* name;      // Shot, ClipBegin
+};
+
+constexpr uint32_t kClipFrameMs = 80;  // 12.5 frames per second
+
+CaptureStep doStep(void (*action)()) { return {CaptureOp::Do, action, nullptr, 0, nullptr}; }
+CaptureStep waitStep(uint32_t ms) { return {CaptureOp::Wait, nullptr, nullptr, ms, nullptr}; }
+CaptureStep waitForStep(bool (*condition)(), uint32_t limitMs) {
+  return {CaptureOp::WaitFor, nullptr, condition, limitMs, nullptr};
+}
+CaptureStep shotStep(const char* name) { return {CaptureOp::Shot, nullptr, nullptr, 0, name}; }
+CaptureStep clipBeginStep(const char* name) {
+  return {CaptureOp::ClipBegin, nullptr, nullptr, 0, name};
+}
+CaptureStep clipEndStep() { return {CaptureOp::ClipEnd, nullptr, nullptr, 0, nullptr}; }
+
+// The router goes away. The scan and join take as long as in the browser
+// preview, so "Verbinden met wifi" stays on screen for a moment.
+void captureRouterOff() {
+  simWifiDriver.routerOn = false;
+  simWifiDriver.scanMs = 800;
+  simWifiDriver.joinMs = 1200;
+}
+
+void captureRouterOn() {
+  simWifiDriver.routerOn = true;
+  simRetry();
+}
+
+bool statusNone() { return lastStatus.kind == StatusKind::None; }
+bool statusConnecting() { return lastStatus.kind == StatusKind::Connecting; }
+// "Geen wifi" while it waits a few seconds for the next attempt, so the
+// screen shows the countdown and not "Bezig met een nieuwe poging".
+bool statusNoWifiWaiting() {
+  return lastStatus.kind == StatusKind::NoWifi && !lastStatus.retrying &&
+         lastStatus.retryInMs >= 3000;
+}
+
+const CaptureStep kCaptureScript[] = {
+    // Radar with the recorded aircraft, then one full turn of the sweep.
+    waitStep(1500),
+    shotStep("radar"),
+    clipBeginStep("radar-sweep"),
+    waitStep(sweepPeriodMs(false)),
+    clipEndStep(),
+
+    // Through the pages: radar, clock, weather and back.
+    clipBeginStep("swipe"),
+    waitStep(600),
+    doStep([] { navGoTo(Screen::Clock); }),
+    waitStep(1400),
+    doStep([] { navGoTo(Screen::Weather); }),
+    waitStep(1400),
+    doStep([] { navGoTo(Screen::Clock); }),
+    waitStep(700),
+    doStep([] { navGoTo(Screen::Radar); }),
+    waitStep(1000),
+    clipEndStep(),
+
+    doStep([] { navGoTo(Screen::Clock); }),
+    waitStep(1000),
+    shotStep("clock"),
+    doStep([] { navGoTo(Screen::Weather); }),
+    waitStep(1000),
+    shotStep("weather"),
+    doStep([] { navGoTo(Screen::Radar); }),
+    waitStep(1000),
+    doStep([] { navGoTo(Screen::List); }),
+    waitStep(1000),
+    shotStep("list"),
+    doStep([] { navGoTo(Screen::Radar); }),
+    waitStep(1000),
+
+    // Empty sky: "Geen vliegtuigen in bereik".
+    doStep([] { setNoAircraft(true); }),
+    waitStep(1500),
+    shotStep("no-aircraft"),
+    doStep([] { setNoAircraft(false); }),
+    waitStep(1500),
+
+    // Wi-Fi gone: "Opnieuw" starts counting again, so "Verbinden met wifi"
+    // shows at once (no grace time), and after three attempts "Geen wifi".
+    doStep(captureRouterOff),
+    waitStep(200),
+    doStep(simRetry),
+    waitForStep(statusConnecting, 5000),
+    waitStep(400),
+    shotStep("wifi-connecting"),
+    waitForStep(statusNoWifiWaiting, 120000),
+    waitStep(400),
+    shotStep("wifi-none"),
+    doStep(captureRouterOn),
+    waitForStep(statusNone, 10000),
+    waitStep(1000),
+
+    // Setup with the QR code, then back to the radar.
+    doStep(simOpenSetup),
+    waitStep(1000),
+    shotStep("setup"),
+    doStep(simFinishSetup),
+    waitForStep(statusNone, 10000),
+};
+constexpr size_t kCaptureSteps = sizeof(kCaptureScript) / sizeof(kCaptureScript[0]);
+
+const char* captureDir = nullptr;
+size_t captureStep = 0;
+bool captureStepStarted = false;
+uint32_t captureStepStartMs = 0;
+const char* clipName = nullptr;
+int clipFrame = 0;
+uint32_t clipNextMs = 0;
+
+void saveCapture(const char* name, int frame) {
+  char path[512];
+  if (frame < 0) {
+    std::snprintf(path, sizeof(path), "%s/%s.bmp", captureDir, name);
+  } else {
+    std::snprintf(path, sizeof(path), "%s/%s-%03d.bmp", captureDir, name, frame);
+  }
+  lv_refr_now(nullptr);  // Draw everything that is pending first
+  saveScreenshot(path);
+}
+
+void saveClipFrame() {
+  saveCapture(clipName, clipFrame++);
+  clipNextMs += kClipFrameMs;
+}
+
+void runCapture() {
+  if (captureDir == nullptr) return;
+  if (clipName != nullptr && virtualMs >= clipNextMs) saveClipFrame();
+  while (captureStep < kCaptureSteps) {
+    const CaptureStep& step = kCaptureScript[captureStep];
+    if (!captureStepStarted) {
+      captureStepStarted = true;
+      captureStepStartMs = virtualMs;
+    }
+    const uint32_t elapsed = virtualMs - captureStepStartMs;
+    switch (step.op) {
+      case CaptureOp::Do: step.action(); break;
+      case CaptureOp::Wait:
+        if (elapsed < step.ms) return;
+        break;
+      case CaptureOp::WaitFor:
+        if (!step.condition()) {
+          if (elapsed < step.ms) return;
+          std::printf("Capture: step %u timed out, going on\n", static_cast<unsigned>(captureStep));
+        }
+        break;
+      case CaptureOp::Shot: saveCapture(step.name, -1); break;
+      case CaptureOp::ClipBegin:
+        clipName = step.name;
+        clipFrame = 0;
+        clipNextMs = virtualMs;
+        saveClipFrame();
+        break;
+      case CaptureOp::ClipEnd:
+        std::printf("Capture: clip %s has %d frames\n", clipName, clipFrame);
+        clipName = nullptr;
+        break;
+    }
+    captureStep++;
+    captureStepStarted = false;
+  }
+  std::printf("Capture done\n");
+  running = false;
 }
 
 void loopOnce() {
+  if (virtualTime) virtualMs += kCaptureStepMs;
   handleEvents();
   updateAircraft();
   updateClock();
@@ -373,8 +588,9 @@ void loopOnce() {
   updateStatus();
   runTestSwipe();
   lv_timer_handler();
+  runCapture();
   if (screenshotPath != nullptr && --framesLeft <= 0) {
-    saveScreenshot();
+    saveScreenshot(screenshotPath);
     running = false;
   }
 #ifdef __EMSCRIPTEN__
@@ -384,7 +600,7 @@ void loopOnce() {
 
 }  // namespace
 
-extern "C" uint32_t sim_tick_ms(void) { return SDL_GetTicks(); }
+extern "C" uint32_t sim_tick_ms(void) { return nowMs(); }
 
 #ifdef __EMSCRIPTEN__
 // Called by shell.html with the text of a live-data file (adsb.lol answer),
@@ -412,7 +628,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sim_live_data(const char* json, int length, 
   // behind. The cap in updateAircraft() limits the drift for very old files.
   float age = ageSeconds > 0.0f ? ageSeconds : 0.0f;
   if (age > kMaxAdvanceS) age = kMaxAdvanceS;
-  const uint32_t now = SDL_GetTicks();
+  const uint32_t now = nowMs();
   liveStartMs = now - static_cast<uint32_t>(age * 1000.0f);
   lastMoveMs = now - kMoveStepMs;  // Show at once
   return 1;
@@ -423,11 +639,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void sim_router(int on) { simWifiDriver.routerOn
 
 // Called by shell.html: the user finished the setup on the phone. Wi-Fi
 // starts again, as saveSetup() does on the board.
-extern "C" EMSCRIPTEN_KEEPALIVE void sim_setup_done() {
-  if (!simSetup) return;
-  simSetup = false;
-  simWifi.begin();
-}
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_setup_done() { simFinishSetup(); }
 
 // Called by shell.html when live data cannot be loaded: back to the recording.
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_use_recording() {
@@ -443,6 +655,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void sim_no_aircraft() { setNoAircraft(true); }
 #endif
 
 int main(int, char**) {
+#ifndef __EMSCRIPTEN__
+  // Capture mode: decided before anything reads the clock.
+  captureDir = std::getenv("SIM_CAPTURE");
+  virtualTime = captureDir != nullptr;
+#endif
   if (SDL_Init(SDL_INIT_VIDEO) != 0) {
     std::printf("SDL_Init failed: %s\n", SDL_GetError());
     return 1;
@@ -488,14 +705,14 @@ int main(int, char**) {
 #ifdef __EMSCRIPTEN__
   emscripten_set_main_loop(loopOnce, 0, 1);
 #else
-  screenshotPath = std::getenv("SIM_SCREENSHOT");
+  if (captureDir == nullptr) screenshotPath = std::getenv("SIM_SCREENSHOT");
   testSwipe = std::getenv("SIM_SWIPE");
   if (std::getenv("SIM_NO_AIRCRAFT") != nullptr) setNoAircraft(true);
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;
   while (running) {
     loopOnce();
-    SDL_Delay(5);
+    if (!virtualTime) SDL_Delay(5);
   }
   SDL_Quit();
 #endif
