@@ -18,6 +18,7 @@
 #include "data/wifi_manager.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
+#include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_screen.h"
 #include "ui/status_screen.h"
@@ -190,6 +191,7 @@ uint32_t busyStartMs = 0;
 
 void showAircraft(const AircraftList& list) {
   radarSetAircraft(list.items, static_cast<int>(list.count));
+  listScreenSetAircraft(list.items, static_cast<int>(list.count), rangeKm);
   radarSetHasData(true);
   aircraftInRange = radarCountAircraft(list.items, static_cast<int>(list.count), rangeKm);
 }
