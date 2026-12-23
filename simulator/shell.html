@@ -46,9 +46,14 @@
     <button type="button" data-router="0" aria-pressed="false">Router off</button>
     <button type="button" id="setup-done">Finish setup</button>
   </div>
+  <div class="places" role="group" aria-label="Location">
+    <button type="button" data-estimated="0" aria-pressed="true">Postcode location</button>
+    <button type="button" data-estimated="1" aria-pressed="false">Location estimated</button>
+  </div>
   <p id="source">Loading aircraft...</p>
   <p>Drag with the mouse to swipe: left and right between radar, clock and weather, up for the list, down for settings. Click the dots to jump.</p>
   <p>Status screens: switch the router off and the radar shows "Verbinden met wifi" after 10 seconds, then "Geen wifi" after three failed attempts. Switch it on or tap "Opnieuw" and they go away by themselves. "Instellen" shows the QR code; "Finish setup" plays the phone part.</p>
+  <p>"Location estimated" plays a profile whose postcode was not found: the radar shows the yellow "Locatie geschat" pill and home point, and for 20 seconds a card with the explanation. Tap the pill to show the card again.</p>
   <p id="status">Loading...</p>
   <script>
     var Module = {
@@ -157,6 +162,14 @@
         button.addEventListener('click', function () {
           Module._sim_router(Number(button.dataset.router));
           document.querySelectorAll('[data-router]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b === button));
+          });
+        });
+      });
+      document.querySelectorAll('[data-estimated]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          Module._sim_location_estimated(Number(button.dataset.estimated));
+          document.querySelectorAll('[data-estimated]').forEach(function (b) {
             b.setAttribute('aria-pressed', String(b === button));
           });
         });

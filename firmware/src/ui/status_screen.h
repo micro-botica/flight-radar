@@ -14,5 +14,7 @@
 void statusScreenOnRetry(void (*callback)());
 void statusScreenOnSetup(void (*callback)());
 
-// apName is the network name of the setup portal, used by StatusKind::Setup.
-void statusScreenUpdate(const StatusView& view, const std::string& apName);
+// apName is the network name of the setup portal and address the address of
+// its setup page (e.g. "4.3.2.1"), both used by StatusKind::Setup.
+void statusScreenUpdate(const StatusView& view, const std::string& apName,
+                        const std::string& address);

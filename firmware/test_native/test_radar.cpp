@@ -7,6 +7,8 @@
 
 #include "../src/data/fake_busy_sky.h"
 #include "../src/ui/altitude_band.h"
+#include "../src/ui/clock_logic.h"
+#include "../src/ui/radar_edge_logic.h"
 #include "../src/ui/radar_logic.h"
 #include "../src/ui/sweep_logic.h"
 #include "test_check.h"
@@ -487,6 +489,51 @@ static void testRadarLabelSlots() {
   CHECK(slotOf[0] == 0 && slotOf[3] == 3 && slotOf[4] == -1);
 }
 
+static void testRadarEdgeInfo() {
+  puts("radar: edge info, aircraft count and time");
+  char text[8];
+  radarFormatCount(false, 0, text, sizeof(text));
+  CHECK(strcmp(text, "-") == 0);  // Not known yet
+  radarFormatCount(false, 5, text, sizeof(text));
+  CHECK(strcmp(text, "-") == 0);
+  radarFormatCount(true, -1, text, sizeof(text));
+  CHECK(strcmp(text, "-") == 0);
+  radarFormatCount(true, 0, text, sizeof(text));
+  CHECK(strcmp(text, "0") == 0);
+  radarFormatCount(true, 3, text, sizeof(text));
+  CHECK(strcmp(text, "3") == 0);
+  radarFormatCount(true, 99, text, sizeof(text));
+  CHECK(strcmp(text, "99") == 0);
+  radarFormatCount(true, 100, text, sizeof(text));
+  CHECK(strcmp(text, "99+") == 0);
+  radarFormatCount(true, 12, text, 2);  // Too small a buffer: cut off, still a string
+  CHECK(strcmp(text, "1") == 0);
+
+  // Icon, gap and text centered as one row in the 60 px box.
+  RadarCornerLayout l = radarCornerLayout(60, 16, 8, 12);
+  CHECK(l.iconX == 12 && l.textX == 36);
+  CHECK(l.iconX == 60 - (l.textX + 12));  // Same space left and right
+  l = radarCornerLayout(60, 16, 8, 24);
+  CHECK(l.iconX == 6 && l.textX == 30);
+  // Night: only the moon, centered.
+  l = radarCornerLayout(60, 16, 8, 0);
+  CHECK(l.iconX == 22 && l.textX == 22);
+  // Vertical: the icon and the text line sit on the middle of the 24 px box.
+  CHECK(radarCornerTop(83, 24, 16) == 87);
+  CHECK(radarCornerTop(83, 24, 24) == 83);
+  CHECK(radarCornerTop(83, 24, 26) == 82);
+
+  // The time uses the same text as the clock: "14:32", "--:--" while unknown.
+  ClockData clock;
+  clocklogic::formatTime(clock, text, sizeof(text));
+  CHECK(strcmp(text, "--:--") == 0);
+  clock.timeValid = true;
+  clock.hour = 14;
+  clock.minute = 32;
+  clocklogic::formatTime(clock, text, sizeof(text));
+  CHECK(strcmp(text, "14:32") == 0);
+}
+
 void runRadarTests() {
   testRadarRings();
   testRadarRingLabelLayout();
@@ -497,4 +544,5 @@ void runRadarTests() {
   testRadarLabelSlots();
   testRadarSweep();
   testRadarNoAircraft();
+  testRadarEdgeInfo();
 }
