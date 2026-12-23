@@ -39,15 +39,17 @@ Logic is covered by mock tests (#94). The checks below need a real radio and rou
 
 ## First-time setup via phone (issues #24, #99)
 
-The portal logic (access point name, QR payload, scan list, validation, HTML escaping, access point address and the list of connectivity check URLs) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
+The portal logic (access point name, access point password, QR payload, scan list, validation, HTML escaping, access point address and the list of connectivity check URLs) is covered by native tests. The firmware was not compiled and not run on a board, so everything below is open. Tracked in #99 (T05).
 
 | Check | How | Expected |
 |---|---|---|
 | Firmware builds | `cd firmware && pio run` without `include/secrets.h` | Build succeeds (LVGL QR code enabled, `Preferences`, `WebServer`, `DNSServer` found) |
-| Access point starts | Flash a board with no saved setup and no `secrets.h`. | Access point `Radar-XXXX` (last 2 MAC bytes) appears, open network |
-| QR code and name | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX` and `Then open 4.3.2.1` are readable |
-| QR joins the network | Scan the QR with iOS and Android camera | Phone joins `Radar-XXXX` |
-| Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/` (#160) |
+| Access point starts | Flash a board with no saved setup and no `secrets.h`. | Access point `Radar-XXXX` (last 2 MAC bytes) appears, secured with WPA2 (lock icon in the Wi-Fi list) (#196) |
+| QR code, name and password | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX`, `Password: ` with 8 lower case letters in two groups of four (`abcd efgh`), with space between the QR code and the text below it, and `Then open 4.3.2.1` are readable and inside the round edge (#196) |
+| QR joins the network | Scan the QR with iOS and Android camera | Phone joins `Radar-XXXX` without asking for a password (#196) |
+| Password by hand | On a phone or laptop, pick `Radar-XXXX` from the Wi-Fi list and type the password from the screen without the space | It connects and the setup page opens (#196) |
+| New password every start | Reset the board, or tap `Instellen` on `Geen wifi` | The screen shows a different password, and the QR code still works (#196) |
+| Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/, with a password` (#160). The password itself never appears in the serial log (#196) |
 | Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically (or a "Sign in to network" notification appears) on iOS and Android (#160). If not, browsing to `http://4.3.2.1` works. |
 | Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
 | Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates |
@@ -315,6 +317,14 @@ The texts (temperature, wind, rain chance, hour, description) are covered by nat
 | Before the first fetch | Boot without Wi-Fi | `--°`, `Weer wordt opgehaald`, `--` for wind and rain, no forecast card |
 | Update | Wait for the next fetch (15 minutes) | Values change without flicker |
 | Swipe | Swipe from the clock to the weather and back | The weather screen slides in, the third page dot is active |
+
+## Seconds arc starts over at once (issue #198)
+
+At the full minute the seconds arc used to wipe away from top to bottom, as if it fell. LVGL redrew the whole square around the ring when the arc went back, and the board draws such a large area in strips. The clock screen now redraws only the part of the ring that was lit, in twelve small boxes, so the arc is empty again in one step and then grows on. The split into pieces is covered by native tests (`secondsArcPiece` in `clock_logic.h`). The firmware builds with `pio run`; the browser preview is built by CI. It has not run on the board. Tracked in #111 (T09).
+
+| Check | How | Expected |
+|---|---|---|
+| New minute | Watch the clock screen across a few full minutes | At second 0 the arc is empty at once and grows on from the top. No wipe from top to bottom, no flicker of the digits or the ticks. |
 
 ## Steady clock and weather screens (issue #159)
 

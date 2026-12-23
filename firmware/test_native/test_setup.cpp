@@ -39,8 +39,60 @@ static void testPortalApName() {
 }
 
 static void testPortalQrPayload() {
-  CHECK(portal::wifiQrPayload("Radar-AB0F") == "WIFI:T:nopass;S:Radar-AB0F;;");
+  CHECK(portal::wifiQrPayload("Radar-AB0F", "K7MPX4RQ2H") ==
+        "WIFI:T:WPA;S:Radar-AB0F;P:K7MPX4RQ2H;;");
+  CHECK(portal::wifiQrPayload("Radar-AB0F", "") == "WIFI:T:nopass;S:Radar-AB0F;;");
   CHECK(portal::escapeWifiField("a;b:c") == "a\\;b\\:c");
+  CHECK(portal::escapeWifiField("x\\y,\"z") == "x\\\\y\\,\\\"z");
+  // Special characters in the password are escaped too.
+  CHECK(portal::wifiQrPayload("My;Net", "pa:ss;w,rd") ==
+        "WIFI:T:WPA;S:My\\;Net;P:pa\\:ss\\;w\\,rd;;");
+}
+
+// Returns the values of a list in turn, as a stand-in for esp_random().
+struct FixedRandom {
+  std::vector<uint32_t> values;
+  size_t pos = 0;
+  uint32_t operator()() { return values[pos++ % values.size()]; }
+};
+
+static void testPortalPassword() {
+  const std::string alphabet = portal::kApPasswordAlphabet;
+  CHECK(alphabet.size() == 23);
+  for (char c : alphabet) CHECK(c >= 'a' && c <= 'z');
+  for (char c : std::string("0O1lIoi")) CHECK(alphabet.find(c) == std::string::npos);
+  for (char c : alphabet) CHECK(portal::escapeWifiField(std::string(1, c)).size() == 1);
+
+  // Each value picks the character at value % 23.
+  FixedRandom seq{{0, 1, 2, 22, 23, 24, 8, 9}};
+  CHECK(portal::makePassword(seq) == "abczabjk");
+
+  // Shown in groups of four.
+  CHECK(portal::displayPassword("abczabjk") == "abcz abjk");
+  CHECK(portal::displayPassword("abc") == "abc");
+  CHECK(portal::displayPassword("").empty());
+
+  // Default length 8, kept between 8 and 63 for WPA2.
+  FixedRandom zeros{{0}};
+  CHECK(portal::makePassword(zeros).size() == portal::kApPasswordLength);
+  CHECK(portal::kApPasswordLength >= 8);
+  CHECK(portal::makePassword(zeros, 3).size() == 8);
+  CHECK(portal::makePassword(zeros, 100).size() == 63);
+  CHECK(portal::makePassword(zeros, 10, "").empty());
+
+  // Values at the top of the 32-bit range would favour the first characters
+  // of a 3-letter alphabet, so they are drawn again.
+  FixedRandom top{{0xFFFFFFFFu, 4, 0xFFFFFFFFu, 5}};
+  CHECK(portal::makePassword(top, 8, "abc") == "bcbcbcbc");
+
+  // Every character comes from the alphabet.
+  uint32_t state = 12345;
+  auto lcg = [&state]() { return state = state * 1664525u + 1013904223u; };
+  for (int i = 0; i < 50; i++) {
+    for (char c : portal::makePassword(lcg)) {
+      CHECK(alphabet.find(c) != std::string::npos);
+    }
+  }
 }
 
 static void testPortalCleanScan() {
@@ -106,6 +158,7 @@ void runSetupTests() {
   testGeocoder();
   testPortalApName();
   testPortalQrPayload();
+  testPortalPassword();
   testPortalCleanScan();
   testPortalPostcode();
   testPortalValidate();
