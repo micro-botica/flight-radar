@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "model/aircraft.h"
 
@@ -330,4 +331,40 @@ inline int radarPlaceAircraft(const Aircraft* list, int count, int rangeKm, int 
     if (tryLabel(i, out[i].x >= kRadarCallsignFlipX)) labels++;
   }
   return n;
+}
+
+// ---- Few redraws (issue #173: the board has little bandwidth to PSRAM) ----
+
+// Which callsign label shows which aircraft. `slotIcao[k]` is the ICAO
+// address label k showed in the previous update ("" when it was hidden),
+// `wanted[j]` the address of the j-th aircraft that gets a callsign now. A
+// callsign keeps the label it had, so only labels whose text, place or
+// visibility really change are redrawn; new callsigns get a free label.
+// Writes the label for wanted[j] into `slotOf[j]`, or -1 when there are more
+// wanted than labels. At most kRadarMaxLabels labels.
+inline void radarAssignLabelSlots(const char* const* slotIcao, int slotCount,
+                                  const char* const* wanted, int wantedCount, int* slotOf) {
+  bool used[kRadarMaxLabels] = {};
+  if (slotCount > kRadarMaxLabels) slotCount = kRadarMaxLabels;
+  for (int j = 0; j < wantedCount; j++) {
+    slotOf[j] = -1;
+    if (wanted[j][0] == '\0') continue;
+    for (int k = 0; k < slotCount; k++) {
+      if (!used[k] && strcmp(slotIcao[k], wanted[j]) == 0) {
+        slotOf[j] = k;
+        used[k] = true;
+        break;
+      }
+    }
+  }
+  for (int j = 0; j < wantedCount; j++) {
+    if (slotOf[j] >= 0) continue;
+    for (int k = 0; k < slotCount; k++) {
+      if (!used[k]) {
+        slotOf[j] = k;
+        used[k] = true;
+        break;
+      }
+    }
+  }
 }

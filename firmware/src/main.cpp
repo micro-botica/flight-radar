@@ -10,6 +10,7 @@
 #include "data/aircraft_fetch_core.h"
 #include "data/arduino_wifi_driver.h"
 #include "data/fake_aircraft_source.h"
+#include "data/fake_busy_sky.h"
 #include "data/fetch_health.h"
 #include "data/geocoder.h"
 #include "data/ip_location.h"
@@ -213,7 +214,18 @@ static fetchhealth::Health aircraftHealth;
 static void updateAircraft() {
   const int rangeKm = activeRangeKm();
   bool hasData = true;
-#if defined(FAKE_AIRCRAFT)
+#if defined(FAKE_BUSY_SKY)
+  // Build flag FAKE_BUSY_SKY (env waveshare_s3_lcd_21_busy): a busy sky of
+  // made-up aircraft around the recording's center, without network (#81).
+  static uint32_t lastBusy = 0;
+  static bool busyStarted = false;
+  const uint32_t nowMs = millis();
+  if (busyStarted && nowMs - lastBusy < kBusySkyIntervalMs) return;
+  busyStarted = true;
+  lastBusy = nowMs;
+  fakeBusySky(FakeAircraftSource::kLat, FakeAircraftSource::kLon,
+              static_cast<float>(nowMs) / 1000.0f, aircraftList);
+#elif defined(FAKE_AIRCRAFT)
   // Build flag FAKE_AIRCRAFT (env waveshare_s3_lcd_21_fake): play back the
   // recording around its own center, without network.
   static FakeAircraftSource fake;
