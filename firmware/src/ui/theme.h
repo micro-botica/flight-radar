@@ -179,6 +179,23 @@ constexpr int kNoAircraftButtonY = 136;    // "Bereik vergroten", pill of 48 px 
 constexpr int kNoAircraftButtonPadX = 22;  // About 172 px wide with the text
 constexpr int kNoAircraftTextPadX = 6;
 
+// "Locatie geschat" on the radar (#71), from artboard 7e of the design
+// (StatusLocatie): a pill in Let op at the place of "40 km", the home point in
+// Let op with a wider ring, and a notice card under the home point.
+constexpr int kEstimatedPillTopY = 70;       // Top of the pill
+constexpr int kEstimatedPillHeight = 34;     // Radius is half of it
+constexpr int kEstimatedPillPadX = 14;
+constexpr int kEstimatedPillGap = 7;         // Between the pin and the text
+constexpr int kEstimatedPinSize = 16;        // Box of the pin icon
+constexpr int kEstimatedPinLineWidth = 2;
+constexpr int kEstimatedHomeRingSize = 46;   // Diameter, 2 px wide, in Let op
+constexpr int kEstimatedNoticeX = 95;        // Left of the card
+constexpr int kEstimatedNoticeY = 322;       // Top of the card
+constexpr int kEstimatedNoticeWidth = 290;
+constexpr int kEstimatedNoticePadX = 16;
+constexpr int kEstimatedNoticePadY = 12;
+constexpr int kEstimatedNoticeGap = 3;       // Between title (16 px, white) and text (15 px, Tekst 2)
+
 // Clock screen. Vertical positions are offsets of the element's center from
 // the screen center, measured from docs/design/schermen/klok.png.
 constexpr int kClockArcRadius = 200;  // Center line of the seconds arc

@@ -313,6 +313,13 @@ void listScreenSetAircraft(const Aircraft* list, int count, int rangeKm) {
   refresh();
 }
 
+void listScreenClear() {
+  rowCount = 0;
+  totalCount = 0;
+  hasData = false;
+  refresh();
+}
+
 void listScreenScrollToTop() {
   if (view == nullptr) return;
   lv_obj_scroll_to_y(view, 0, LV_ANIM_OFF);
