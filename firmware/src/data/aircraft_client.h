@@ -13,7 +13,8 @@
 // headers (adsb.lol does, adsb.fi sends none), it waits for Retry-After or the
 // quota reset (issue #14).
 //
-// The HTTPS request blocks for a second or more, so it runs in its own
+// The HTTPS request blocks until the answer is in (at most
+// fetchbudget::kAttemptMs, see HttpsGet), so it runs in its own
 // FreeRTOS task and the UI loop never waits for it. The loop tells the client
 // where to look with setTarget() and picks up new lists with takeList().
 class AircraftClient {
@@ -39,6 +40,10 @@ class AircraftClient {
     uint32_t retryInMs = 0;
     long quotaLimit = -1;
     long quotaRemaining = -1;
+    // How long the request that is running now takes so far, 0 when none
+    // runs. Past fetchbudget::kAttemptMs (8 s) the screen can show "no
+    // answer" without waiting for the request to return (issue #190).
+    uint32_t fetchingForMs = 0;
   };
   Status status();
 
@@ -65,4 +70,6 @@ class AircraftClient {
   aircraftfetch::Schedule schedule_;  // Only used by the task
   fetchhealth::Health health_;        // Written by the task, read under lock_
   fetchhealth::Quota quota_;          // Written by the task, read under lock_
+  bool fetching_ = false;             // Written by the task, read under lock_
+  uint32_t fetchStart_ = 0;           // Written by the task, read under lock_
 };

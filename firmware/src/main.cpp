@@ -9,6 +9,7 @@
 #include "data/aircraft_client.h"
 #include "data/aircraft_fetch_core.h"
 #include "data/arduino_wifi_driver.h"
+#include "data/background_fetcher.h"
 #include "data/fake_aircraft_source.h"
 #include "data/fetch_health.h"
 #include "data/geocoder.h"
@@ -34,7 +35,9 @@ static WifiManager wifi(wifiDriver, wifiClock);
 static ProfileStore profiles;
 static ProfileWeb profileWeb(profiles);
 static TimeSync timeSync;
-static WeatherClient weatherClient;
+// Postcode lookup, IP location and weather, in a task of their own (#190).
+static BackgroundFetcher backgroundFetcher;
+static WeatherClient weatherClient(backgroundFetcher);
 static AircraftClient aircraftClient;
 static AircraftList aircraftList;  // Newest list, nearest first
 static int aircraftInRange = -1;  // -1 until the first list arrives
@@ -116,33 +119,52 @@ static void updateStatus() {
 // Looks up the coordinates of profiles that have a postcode but no
 // coordinates yet (for example the one from first-time setup). After a
 // failure it waits 30 s, then twice as long each time up to 10 min (#14).
+// The lookup runs in the background task (#190): this only asks for it and
+// stores the answer, one profile at a time.
 static void resolveCoordinates(bool wifiConnected) {
   static const fetchhealth::Policy policy = {0, 30000, 10UL * 60UL * 1000UL, 30000};
   static fetchhealth::Backoff backoff(policy);
   static uint32_t lastTry = 0;
   static uint32_t waitMs = 0;
-  if (!wifiConnected || (lastTry != 0 && millis() - lastTry < waitMs)) return;
-  for (size_t i = 0; i < profiles.profiles().size(); i++) {
-    Profile p = profiles.profiles()[i];
-    if (p.postcode.length() == 0 || p.lat != 0.0f || p.lon != 0.0f) continue;
+  BackgroundFetcher::PostcodeResult r;
+  if (backgroundFetcher.takePostcode(r)) {
     lastTry = millis();
-    float lat = 0.0f, lon = 0.0f;
-    const geocoder::Result result = geocodePostcode(p.postcode, lat, lon);
-    if (i < PROFILE_MAX_COUNT) postcodeResult[i] = result;
-    if (result == geocoder::Result::Ok) {
-      p.lat = lat;
-      p.lon = lon;
-      profiles.update(i, p);
+    const size_t i = static_cast<size_t>(r.profileIndex);
+    // The profile may have been changed or deleted during the lookup: only
+    // store the answer when it still has the same postcode and no location.
+    const bool current = r.profileIndex >= 0 && i < profiles.profiles().size() &&
+                         profiles.profiles()[i].postcode == r.postcode;
+    if (current && i < PROFILE_MAX_COUNT) postcodeResult[i] = r.result;
+    if (r.result == geocoder::Result::Ok) {
       backoff.reset();
       waitMs = policy.minGapMs;
-      Serial.printf("Profile %u: %s is at %.5f, %.5f\n", (unsigned)i,
-                    p.postcode.c_str(), lat, lon);
+      Profile p = current ? profiles.profiles()[i] : Profile();
+      if (current && p.lat == 0.0f && p.lon == 0.0f) {
+        p.lat = r.lat;
+        p.lon = r.lon;
+        profiles.update(i, p);
+        Serial.printf("Profile %u: %s is at %.5f, %.5f\n", (unsigned)i, r.postcode, r.lat, r.lon);
+      } else {
+        Serial.printf("Profile %u: changed during the postcode lookup, answer dropped\n",
+                      (unsigned)i);
+      }
     } else {
       waitMs = backoff.next(fetchhealth::State::ServerError, 0, esp_random());
       Serial.printf("Profile %u: postcode lookup failed, retry in %lu s\n", (unsigned)i,
                     (unsigned long)(waitMs / 1000));
     }
-    return;  // one lookup per call keeps the loop responsive
+    return;
+  }
+  if (backgroundFetcher.busy(bgjobs::Kind::Postcode)) return;  // Still looking up
+  if (!wifiConnected || (lastTry != 0 && millis() - lastTry < waitMs)) return;
+  for (size_t i = 0; i < profiles.profiles().size(); i++) {
+    const Profile& p = profiles.profiles()[i];
+    if (p.postcode.length() == 0 || p.lat != 0.0f || p.lon != 0.0f) continue;
+    if (backgroundFetcher.requestPostcode(static_cast<int>(i), p.postcode.c_str())) {
+      lastTry = millis();
+      Serial.printf("Profile %u: looking up %s\n", (unsigned)i, p.postcode.c_str());
+    }
+    return;  // One lookup at a time
   }
 }
 
@@ -159,15 +181,20 @@ static iplocation::Home currentHome() {
 static void updateLocation() {
   const iplocation::Home before = currentHome();
   const bool needed = !before.valid || before.estimated;
-  if (ipLocator.shouldFetch(wifi.isConnected(), needed, millis())) {
-    float lat = 0.0f, lon = 0.0f;
-    const bool ok = fetchIpLocation(lat, lon);
-    ipLocator.onResult(ok, lat, lon, millis());
-    if (ok) {
-      Serial.printf("IP location: about %.2f, %.2f (estimated)\n", lat, lon);
+  // The request runs in the background task (#190). shouldFetch() is asked
+  // every loop, also while a request runs, so it sees every new connection.
+  BackgroundFetcher::IpResult ip;
+  if (backgroundFetcher.takeIpLocation(ip)) {
+    ipLocator.onResult(ip.ok, ip.lat, ip.lon, millis());
+    if (ip.ok) {
+      Serial.printf("IP location: about %.2f, %.2f (estimated)\n", ip.lat, ip.lon);
     } else {
       Serial.println("IP location: failed, will retry");
     }
+  }
+  if (ipLocator.shouldFetch(wifi.isConnected(), needed, millis()) &&
+      !backgroundFetcher.busy(bgjobs::Kind::IpLocation)) {
+    backgroundFetcher.requestIpLocation();
   }
   const Profile* p = profiles.active();
   const int index = profiles.activeIndex();
@@ -332,6 +359,7 @@ void setup() {
 #if !defined(FAKE_AIRCRAFT)
   aircraftClient.begin();
 #endif
+  backgroundFetcher.begin();
   timeSync.begin();  // I2C is up now, read the RTC
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
@@ -346,6 +374,7 @@ void setup() {
 }
 
 void loop() {
+  const uint32_t loopStart = millis();
   // The setup portal runs its own access point; scanning meanwhile would
   // disturb it. saveSetup() starts Wi-Fi again when the user is done.
   if (!setupPortal.active()) wifi.update();
@@ -361,6 +390,10 @@ void loop() {
   updateClock();
   updateStatus();
   displayUpdate();
+  // A loop that takes this long makes the screen stutter (#190): log it, so
+  // the board test can see what blocked.
+  const uint32_t loopMs = millis() - loopStart;
+  if (loopMs >= 200) Serial.printf("Loop: blocked for %lu ms\n", (unsigned long)loopMs);
   static uint32_t lastLog = 0;
   if (millis() - lastLog >= 5000) {
     lastLog = millis();

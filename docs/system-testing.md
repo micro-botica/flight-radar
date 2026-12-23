@@ -321,7 +321,7 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 | Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
 | New location | Switch to a profile in another city | A fetch follows right away with the weather of the new place |
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
-| Pause in the UI | Swipe during a weather fetch | The fetch blocks the loop for about 1 to 2 s (TLS). Note how long. If it is noticeable, move the fetch to its own task. |
+| Pause in the UI | Swipe during a weather fetch | The fetch runs in the background task since #190: swiping and the sweep do not pause. See "Fetching in the background (issue #190)". |
 
 ## Weather screen (issue #33)
 
@@ -373,7 +373,7 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
 | Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
 | Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
-| Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
+| Weather and aircraft at once | Boot and watch serial | Both fetches succeed. Since #190 they take turns (only one HTTPS request at a time), so one may start a few seconds later |
 
 ## Error handling for online data (issue #14)
 
@@ -386,13 +386,28 @@ There is no "Geen gegevens" message on the radar yet: its design comes with #174
 | Quota in the log | Only when the aircraft server sends `x-ratelimit-*` headers (adsb.lol does, adsb.fi does not): watch serial | After each aircraft line: `Aircraft: quota 290 of 500 left, full again in 10927 s` (numbers of the moment); the count goes down by one per request. With adsb.fi there is no quota line. |
 | Quota used up | Only with a server that sends a quota: let it run until the quota is 0 | The last list is shown, then `Aircraft: state rate limited` and `Aircraft: rate limited, next request in ... s` with the time until the reset. No requests until then (no new `Aircraft:` lines). After 30 s: `Aircraft: no new list for 30 s (rate limited), radar cleared`, radar and list empty, no "Geen vliegtuigen in bereik". |
 | HTTP 429 | If the server answers 429 (log `Aircraft: HTTP 429`) | `Aircraft: fetch failed (rate limited)` and a wait of at least 60 s, or as long as `Retry-After` or the quota reset says. A new range or profile does not start a request during the wait. |
-| No internet, aircraft | Block internet on the router (Wi-Fi stays up) | `Aircraft: state server unreachable`, retries after about 10, 20, 40, 80, 160 and then every 300 s (each up to a quarter shorter). No crash. The aircraft stay for 30 s, then `radar cleared`: radar and list empty, the clock shows "Naar radar", no "Geen vliegtuigen in bereik". |
+| No internet, aircraft | Block internet on the router (Wi-Fi stays up) | `Aircraft: state server unreachable`, retries after 10, 30 and 60 s and then every 120 s (style guide version 6, #190). No crash. The aircraft stay for 30 s, then `radar cleared`: radar and list empty, the clock shows "Naar radar", no "Geen vliegtuigen in bereik". |
 | Back online | Unblock internet | At the next retry the aircraft come back, `Aircraft: state ok`, then every 10 s again |
 | Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft go after 30 s. When the router is back, fetching starts again by itself (see also T04). |
 | Empty sky while failing | With an empty radar ("Geen vliegtuigen in bereik" visible), block internet | The message disappears at the first failed fetch, because an empty radar no longer means nothing flies |
 | Weather kept | Block internet for less than 2 hours | The weather screen keeps the last weather |
 | Weather too old | Block internet for more than 2 hours (or note it during a long outage) | `Weather: no new weather for 120 min, cleared`; the weather screen shows `--°` and `Weer wordt opgehaald` |
 | Postcode lookup | Finish first-time setup with internet blocked | `Profile 0: postcode lookup failed, retry in 30 s`, then about 60, 120 s and so on up to 600 s; after unblocking the next try finds the coordinates |
+
+## Fetching in the background (issue #190)
+
+The postcode lookup, the location via IP and the weather are fetched in a background task on core 0 (`BackgroundFetcher`), like the aircraft already were, so the screen never waits for the network. Every HTTPS request (`HttpsGet`, also for the aircraft) stops within 8 s (style guide version 6), also when the server accepts the connection and then says nothing; only one request runs at a time. The aircraft retry after 10, 30 and 60 s and then every 2 minutes. The setup portal no longer pauses the screen for half a second after "Opslaan", and every pass of the UI loop that takes 200 ms or more is logged as `Loop: blocked for N ms`, so a stutter can be traced. The time split, the reading of the answer, the job order and the retry steps are covered by native tests (`test_background.cpp`, `test_aircraft.cpp`). The firmware builds with `pio run`. Nothing of this has run on the board. The checks below belong to T11 (#137); the weather row also to T10 (#129).
+
+| Check | How | Expected |
+|---|---|---|
+| Spinner during connect | Do first-time setup via the phone and watch "Verbinden met wifi" | The arc keeps turning smoothly while the board connects and looks up the postcode. Note any `Loop: blocked for N ms` lines in the log and what comes right before them (for example `Profile web: ... mDNS start N ms`) |
+| Postcode in the background | Same setup, watch serial | `Profile 0: looking up <postcode>`, then `Background: postcode lookup took N ms` and `Profile 0: <postcode> is at ...`. No `Loop: blocked` line around it |
+| IP location in the background | Use a profile without a postcode, reboot | `Background: IP location took N ms`, then `IP location: about ...`. The sweep keeps turning meanwhile |
+| Weather in the background | Swipe to the weather screen and back during a fetch (every 15 min, or right after boot) | `Background: weather took N ms`; swiping does not pause |
+| No internet | Pull the internet cable out of the router (Wi-Fi stays up) and watch for 5 minutes | The sweep and swiping keep running. Every failed attempt ends within 8 s (`... HTTP -N after N ms` with N at most about 8000, or longer only right after a slow DNS lookup). Aircraft retries after 10, 30 and 60 s, then every 120 s |
+| Silent server | Only if you can: a hotspot that lets the connection through but drops the answers | Each attempt ends with `HTTP -100` (time limit) after about 8 s, the screen keeps running |
+| Back online | Put the cable back | Aircraft, weather and postcode come back by themselves; the aircraft retry starts at 10 s again after a success |
+| Free heap | Watch `free heap` in the `Aircraft:` lines for an hour | About the same as before, no downward trend |
 
 ## Live aircraft in the browser preview (issue #127)
 

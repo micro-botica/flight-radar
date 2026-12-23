@@ -131,6 +131,12 @@ struct Policy {
   uint32_t retryBaseMs;  // First retry after a failure
   uint32_t retryCapMs;   // Longest retry delay (before jitter)
   uint32_t minGapMs;     // Shortest time between two requests, also for a new place
+  // Optional fixed retry delays (style guide version 6 for the aircraft:
+  // 10 s, 30 s, 60 s, then the last one again and again). When set, they
+  // replace the doubling and the jitter, so the countdown on the screen
+  // shows round numbers.
+  const uint32_t* retryStepsMs = nullptr;
+  int retryStepCount = 0;
 };
 
 // Exponential backoff with a cap and jitter: retryBaseMs, then twice that,
@@ -150,9 +156,15 @@ class Backoff {
   uint32_t next(State result, uint32_t retryAfterMs, uint32_t random) {
     if (failures_ < 30) failures_++;
     uint32_t delay = policy_.retryBaseMs;
-    for (int i = 1; i < failures_ && delay < policy_.retryCapMs; i++) delay *= 2;
-    if (delay > policy_.retryCapMs) delay = policy_.retryCapMs;
-    delay -= random % (delay / 4 + 1);
+    if (policy_.retryStepsMs != nullptr && policy_.retryStepCount > 0) {
+      const int step = failures_ <= policy_.retryStepCount ? failures_ - 1
+                                                           : policy_.retryStepCount - 1;
+      delay = policy_.retryStepsMs[step];
+    } else {
+      for (int i = 1; i < failures_ && delay < policy_.retryCapMs; i++) delay *= 2;
+      if (delay > policy_.retryCapMs) delay = policy_.retryCapMs;
+      delay -= random % (delay / 4 + 1);
+    }
     if (result == State::RateLimited) {
       if (delay < kRateLimitMinMs) delay = kRateLimitMinMs;
       if (retryAfterMs > kMaxRetryAfterMs) retryAfterMs = kMaxRetryAfterMs;

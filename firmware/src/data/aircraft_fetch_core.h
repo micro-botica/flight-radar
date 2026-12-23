@@ -17,8 +17,13 @@ namespace aircraftfetch {
 // adsb.lol allows only 500 requests a day without a key (issue #182).
 constexpr const char* kHost = "opendata.adsb.fi";
 constexpr uint32_t kIntervalMs = 10UL * 1000UL;  // 1 request per 10 s, see decisions
-constexpr uint32_t kRetryBaseMs = 10UL * 1000UL;       // first retry after a failure
-constexpr uint32_t kRetryCapMs = 5UL * 60UL * 1000UL;  // longest retry delay
+// Retries after a failure (style guide version 6): 10 s, 30 s, 60 s and then
+// every 2 minutes. A success starts again at 10 s.
+constexpr uint32_t kRetryStepsMs[] = {10UL * 1000UL, 30UL * 1000UL, 60UL * 1000UL,
+                                      2UL * 60UL * 1000UL};
+constexpr int kRetryStepCount = sizeof(kRetryStepsMs) / sizeof(kRetryStepsMs[0]);
+constexpr uint32_t kRetryBaseMs = kRetryStepsMs[0];                    // first retry
+constexpr uint32_t kRetryCapMs = kRetryStepsMs[kRetryStepCount - 1];  // longest retry delay
 constexpr uint32_t kMinGapMs = 2UL * 1000UL;           // the server allows 1 request per second
 // The aircraft on the radar stand still between lists. When no new list has
 // arrived for this long they are taken off the radar: at 900 km/h an
@@ -88,12 +93,13 @@ inline bool radarHasData(bool haveList, fetchhealth::State state) {
 // (`ageMs` since it arrived) and no newer one came for kStaleMs.
 inline bool listStale(bool haveList, uint32_t ageMs) { return haveList && ageMs >= kStaleMs; }
 
-// When to fetch: every kIntervalMs; after a failure an exponential backoff
-// from kRetryBaseMs up to kRetryCapMs (with jitter, and honouring
+// When to fetch: every kIntervalMs; after a failure the fixed steps of
+// kRetryStepsMs (no jitter; honouring
 // Retry-After or the quota reset when rate limited); at once for a new
 // location or range, but never two requests within kMinGapMs and never while
 // rate limited.
-constexpr fetchhealth::Policy kPolicy = {kIntervalMs, kRetryBaseMs, kRetryCapMs, kMinGapMs};
+constexpr fetchhealth::Policy kPolicy = {kIntervalMs,    kRetryBaseMs,  kRetryCapMs,
+                                         kMinGapMs,      kRetryStepsMs, kRetryStepCount};
 
 class Schedule {
  public:
