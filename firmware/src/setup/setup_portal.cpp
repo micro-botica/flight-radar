@@ -13,6 +13,7 @@
 static DNSServer dns;
 static WebServer server(80);
 static std::vector<PortalNetwork> lastScan;
+static portal::PortalScan scan;
 static SetupResult pending;
 static bool finished = false;
 // When the done page was sent; the portal closes kCloseDelayMs later.
@@ -65,24 +66,46 @@ void SetupPortal::begin(DoneCallback onDone) {
   server.onNotFound([this]() { handleRedirect(); });  // any other host or path
   server.begin();
 
-  refreshScan();
+  lastScan.clear();
+  scan.begin();  // Runs in the background, see updateScan()
   active_ = true;
   Serial.printf("Setup portal: %s at %s, with a password\n", apName_.c_str(), url_.c_str());
 }
 
-void SetupPortal::refreshScan() {
-  int n = WiFi.scanNetworks(false /* blocking, only at setup */);
+void SetupPortal::updateScan() {
+  if (scan.shouldStart(millis())) {
+    // Also "running" when the Wi-Fi manager was still scanning: then its
+    // result is used.
+    scan.started(WiFi.scanNetworks(true /* async */) != WIFI_SCAN_FAILED, millis());
+    return;
+  }
+  if (!scan.active()) return;
+  const int n = WiFi.scanComplete();
+  if (!scan.finished(n, millis())) return;
   std::vector<PortalNetwork> raw;
   for (int i = 0; i < n; i++) {
     raw.push_back({WiFi.SSID(i).c_str(), WiFi.RSSI(i)});
   }
   WiFi.scanDelete();
   lastScan = portal::cleanScan(raw);
+  Serial.printf("Setup portal: %u networks found\n", (unsigned)lastScan.size());
+}
+
+// Never from the phone's cache: the list changes with every scan.
+void SetupPortal::sendPage(int code, const std::string& html) {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(code, "text/html", html.c_str());
 }
 
 void SetupPortal::handleRoot() {
-  if (server.method() == HTTP_GET && server.hasArg("rescan")) refreshScan();
-  server.send(200, "text/html", portal::setupPage(lastScan, "").c_str());
+  if (server.method() == HTTP_GET && server.hasArg("rescan")) {
+    if (!scan.active()) scan.begin();
+    // Without "rescan" in the address, so reloading does not scan again.
+    server.sendHeader("Location", "/");
+    server.send(303);
+    return;
+  }
+  sendPage(200, scan.active() ? portal::scanPage(apName_) : portal::setupPage(lastScan, ""));
 }
 
 void SetupPortal::handleSave() {
@@ -91,7 +114,7 @@ void SetupPortal::handleSave() {
   SetupResult clean;
   std::string error = portal::validate(in, clean);
   if (!error.empty()) {
-    server.send(400, "text/html", portal::setupPage(lastScan, error).c_str());
+    sendPage(400, portal::setupPage(lastScan, error));
     return;
   }
   server.send(200, "text/html", portal::donePage(clean.ssid).c_str());
@@ -112,8 +135,10 @@ void SetupPortal::update() {
   if (!active_) return;
   dns.processNextRequest();
   server.handleClient();
+  updateScan();
   if (finished && millis() - finishedAt >= kCloseDelayMs) {
     finished = false;
+    scan.stop();
     server.stop();
     dns.stop();
     WiFi.softAPdisconnect(true);

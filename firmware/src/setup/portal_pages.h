@@ -26,6 +26,23 @@ inline std::string htmlEscape(const std::string& in) {
   return out;
 }
 
+// Shown while the board looks for networks. Reloads itself until the list is
+// there. The board scans on other channels meanwhile, so the phone can lose
+// the connection for a moment.
+inline std::string scanPage(const std::string& apName) {
+  return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+         "<meta name=\"viewport\" content=\"width=device-width,"
+         "initial-scale=1\"><meta http-equiv=\"refresh\" content=\"3;url=/\">"
+         "<title>Flight Radar setup</title></head>"
+         "<body style=\"font-family:sans-serif;background:#0b0f0c;"
+         "color:#e8ffee;padding:16px\"><h1 style=\"color:#00ff66;"
+         "font-size:22px\">Flight Radar setup</h1>"
+         "<h2>Looking for Wi-Fi networks</h2>"
+         "<p>This takes about 10 seconds. Does your phone disconnect? Connect "
+         "to <b>" + htmlEscape(apName) + "</b> again and open 4.3.2.1.</p>"
+         "<p><a style=\"color:#00ff66\" href=\"/\">Reload</a></p></body></html>";
+}
+
 inline std::string setupPage(const std::vector<PortalNetwork>& networks,
                              const std::string& error) {
   std::string h =
@@ -49,7 +66,7 @@ inline std::string setupPage(const std::vector<PortalNetwork>& networks,
 
   // Step 1: choose a network.
   h += "<div class=\"step on\" id=\"s1\"><h2>1. Choose Wi-Fi</h2>";
-  if (networks.empty()) h += "<p>No networks found. Reload to scan again.</p>";
+  if (networks.empty()) h += "<p>No networks found.</p>";
   for (const auto& n : networks) {
     std::string bars(signalBars(n.rssi), '|');
     h += "<label class=\"net\"><span><input type=\"radio\" name=\"ssid\" "
@@ -57,7 +74,12 @@ inline std::string setupPage(const std::vector<PortalNetwork>& networks,
          "</span><span>" + bars + " " + std::to_string(n.rssi) +
          " dBm</span></label>";
   }
-  h += "<button type=\"button\" onclick=\"go(2)\">Next</button></div>";
+  if (!networks.empty()) {
+    h += "<p class=\"err\" id=\"pick\" style=\"display:none\">Choose a network first.</p>"
+         "<button type=\"button\" onclick=\"chosen()\">Next</button>";
+  }
+  h += "<button type=\"button\" class=\"s\" "
+       "onclick=\"location.href='/?rescan=1'\">Scan again</button></div>";
 
   // Step 2: password.
   h += "<div class=\"step\" id=\"s2\"><h2>2. Password</h2>"
@@ -81,6 +103,8 @@ inline std::string setupPage(const std::vector<PortalNetwork>& networks,
        "<script>var pw=document.getElementById('pw');"
        "function go(n){for(var i=1;i<=3;i++)document.getElementById('s'+i)"
        ".className='step'+(i==n?' on':'');}"
+       "function chosen(){var c=document.querySelector('input[name=ssid]:checked');"
+       "document.getElementById('pick').style.display=c?'none':'block';if(c)go(2);}"
        "</script></body></html>";
   return h;
 }
