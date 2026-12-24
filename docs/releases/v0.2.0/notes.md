@@ -8,6 +8,7 @@ De radar vertelt nu zelf wat er aan de hand is: of hij nog zoekt, of er echt nie
 - **Oude vliegtuigen verdwijnen:** zonder nieuwe gegevens worden vliegtuigen na 30 seconden grijs en na 60 seconden zijn ze weg.
 - **Locatie geschat:** is er geen postcode of wordt hij niet gevonden, dan schat het bord je plek via je internetverbinding. Dat gaat via de dienst FreeIPAPI, die daarbij je internetadres ziet. Een geel label laat zien dat het een schatting is.
 - **Pincode voor de profielpagina:** `http://flightradar.local` vraagt nu om een pincode van 6 cijfers. Je vindt hem door op het klokscherm een leeg stuk even ingedrukt te houden.
+- **Instellen met je telefoon:** met "Scan again" zoek je opnieuw naar wifi-netwerken, en je kunt pas verder als je een netwerk hebt gekozen.
 - **Rustiger bij veel vliegtuigen:** namen op de radar overlappen elkaar en de vliegtuigen niet, en springen minder heen en weer.
 - **Vloeiender beeld:** het ophalen van postcode en weer gebeurt nu op de achtergrond. Ook is het scheuren van de draaiende lijn aangepakt en begint de secondenboog op de klok elke minuut meteen opnieuw.
 
@@ -36,12 +37,17 @@ Je hebt geen PlatformIO nodig. Open [esptool-js](https://espressif.github.io/esp
 
 Met `SHA256SUMS.txt` kun je controleren of een bestand goed is gedownload. Meer uitleg staat in de [README](https://github.com/micro-botica/flight-radar#releases).
 
+## Getest op het bord
+
+Op 24 december 2026 is deze versie op het bord getest: bijwerken vanaf v0.1.0, vliegtuigen, meldingen zonder internet, wisselen van profiel, de pincode en instellen met een Android-telefoon. Nog niet op het bord getest: de geschatte locatie, instellen met een iPhone of Windows-laptop, en de radar langer dan ongeveer een half uur aan laten staan.
+
 ## Bekende problemen
 
-- Voor v0.2.0 is nog geen test op het bord vastgelegd. De nieuwe onderdelen zijn alleen op de computer gecontroleerd. Dat geldt ook voor de oplossingen voor de scheurende lijn ([#205](https://github.com/micro-botica/flight-radar/issues/205)) en het haperende beeld tijdens het ophalen ([#190](https://github.com/micro-botica/flight-radar/issues/190)).
-- Bij het testen van v0.1.0 duurde het eerste verbinden met wifi soms ongeveer 25 seconden ([#92](https://github.com/micro-botica/flight-radar/issues/92)).
-- Instellen met de telefoon is alleen met Android getest, nog niet met iPhone of Windows ([#99](https://github.com/micro-botica/flight-radar/issues/99)).
+- Na het opstarten kan verbinden met wifi ongeveer een minuut duren, en het beeld kan dan even schokken. "Opnieuw" helpt soms ([#226](https://github.com/micro-botica/flight-radar/issues/226)).
+- De draaiende lijn op de radar hapert heel soms.
+- Na een internetstoring komt het weer later terug dan de vliegtuigen, soms pas na een paar minuten ([#236](https://github.com/micro-botica/flight-radar/issues/236)).
+- Keurt de instelpagina een postcode af, dan moet je alles opnieuw invullen ([#237](https://github.com/micro-botica/flight-radar/issues/237)).
 - Het scherm met de QR-code is nog in het Engels ([#218](https://github.com/micro-botica/flight-radar/issues/218)).
-- De lijst stopt onnatuurlijk na een snelle veeg ([#192](https://github.com/micro-botica/flight-radar/issues/192)).
+- De lijst stopt onnatuurlijk na een snelle veeg. Dit is opgelost voor v0.3.0 ([#192](https://github.com/micro-botica/flight-radar/issues/192)).
 
 <!-- GitHub adds the list of merged pull requests below this line (--generate-notes). -->
