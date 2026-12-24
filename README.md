@@ -192,7 +192,7 @@ A release never contains Wi-Fi details or API keys.
 
 ### Making a release
 
-**What goes into which release.** Each release matches milestones on the project board: v0.1.0 is what works on the board now, v0.2.0 completes milestones 02 and 03 (data and radar), v0.3.0 milestone 05 (interaction) and v1.0.0 milestone 06 (finishing). `main` is always the next release. When a release gets its first test version (`-beta1`), a branch `release/vX.Y` is made from `main`. Only fixes for that release go into that branch, each fix is merged back into `main` as well, and the release is tagged on that branch. Work for the next release is merged into `main` right away.
+**What goes into which release.** Each release matches one or more milestones, see the [Roadmap](#roadmap). The milestone of an issue says in which release it goes, and the release issue lists the board tests that must pass first. `main` is always the next release. When a release gets its first test version (`-beta1`), a branch `release/vX.Y` is made from `main`. Only fixes for that release go into that branch, each fix is merged back into `main` as well, and the release is tagged on that branch. Work for the next release is merged into `main` right away.
 
 Every release gets short release notes in Dutch with screenshots and a few GIFs of the screens. The images live in the repository under `docs/releases/<version>/`, not as files on the release: a release has exactly three files, `-full.bin`, `-update.bin` and `SHA256SUMS.txt`.
 
@@ -222,16 +222,17 @@ Versions are `vMAJOR.MINOR.PATCH`: raise the last number for fixes, the middle o
 
 We work in milestones, which you can find on the [project board](https://github.com/orgs/micro-botica/projects/1) and under [milestones](https://github.com/micro-botica/flight-radar/milestones?sort=title&direction=asc):
 
-| # | Milestone | Scope |
-|---|---|---|
-| 0 | Kick-off | Choose data source, data model and division of work |
-| 1 | Hello screen | Display, touch and CI build working |
-| 2 | Data in | Wi-Fi, aircraft data and time synchronisation |
-| 3 | Radar view | Aircraft on the radar, starting with mock data |
-| 4 | Clock and weather | Time and weather on the screen |
-| 5 | Interaction | Details, zooming, colours and night mode |
-| 6 | Finishing touches | Settings page, over-the-air updates and enclosure |
-| 7 to 14 | Optional | Ideas for further development |
+| Release | Milestone | Scope | Target |
+|---|---|---|---|
+| v0.1.0 | 00, 01 and 04 | First version on the board: Wi-Fi, setup by phone, radar, clock and weather | Released on 23 December 2026 |
+| v0.2.0 (#145) | 02. Data in, 03. Radar view | Complete radar: clear messages, busy sky, estimated location, PIN for the web pages | 3 January 2027 |
+| v0.3.0 (#146) | 05. Interaction | Detail card, settings screen, range, brightness and night mode, attribution | 24 January 2027 |
+| v0.4.0 (#219) | 05a. Updates over Wi-Fi | Install a new version without a cable, and go back by itself when it fails | 14 February 2027 |
+| v0.5.0 (#220) | 05b. Startup animation | Two animations with a greeting, and a faster first picture | 7 March 2027 |
+| v1.0.0 (#147) | 06. Finishing touches | The gift: enclosure, instructions, licenses and a full day of running | 28 March 2027 |
+| v1.1.0 and later | 07 to 14, optional | Extras sent over Wi-Fi, starting with the route of a flight (#34) | No date |
+
+The dates are targets, not hard deadlines: a release comes out when its tasks are done and its board tests pass. Board tests (`Tnn`) have no milestone, because one test often belongs to several releases.
 
 ## Contributing
 
