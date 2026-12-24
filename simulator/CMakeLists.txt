@@ -48,6 +48,7 @@ set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/settings_screen.cpp
   ${FIRMWARE_DIR}/src/ui/setup_screen.cpp
   ${FIRMWARE_DIR}/src/ui/status_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/version_page.cpp
   ${FIRMWARE_DIR}/src/ui/weather_screen.cpp)
 
 # Data files without Arduino that the simulator uses: the aircraft parser

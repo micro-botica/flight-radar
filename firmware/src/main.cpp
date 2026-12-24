@@ -37,6 +37,7 @@
 #include "ui/radar_screen.h"
 #include "ui/settings_screen.h"
 #include "ui/status_screen.h"
+#include "ui/version_page.h"
 #include "ui/weather_screen.h"
 
 static ArduinoWifiDriver wifiDriver;
@@ -490,6 +491,7 @@ void setup() {
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
   radarOnRangeRequest(onRangeRequest);
+  versionPageSet(FW_VERSION, FW_BUILD_DATE);
   settingsScreenOnLoad(loadSettings);
   settingsScreenOnDone(onSettingsDone);
   settingsScreenOnBrightness([](int percent) { displaySetBacklight(static_cast<uint8_t>(percent)); });
