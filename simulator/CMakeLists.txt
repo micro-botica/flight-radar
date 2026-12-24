@@ -42,6 +42,7 @@ set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/icons.cpp
   ${FIRMWARE_DIR}/src/ui/list_screen.cpp
   ${FIRMWARE_DIR}/src/ui/navigation.cpp
+  ${FIRMWARE_DIR}/src/ui/profile_qr.cpp
   ${FIRMWARE_DIR}/src/ui/radar_notice.cpp
   ${FIRMWARE_DIR}/src/ui/radar_screen.cpp
   ${FIRMWARE_DIR}/src/ui/settings_screen.cpp

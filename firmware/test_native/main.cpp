@@ -19,6 +19,7 @@ int main() {
   runListTests();
   runDetailTests();
   runSettingsTests();
+  runProfileLinkTests();
   runProfileTests();
   runWebPinTests();
   runDisplayTests();

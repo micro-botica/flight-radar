@@ -26,6 +26,7 @@ constexpr int kSettingsBrightnessY = 266;    // Minus, bar and plus, 48 px high
 constexpr int kSettingsNightY = 328;         // Night mode row, 48 px high
 constexpr int kSettingsDoneY = 394;          // "Gereed", 48 px high
 constexpr int kSettingsDoneWidth = 140;
+constexpr int kSettingsPhoneX = 318;         // Round button to the QR code, right of "Gereed" (#202)
 constexpr int kSettingsNamePillWidth = 176;  // Between the two 48 px arrows
 constexpr int kSettingsRangePillWidth = 91;  // Selected range, 40 px high
 constexpr int kSettingsRangePillHeight = 40;
