@@ -4,6 +4,7 @@
 
 #include "lv_util.h"
 #include "navigation.h"
+#include "profile_qr.h"
 #include "theme.h"
 
 static_assert(kSettingsRowX * 2 + kSettingsRowWidth == theme::kScreenSize,
@@ -20,7 +21,7 @@ using ui::setText;
 using ui::setTextColor;
 
 // The glyph a round button draws: no font has these, so they are lines.
-enum class Glyph { Left, Right, Minus, Plus };
+enum class Glyph { Left, Right, Minus, Plus, QrCode };
 
 SettingsDraft draft;
 SettingsLoadFn loadFn = nullptr;
@@ -65,6 +66,31 @@ lv_obj_t* createBox(lv_obj_t* parent, int w, int h, int radius, uint32_t rgb) {
   return box;
 }
 
+// A small QR code, 20 x 20 px: three corner blocks and a few modules.
+void drawQrGlyph(lv_draw_ctx_t* ctx, lv_coord_t cx, lv_coord_t cy) {
+  auto box = [&](int x, int y, int size, bool filled) {
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = theme::color(theme::kTextWhite);
+    dsc.bg_opa = filled ? LV_OPA_COVER : LV_OPA_TRANSP;
+    dsc.border_color = theme::color(theme::kTextWhite);
+    dsc.border_width = filled ? 0 : 2;
+    const lv_area_t area = {static_cast<lv_coord_t>(cx - 10 + x),
+                            static_cast<lv_coord_t>(cy - 10 + y),
+                            static_cast<lv_coord_t>(cx - 10 + x + size - 1),
+                            static_cast<lv_coord_t>(cy - 10 + y + size - 1)};
+    lv_draw_rect(ctx, &dsc, &area);
+  };
+  box(0, 0, 9, false);
+  box(11, 0, 9, false);
+  box(0, 11, 9, false);
+  box(11, 11, 3, true);
+  box(17, 11, 3, true);
+  box(14, 14, 3, true);
+  box(11, 17, 3, true);
+  box(17, 17, 3, true);
+}
+
 // Chevron, minus or plus in white, 2 px lines, in the middle of the button.
 void onDrawGlyph(lv_event_t* e) {
   lv_obj_t* obj = lv_event_get_target(e);
@@ -103,6 +129,7 @@ void onDrawGlyph(lv_event_t* e) {
     case Glyph::Minus:
       line(-kSign, 0, kSign, 0);
       break;
+    case Glyph::QrCode: drawQrGlyph(ctx, cx, cy); break;
   }
 }
 
@@ -198,6 +225,7 @@ void onNightClicked(lv_event_t*) {
 }
 
 void onDoneClicked(lv_event_t*) { navCloseSettings(); }
+void onPhoneClicked(lv_event_t*) { profileQrOpen(); }
 
 void createProfileRow(lv_obj_t* screen) {
   lv_obj_t* label = createLabel(screen, theme::kFontSmall, theme::kMuted);
@@ -329,6 +357,8 @@ void settingsScreenCreate(lv_obj_t* screen) {
   createBrightnessRow(screen);
   createNightRow(screen);
   createDoneButton(screen);
+  createRoundButton(screen, kSettingsPhoneX, kSettingsDoneY, Glyph::QrCode, onPhoneClicked);
+  profileQrCreate(screen);  // Last: it covers everything above
   refresh();
 }
 
@@ -354,5 +384,6 @@ void settingsScreenOpen() {
 }
 
 void settingsScreenClose() {
+  profileQrClose();
   if (doneFn != nullptr) doneFn(draft);
 }
