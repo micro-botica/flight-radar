@@ -672,6 +672,17 @@ void updateEdgeInfo() {
                                 lv_font_get_line_height(theme::kFontCorner)));
 }
 
+// Area of `obj` relative to the radar, which moves while you swipe between
+// pages (#191).
+RadarRect radarAreaOf(lv_obj_t* obj) {
+  lv_obj_update_layout(obj);
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  lv_area_t origin;
+  lv_obj_get_coords(radarLayer(RadarLayer::RingLabels), &origin);
+  return {area.x1 - origin.x1, area.y1 - origin.y1, area.x2 - origin.x1, area.y2 - origin.y1};
+}
+
 void updateAircraft() {
   if (icons[0] == nullptr) return;  // Not created yet
   const bool night = labelMode == RadarLabelMode::Night;
@@ -690,10 +701,7 @@ void updateAircraft() {
   obstacles[obstacleCount++] = radarIconRect(theme::kCenter, theme::kCenter, homeRingSize());
   if (estimated && estimatedPill != nullptr) {
     lv_obj_clear_flag(estimatedPill, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_update_layout(estimatedPill);
-    lv_area_t area;
-    lv_obj_get_coords(estimatedPill, &area);
-    obstacles[obstacleCount++] = {area.x1, area.y1, area.x2, area.y2};
+    obstacles[obstacleCount++] = radarAreaOf(estimatedPill);
   }
 
   static signed char hints[kRadarMaxAircraft];
@@ -905,10 +913,7 @@ int radarRingLabelAreas(RadarRect* out, int max) {
   for (int i = 0; i < kRadarRingCount && count < max; i++) {
     lv_obj_t* label = ringLabels[i];
     if (label == nullptr || lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) continue;
-    lv_obj_update_layout(label);
-    lv_area_t area;
-    lv_obj_get_coords(label, &area);
-    out[count++] = {area.x1, area.y1, area.x2, area.y2};
+    out[count++] = radarAreaOf(label);
   }
   return count;
 }

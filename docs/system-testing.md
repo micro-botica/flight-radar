@@ -188,12 +188,27 @@ The navigation rules are covered by native tests (`navigation_logic.h`). `ui/nav
 | Check | How | Expected |
 |---|---|---|
 | Firmware builds | `cd firmware && pio run` | Build succeeds |
-| Horizontal swipe | Swipe left and right on each screen | Radar, clock and weather follow each other with a slide animation. Nothing happens past the first and last screen. |
-| Page dots | Look at the bottom while switching, tap each dot | The active dot is a white pill, the others small grey dots. Tapping a dot jumps to that screen. Touch targets are 48 x 48 px. |
+| Horizontal swipe | Swipe left and right on each screen | Radar, clock and weather follow each other, the screen follows the finger (see Swipe follows the finger). Past the first and last screen it only gives a little and springs back. |
+| Page dots | Look at the bottom while switching, tap each dot | The active dot is a white pill, the others small grey dots. Tapping a dot slides to that screen. Touch targets are 48 x 48 px. |
 | Vertical swipe | On the radar swipe up, then down, then down again, then up | Up opens the list, down returns. Down opens settings, up returns. Clock and weather ignore vertical swipes. |
 | Dots hidden | Open the list and settings | No page dots on those screens |
 | Status layer | Call `navShowStatus(true)` from `main.cpp` temporarily | A full-screen layer covers screen and dots, and swipes and dot taps do nothing. `navShowStatus(false)` brings the screen back. |
 | Swipe reliability | Swipe quickly and from different spots | Gestures are recognised reliably and do not trigger on taps |
+
+## Swipe follows the finger (issues #191 and #188)
+
+Radar, clock and weather are now pages side by side on one LVGL screen. While the finger is down the pages move with it; on release they settle on a page in about 200 ms. The decision rules are covered by native tests (`navigation_logic.h`, `test_navigation.cpp`): a drag only starts after 10 px of mostly sideways movement (otherwise it stays a tap or an up/down swipe), the strip moves at a third of the speed past the first and last page, on release it goes on when dragged further than a third of the display (160 px) or flicked faster than 400 px/s in the drag direction (at least 20 px), and springs back otherwise; a flick against the drag direction also springs back. The white pill of the page dots slides between the dots with the strip, also when a dot is tapped. The firmware builds with `pio run`; the simulator was not built locally, so the behaviour is first checked in the browser preview of the pull request. Smoothness can only be judged on the board: moving a page redraws the whole display every touch sample (about every 30 ms), which is the kind of load that made the picture shift in #173. Tracked in #104 (T03).
+
+| Check | How | Expected |
+|---|---|---|
+| Follows the finger | Put a finger on the radar and drag slowly to the left and back, without letting go | The radar and the clock move with the finger; back at the start only the radar shows |
+| Goes on or springs back | Drag about a quarter of the display and let go; then drag about half and let go | A quarter springs back to the same screen, half goes on to the next |
+| Quick flick | Flick quickly over a short distance | Goes on to the next screen |
+| Pill slides along | Watch the page dots while dragging and when tapping a dot | The white pill slides between the dots with the finger, and in a short animation after a tap |
+| Smooth on the board | Drag between radar, clock and weather, also with many aircraft on the radar | The movement keeps up with the finger without clear stutter, and the picture does not shift sideways or show stripes (#173). If it stutters, note on which screen and how many aircraft were shown. |
+| Taps and up/down swipes | Tap an aircraft icon and the range button, swipe up and down on the radar, start a sideways drag on an icon | Taps and up/down swipes work as before; a sideways drag that starts on an icon moves the pages and does not count as a tap |
+| Notices on the radar | While "Geen gegevens", "Geen vliegtuigen in bereik" or "Locatie geschat" shows: drag sideways, also starting on the button or the pill, then tap the button | The notice moves along with the radar; the drag does not press the button, and a plain tap on it still works |
+| PIN on the clock | Hold a finger still on an empty part of the clock for about a second | The PIN shows, as before; a swipe does not show it |
 
 ## Radar background (issue #16)
 

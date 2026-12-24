@@ -24,6 +24,11 @@ using ui::setTextColor;
 // 60 minute ticks inside the seconds arc, longer and lighter every 5 minutes.
 void onDrawTicks(lv_event_t* e) {
   lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
+  // Relative to the object: the clock page moves while you swipe (#191).
+  lv_area_t area;
+  lv_obj_get_coords(lv_event_get_target(e), &area);
+  const float cx = static_cast<float>(area.x1 + theme::kCenter);
+  const float cy = static_cast<float>(area.y1 + theme::kCenter);
   lv_draw_line_dsc_t dsc;
   lv_draw_line_dsc_init(&dsc);
   dsc.width = theme::kClockTickWidth;
@@ -37,10 +42,10 @@ void onDrawTicks(lv_event_t* e) {
     const float a = i * 6.0f * 3.14159265f / 180.0f;
     const float s = sinf(a);
     const float c = cosf(a);
-    const lv_point_t p1 = {static_cast<lv_coord_t>(lroundf(theme::kCenter + inner * s)),
-                           static_cast<lv_coord_t>(lroundf(theme::kCenter - inner * c))};
-    const lv_point_t p2 = {static_cast<lv_coord_t>(lroundf(theme::kCenter + outer * s)),
-                           static_cast<lv_coord_t>(lroundf(theme::kCenter - outer * c))};
+    const lv_point_t p1 = {static_cast<lv_coord_t>(lroundf(cx + inner * s)),
+                           static_cast<lv_coord_t>(lroundf(cy - inner * c))};
+    const lv_point_t p2 = {static_cast<lv_coord_t>(lroundf(cx + outer * s)),
+                           static_cast<lv_coord_t>(lroundf(cy - outer * c))};
     lv_draw_line(ctx, &dsc, &p1, &p2);
   }
 }
