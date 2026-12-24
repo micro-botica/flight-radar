@@ -37,6 +37,8 @@ class ProfileWeb {
   void handleLogin();
   void handleLoginPost();
   void handleLogout();
+  void handlePin();
+  void handlePinPost();
   void handleList();
   void handleEdit();
   void handleSave();

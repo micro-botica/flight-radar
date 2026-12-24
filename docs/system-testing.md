@@ -35,6 +35,30 @@ Logic is covered by mock tests (#94). The checks below need a real radio and rou
 | Fallback to `secrets.h` | Set no networks, define `WIFI_SSID` and `WIFI_PASSWORD` | It connects with those credentials |
 | Build without `secrets.h` | Remove `include/secrets.h` and build | Build succeeds and the firmware runs |
 | `WifiManager::status()` | Print `status()` to serial in each situation above | State, SSID, RSSI and reconnect count match reality |
+| First connect after a restart (#226) | Press RESET five times with the router on, wait for the connection each time and keep the serial log | Connected within the first attempt every time, no `connect timed out`. Every failed join logs `WiFi: join N failed after N ms, reason N (NAME)`. |
+| First connect after flashing (#226) | Flash the board twice with the router on | Same as above |
+| Long power off (#226) | Leave the board without power for 10 minutes, then switch it on. Compare with the RESET test. | Connected within the first attempt. Fewer failed joins than after RESET point to a session that the router still remembered. |
+| Wrong password (#226) | Change the password of the profile, reset the board | Two joins per attempt (reason 15, 202 or 204), then the backoff. `Geen wifi` after three attempts, not later than before (about 50 s). With another reason, such as 2, joins repeat until the 15 s are over. |
+| Lost connection (#226) | Switch the router off while connected | `WiFi: connection lost`, usually with a reason such as 200 (BEACON_TIMEOUT) |
+
+What is known about the slow first connect (#226), from the source of Arduino core 2.0.17:
+
+- Proven: the chip tries to join only once per `esp_wifi_connect()`. The core repeats that once after the first failure since boot, and after that never, because auto reconnect is off. Before #226 the board did nothing after a failed join until the 15 s were over. It now joins again 1 s after the chip reports a failure.
+- Proven: without a BSSID the core uses `WIFI_FAST_SCAN`, so on a network with several access points the board joined the first one found, not the strongest. The first join now asks for the strongest one from our own scan. Later joins in the same attempt leave the choice open.
+- Proven: a connection that came up just after the timeout was broken by the next scan. It is now kept.
+- Not proven: why the join itself fails. The reason in the log decides:
+
+| Log | Points to |
+|---|---|
+| Reason 2, 4, 203, 208 or 209, mostly after RESET and not after a long power off | The router still remembers the session from before the restart |
+| Reason 201, or a weak dBm value with several access points in range | The choice of access point or a weak signal |
+| Reason 15, 202 or 204 with the right password | The key exchange, for example by a weak signal |
+| `last reason none, joined but no IP address` | The router gives no IP address in time (DHCP), not the join |
+| `last reason none, not joined` | The chip reported nothing: look at the lines of the Wi-Fi library before it |
+
+Excluded: the core does not connect by itself at startup (it only sets power save at `STA_START`), so credentials that it saved in flash cannot race with our scan. It no longer saves them. The disconnect before the scan does nothing at startup, because there is no connection yet.
+
+Power save (modem sleep) is unchanged: it only works while the board is connected, so it is not a likely cause.
 
 ## First-time setup via phone (issues #24, #99)
 
@@ -52,10 +76,15 @@ The portal logic (access point name, access point password, QR payload, scan lis
 | Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
 | Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates. While the board is still scanning the page says `Looking for Wi-Fi networks` and shows the list by itself |
 | List right after "Geen wifi" | On `Geen wifi`, wait until the countdown reaches 0 and tap `Instellen` within a second. Do this three times | The list is never empty. Serial shows `Setup portal: N networks found` and no `Loop: blocked` of several seconds |
-| Step 2 password | Type a password, toggle show | Text and dots toggle |
-| Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
+| Step 2 password | Type a password, toggle show. Also try one of 5 characters | Text and dots toggle. The short one stays at step 2 with `The password must be 8 to 63 characters.` (#237) |
+| Enter key of the phone | In step 2 type the password and press Enter, Go or Done on the phone keyboard | The page goes to step 3 or stays at step 2. It never shows a postcode message there (#237) |
+| Bad postcode | In step 3 enter `99 ZZ` and tap Save, on Android and iPhone | `Enter a valid postcode, like 1234 AB.` directly below the postcode, at once and still at step 3. Back shows the password and the chosen network, still filled in (#237) |
+| Good postcode | Enter `9999 ZZ` with an extra space in front or in the middle, or let the phone fill it in, and tap Save | Accepted (#237) |
+| Name that exists (#233) | With a profile `Thuis` on the board, tap `Instellen` on `Geen wifi` and save again with the name `Thuis` | The new profile is called `Thuis 2` on the settings screen and on the profile page. The first `Thuis` keeps its name |
 | Survives reboot | Reset the board | It connects without showing the portal |
 | Wrong password | Save a wrong password | After three failed attempts `Geen wifi` appears and `Instellen` opens the setup again (#79). Known gap: saving the same network again adds a second profile, and the old one with the wrong password is still tried first. Fix the password on the profile page (radar.local) instead, or erase the NVS namespace `setup`. |
+
+Postcode refused in the board test of `v0.2.0-beta3` (#237): what was typed is not known. `9999 ZZ` itself was accepted by that code. An extra space (the field held 7 characters, so the last letter was cut off), a no-break space or invisible character, and pressing Enter in the password field (which sent the form without a postcode) all gave this message in Chromium with the old page. The new page accepts or prevents all of these. The page logic was run in desktop Chromium against the real C++ page and validation, including the page after a mistake found by the board: that one keeps network, postcode and name, and asks for the password again. On the board you normally do not see that page, because the browser finds the mistake first. Not checked: the captive portal browsers of Android and iOS.
 
 Setup data is stored in NVS namespace `setup` as a temporary measure until the postcode lookup and profile editing land. It is saved as the first location profile (#69).
 
@@ -98,11 +127,16 @@ Not built or run yet: no `pio run` and no board were available. Needs the board,
 | Build | `cd firmware && pio run` | Build succeeds with `profile_web` (WebServer, ESPmDNS) |
 | Overview | Add two profiles | Each card shows name, postcode, range and Wi-Fi name. The active one is marked. |
 | Add | Tap Add profile, fill in, save | Profile appears. A bad postcode, empty name or invalid range shows an error. |
+| Spaces in the postcode | Edit a profile and put an extra space in front of the postcode, save | Saved, and shown as `1234 AB` without the extra space (#237) |
 | Edit | Edit a profile, leave the password empty | Changes are saved and the old password is kept. The password is never shown in the page. |
 | Delete | Tap Delete on an inactive profile, confirm | Confirmation page first. Profile is gone after confirming. |
+| Name that exists (#233) | Add a profile with the name of another one, once with other capitals (`thuis`) | It is saved with a number: `Thuis 2`, then `thuis 3` |
+| Name stays (#233) | Open `Thuis 2`, change only the range and save. Reset the board | Both names are unchanged. Profiles that already had the same name before this version also keep it until you rename one |
 | Active cannot be deleted | Look at the active card, then open `/delete?i=<active index>` by hand | No Delete button. The manual URL redirects with an error and nothing is removed. |
 | New network | Add a profile with the SSID of another network | Wi-Fi manager knows it without a reboot |
 | Persistence | Reset the board | Profiles are still there |
+
+The rule for names that exist (`profilecore::storedName()`), including names of 24 bytes and accented letters, is covered by native tests in `test_profile.cpp`. `ProfileStore` applies it in `add()` and `update()`, so it holds for this page and for the first-time setup.
 
 Since issue #200 every page first asks for the PIN, see the next section.
 
@@ -120,6 +154,23 @@ The PIN format, random PINs and session tokens, the limit on wrong attempts, the
 | Cookie | In a PC browser open the developer tools, Application or Storage, Cookies | Cookie `frsession` with HttpOnly and SameSite Strict, expires after 30 days. |
 
 Choices: logins live in RAM, at most four browsers at once (a fifth login replaces the oldest), 30 days or until the board restarts. One counter for wrong PINs for all browsers, so switching phones gives no extra tries. The PIN is shown on the clock until the settings screen (#58) exists; it then moves there. Not covered: the page runs over plain HTTP on the home network, so someone who can read the Wi-Fi traffic could copy the cookie.
+
+### Choosing your own PIN (issue #238)
+
+The rules for the new PIN, the check of the current PIN with the shared limit on wrong attempts, and ending all logins are covered by native tests (`test_webpin.cpp`). The firmware builds with `pio run`. The page, the storage in NVS and the cookies have not run on the board. Tracked in #117 (T07).
+
+| Check | How | Expected |
+|---|---|---|
+| Change | Log in, tap Change PIN at the bottom of the overview, enter the current PIN and a new one twice | "PIN changed." on the overview, without logging in again |
+| Works at once | Hold a finger on the clock. Log in on another browser | The clock shows the new PIN. The new PIN works, the old one gives "That PIN is not right." |
+| Other browsers | Log in on two browsers, change the PIN in one, reload the other | The other one asks for the PIN |
+| Restart | Reset the board, hold a finger on the clock | Still the new PIN |
+| Refused | Try 000000, 123456, 654321, five digits, and two different PINs | A message on an empty form each time. The old PIN still works |
+| Wrong current PIN | Enter a wrong current PIN five times with a good new PIN | "The current PIN is not right.", after the fifth "Too many wrong PINs." with the seconds left. The login page on another browser shows the same wait |
+| Not logged in | Open `/pin` in a private window | The PIN page to log in, no form to change it |
+| Stays secret | Watch the serial log and the address bar during a change | `Web PIN: PIN changed, other browsers logged out`, no digits. No digits in the address either |
+
+Choices: the form asks for the current PIN, because a login lasts 30 days and a phone that lies around or a copied cookie should not be enough to take over the PIN. Who is at home can always read it on the clock. Wrong ones count for the same limit as the login page. The browser that changed the PIN gets a new cookie, so a copy of the old one stops working too. Other sites cannot send the form: the session cookie is `SameSite=Strict`, as for the other actions, and they do not know the current PIN. Not covered, as for the login page: over plain HTTP someone who can read the Wi-Fi traffic can read the PIN, so it should not be a code that is used elsewhere.
 
 ## Postcode lookup (issue #70)
 
@@ -426,8 +477,9 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 |---|---|---|
 | Values match | Compare with open-meteo.com or a weather app for the same place | Temperature, wind and weather type roughly match |
 | Every 15 minutes | Leave the board on for 35 minutes | A new `Weather:` line about every 15 minutes, not more often |
-| No internet | Block internet on the router | `Weather: state server unreachable` and `Weather: fetch failed (server unreachable), retry in 60 s`, then about 120 s, 240 s and so on up to 900 s (each up to a quarter shorter, at random; #14). No crash. |
-| Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
+| No internet | Block internet on the router | `Weather: state server unreachable` and `Weather: fetch failed (server unreachable), retry in 10 s`, then about 20 s, 40 s, 80 s and so on up to 900 s (each up to a quarter shorter, at random; #14, #236). The weather only asks when it is due, so with weather on screen the first failure can take up to 15 minutes. No crash. |
+| First attempt fails | Connect through a phone hotspot and reboot, a few times if needed, until the first weather request fails (`Weather: HTTP -1`) | The weather comes in within about 10 s after that failure: by the retry, or sooner with `Weather: aircraft work again, early attempt` when the aircraft work (#236) |
+| Back online | Reboot with internet blocked and wait until the weather waits 80 s or more, then unblock internet | At the first good `Aircraft:` line after the failure: `Weather: aircraft work again, early attempt` and a few seconds later the weather, without waiting for the retry (#236). After that the interval is 15 minutes again. The only exception: a second recovery within 2 minutes waits until those 2 minutes are over. |
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
 | Pause in the UI | Swipe during a weather fetch | The fetch runs in the background task since #190: swiping and the sweep do not pause. See "Fetching in the background (issue #190)". |
 
@@ -475,7 +527,6 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | UI stays smooth | Swipe and watch the radar during a fetch | No pause of a second when a fetch runs |
 | No internet | Block internet on the router | See "Error handling for online data (issue #14)" below |
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
-| Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
 | Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
 
 ## Error handling for online data (issue #14)
@@ -492,7 +543,7 @@ What the radar shows while the data is missing ("Geen gegevens", grey and disapp
 | Back online | Unblock internet | At the next retry the aircraft come back, `Aircraft: state ok`, then every 10 s again |
 | Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft turn grey after 30 s and go after 60 s; "Geen wifi" covers the radar. When the router is back, fetching starts again by itself (see also T04). |
 | Empty sky while failing | With an empty radar ("Geen vliegtuigen in bereik" visible), block internet | The message disappears at the first failed fetch, because an empty radar no longer means nothing flies |
-| Weather kept | Block internet for less than 2 hours | The weather screen keeps the last weather |
+| Weather kept | Wait until the weather is on screen, then block internet for at least 20 minutes and less than 2 hours (do not reboot) | The weather screen keeps the last weather, also after `Weather: fetch failed` |
 | Weather too old | Block internet for more than 2 hours (or note it during a long outage) | `Weather: no new weather for 120 min, cleared`; the weather screen shows `--°` and `Weer wordt opgehaald` |
 | Postcode lookup | Finish first-time setup with internet blocked | `Profile 0: postcode lookup failed, retry in 30 s`, then about 60, 120 s and so on up to 600 s; after unblocking the next try finds the coordinates |
 
@@ -511,6 +562,20 @@ The rules (reason, line, countdown, button, failing after 8 s, grey and gone) ar
 | Back online | Put the cable back | At the next attempt (or after "Opnieuw") the notice goes and the aircraft come back in their colors |
 | Too busy | Only if adsb.fi answers 429 (log `Aircraft: HTTP 429`) | "Te druk, opnieuw over 2 min" without a button (or the time from `Retry-After`) |
 | Night | Between 23:00 and 7:00, with night mode on (#23) | Title and triangle in dark yellow, black panel, grey line and button border; grey aircraft in `#4A5462` |
+
+## Free memory (issue #231)
+
+The aircraft lists that are used only when new aircraft arrive or on a tap sit in PSRAM: the newest list, the two lists of the fetch task and the copies of the radar and the detail card (`model/list_memory.h`). In the build the fixed internal memory goes from 136.6 kB to about 100 kB (v0.2.0: 120 kB).
+
+On top of that the list "In de buurt" creates a row on the screen for every aircraft in range, at most 40, also when the list is closed, and keeps those rows. So free heap drops when more aircraft come in range than before since the start, and stays there. A 32-bit build of the screens on a PC with a counter on the memory of LVGL showed about 985 bytes per row: from 20 to 40 aircraft costs 19.7 kB, and opening the list costs nothing. That fits the drop of about 19 kB that the board test of v0.2.0-beta2 measured at 80 km; it was not measured on the board itself. The rows now share their styles and take about 710 bytes, with exactly the same picture in that PC build. Nothing of this has run on the board. The checks belong to T11 (#137).
+
+| Check | How | Expected |
+|---|---|---|
+| Free heap at 80 km | Restart the board at 40 km, note `free heap` and the number of aircraft in the `Aircraft:` lines. Set the range to 80 km at a busy hour, wait a few minutes and go back to 40 km | Free heap drops by about 0.7 kB for each extra aircraft, counted up to 40, and does not come back at 40 km. It stays well above 50 kB, `largest block` stays about the same after the 40th aircraft. No `could not receive the answer` lines |
+| Opening the list | At 80 km with 40 or more aircraft: note `free heap`, open and close the list a few times and wait for the next `Aircraft:` line | Free heap stays about the same |
+| Switching profiles | At 80 km switch profile ten times quickly | Free heap stays well above 50 kB in every `Aircraft:` line, no `Memory allocation failed` |
+| Picture stays in place | Watch the radar with the sweep at 80 km for ten minutes, also at the moment new aircraft arrive (every 10 s) and while switching profiles | The picture never shifts sideways and the sweep does not stutter |
+| No memory messages | Read the serial log from the start | No `Aircraft: no memory` lines |
 
 ## Fetching in the background (issue #190)
 
@@ -602,6 +667,7 @@ On the board the sweep line sometimes broke into pieces: parts of the line lagge
 | Sweep in one piece | Watch the radar for a few minutes, in the day mode, with and without aircraft (80 km range at a busy time) | The sweep line and its fans stay one straight, connected shape; no part lags behind |
 | Rest of the screen | Swipe between radar, clock, weather and list, open the settings and a detail card | Everything draws as before: no stripes, no wrong colors, touch reacts as fast as before |
 | No shift (issue #173) | Leave the board on the radar for an hour | The picture never jumps sideways |
+| No shift while connecting (issue #226) | Press RESET five times and watch `Verbinden met wifi` until the radar appears. Also finish the setup on the phone once. Tracked in #92 (T04). | The picture stays still. If it still jumps, note the last serial line before the jump. |
 
 If the sweep still tears now and then: a redraw only stays in one piece when LVGL renders it within about one frame (23 ms). Note how often it happens and how many aircraft are in range.
 

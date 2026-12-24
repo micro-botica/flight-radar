@@ -597,8 +597,12 @@ struct SimWifiDriver : WifiDriver {
   }
   std::string scanSsid(int) override { return kSimSsid; }
   int scanRssi(int) override { return -55; }
+  int scanChannel(int) override { return 6; }
   void scanDelete() override {}
-  void connect(const std::string&, const std::string&) override {
+  WifiJoinFailure takeJoinFailure() override { return {}; }
+  std::string reasonName(int) override { return ""; }
+  bool isAssociated() override { return connected; }
+  void connect(const std::string&, const std::string&, int) override {
     joining = true;
     joinedAt = nowMs() + joinMs;
   }

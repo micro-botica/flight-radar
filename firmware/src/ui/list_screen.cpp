@@ -146,19 +146,79 @@ lv_obj_t* createLabel(lv_obj_t* parent, const lv_font_t* font, uint32_t rgb) {
   return label;
 }
 
+// The look of the parts of a row, shared by all rows. Styles set on the objects
+// themselves would take almost 0.3 kB of internal memory for every row, and the
+// rows are never deleted (#231).
+struct RowStyles {
+  lv_style_t row;
+  lv_style_t rowPressed;
+  lv_style_t circle;
+  lv_style_t callsign;
+  lv_style_t detail;
+  lv_style_t distance;
+};
+
+void initLabelStyle(lv_style_t* style, const lv_font_t* font, uint32_t rgb, int x, int y) {
+  lv_style_init(style);
+  lv_style_set_text_font(style, font);
+  lv_style_set_text_color(style, theme::color(rgb));
+  lv_style_set_x(style, static_cast<lv_coord_t>(x));
+  lv_style_set_y(style, static_cast<lv_coord_t>(y));
+}
+
+RowStyles& rowStyles() {
+  static RowStyles s;
+  static bool ready = false;
+  if (ready) return s;
+  ready = true;
+
+  lv_style_init(&s.row);
+  lv_style_set_width(&s.row, kListRowWidth);
+  lv_style_set_height(&s.row, kListRowHeight);
+  lv_style_set_border_side(&s.row, LV_BORDER_SIDE_TOP);
+  lv_style_set_border_width(&s.row, 1);
+  lv_style_set_border_color(&s.row, theme::color(theme::kSurface2));
+
+  lv_style_init(&s.rowPressed);
+  lv_style_set_bg_color(&s.rowPressed, theme::color(theme::kSurface));
+  lv_style_set_bg_opa(&s.rowPressed, LV_OPA_COVER);
+
+  lv_style_init(&s.circle);
+  lv_style_set_width(&s.circle, theme::kListIconCircle);
+  lv_style_set_height(&s.circle, theme::kListIconCircle);
+  lv_style_set_x(&s.circle, theme::kListIconCircleX);
+  lv_style_set_y(&s.circle, (kListRowHeight - theme::kListIconCircle) / 2);
+  lv_style_set_radius(&s.circle, LV_RADIUS_CIRCLE);
+  lv_style_set_bg_color(&s.circle, theme::color(theme::kSurface));
+  lv_style_set_bg_opa(&s.circle, LV_OPA_COVER);
+
+  initLabelStyle(&s.callsign, theme::kFontCallsign, theme::kText, theme::kListTextX,
+                 theme::kListCallsignY);
+  initLabelStyle(&s.detail, theme::kFontSmall, theme::kMuted, theme::kListTextX,
+                 theme::kListDetailY);
+  initLabelStyle(&s.distance, theme::kFontDistance, theme::kText, -theme::kListDistancePadRight,
+                 0);
+  lv_style_set_align(&s.distance, LV_ALIGN_RIGHT_MID);
+  return s;
+}
+
+lv_obj_t* createRowLabel(lv_obj_t* row, lv_style_t* style) {
+  lv_obj_t* label = lv_label_create(row);
+  lv_obj_add_style(label, style, 0);
+  lv_label_set_text(label, "");
+  return label;
+}
+
 // One row: divider on top, icon circle, callsign with the detail line below
 // it, and the distance on the right. Only the row itself is clickable; drags
 // scroll the list and swipes bubble up to the screen.
 void createRow(int i) {
+  RowStyles& styles = rowStyles();
   lv_obj_t* row = lv_obj_create(view);
   lv_obj_remove_style_all(row);
-  lv_obj_set_size(row, kListRowWidth, kListRowHeight);
-  lv_obj_set_pos(row, 0, i * kListRowHeight);
-  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
-  lv_obj_set_style_border_width(row, 1, 0);
-  lv_obj_set_style_border_color(row, theme::color(theme::kSurface2), 0);
-  lv_obj_set_style_bg_color(row, theme::color(theme::kSurface), LV_STATE_PRESSED);
-  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_add_style(row, &styles.row, 0);
+  lv_obj_add_style(row, &styles.rowPressed, LV_STATE_PRESSED);
+  lv_obj_set_y(row, i * kListRowHeight);
   lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_user_data(row, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
@@ -166,24 +226,15 @@ void createRow(int i) {
 
   lv_obj_t* circle = lv_obj_create(row);
   lv_obj_remove_style_all(circle);
-  lv_obj_set_size(circle, theme::kListIconCircle, theme::kListIconCircle);
-  lv_obj_set_pos(circle, theme::kListIconCircleX, (kListRowHeight - theme::kListIconCircle) / 2);
-  lv_obj_set_style_radius(circle, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(circle, theme::color(theme::kSurface), 0);
-  lv_obj_set_style_bg_opa(circle, LV_OPA_COVER, 0);
+  lv_obj_add_style(circle, &styles.circle, 0);
   lv_obj_clear_flag(circle, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(circle, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_user_data(circle, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
   lv_obj_add_event_cb(circle, onDrawIcon, LV_EVENT_DRAW_MAIN_END, nullptr);
 
-  lv_obj_t* callsign = createLabel(row, theme::kFontCallsign, theme::kText);
-  lv_obj_set_pos(callsign, theme::kListTextX, theme::kListCallsignY);
-
-  lv_obj_t* detail = createLabel(row, theme::kFontSmall, theme::kMuted);
-  lv_obj_set_pos(detail, theme::kListTextX, theme::kListDetailY);
-
-  lv_obj_t* distance = createLabel(row, theme::kFontDistance, theme::kText);
-  lv_obj_align(distance, LV_ALIGN_RIGHT_MID, -theme::kListDistancePadRight, 0);
+  lv_obj_t* callsign = createRowLabel(row, &styles.callsign);
+  lv_obj_t* detail = createRowLabel(row, &styles.detail);
+  lv_obj_t* distance = createRowLabel(row, &styles.distance);
 
   rows[i] = row;
   circles[i] = circle;

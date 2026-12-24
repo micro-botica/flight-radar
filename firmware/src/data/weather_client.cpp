@@ -11,7 +11,8 @@ void WeatherClient::setState(fetchhealth::State state, uint32_t now) {
   }
 }
 
-void WeatherClient::update(bool wifiConnected, bool hasLocation, float lat, float lon) {
+void WeatherClient::update(bool wifiConnected, bool hasLocation, float lat, float lon,
+                           fetchhealth::State aircraft) {
   const uint32_t now = millis();
   // Old weather is cleared after a while, so the screen never shows the
   // weather of hours ago as if it were current.
@@ -31,6 +32,9 @@ void WeatherClient::update(bool wifiConnected, bool hasLocation, float lat, floa
     if (callback_) callback_(weather_);
   }
   if (fetcher_.busy(bgjobs::Kind::Weather)) return;  // The answer is not in yet
+  if (schedule_.aircraftState(now, aircraft)) {
+    Serial.println("Weather: aircraft work again, early attempt");
+  }
   if (!hasLocation) {
     setState(fetchhealth::State::Idle, now);
     return;

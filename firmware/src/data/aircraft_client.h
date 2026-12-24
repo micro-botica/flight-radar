@@ -20,7 +20,8 @@
 // where to look with setTarget() and picks up new lists with takeList().
 class AircraftClient {
  public:
-  // Starts the fetch task. Call once from setup().
+  // Reserves memory for the lists and starts the fetch task. Call once from
+  // setup(). Without memory nothing is fetched and status() reports ServerError.
   void begin();
 
   // Call from loop(). The client only fetches while Wi-Fi is up and the
@@ -74,9 +75,11 @@ class AircraftClient {
 
   SemaphoreHandle_t lock_ = nullptr;
   Target target_;              // Written by loop(), read by the task
-  AircraftList ready_;         // Written by the task, read by loop()
+  // Both lists are used once per fetch and sit in PSRAM (#231). They are set in
+  // begin() before the task starts and never change after that.
+  AircraftList* ready_ = nullptr;  // Written by the task, read by loop(), under lock_
   bool hasNew_ = false;
-  AircraftList work_;          // Only used by the task
+  AircraftList* work_ = nullptr;   // Only used by the task
   aircraftfetch::Schedule schedule_;  // Changed under lock_
   fetchhealth::Health health_;        // Changed and read under lock_
   fetchhealth::Quota quota_;          // Written by the task, read under lock_

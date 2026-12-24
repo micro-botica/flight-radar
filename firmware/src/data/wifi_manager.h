@@ -5,12 +5,19 @@
 #include <string>
 #include <vector>
 
+// A failed join, as reported by the Wi-Fi chip. Reason 0 means no failure.
+struct WifiJoinFailure {
+  int reason = 0;
+  bool retrying = false;  // the Wi-Fi library already tries again by itself
+};
+
 // Hardware access used by WifiManager. The device uses ArduinoWifiDriver,
 // the native tests use a fake, so the logic can run on a PC.
 class WifiDriver {
  public:
   static constexpr int kScanRunning = -1;
   static constexpr int kScanFailed = -2;
+  static constexpr int kAnyAccessPoint = -1;
 
   virtual ~WifiDriver() = default;
   virtual void init() = 0;  // station mode, no automatic reconnect
@@ -19,8 +26,15 @@ class WifiDriver {
   virtual int scanComplete() = 0;  // count, kScanRunning or kScanFailed
   virtual std::string scanSsid(int index) = 0;
   virtual int scanRssi(int index) = 0;
+  virtual int scanChannel(int index) = 0;
   virtual void scanDelete() = 0;
-  virtual void connect(const std::string& ssid, const std::string& password) = 0;
+  // Start joining. scanIndex picks one access point from the scan results,
+  // kAnyAccessPoint leaves the choice to the Wi-Fi chip.
+  virtual void connect(const std::string& ssid, const std::string& password, int scanIndex) = 0;
+  // The failure since connect() or the previous call, if there was one.
+  virtual WifiJoinFailure takeJoinFailure() = 0;
+  virtual std::string reasonName(int reason) = 0;
+  virtual bool isAssociated() = 0;  // joined, maybe still without an IP address
   virtual bool isConnected() = 0;
   virtual int rssi() = 0;  // of the current connection
   virtual std::string localIp() = 0;
@@ -60,6 +74,7 @@ struct WifiStatus {
 class WifiManager {
  public:
   static constexpr uint32_t kConnectTimeoutMs = 15000;
+  static constexpr uint32_t kRejoinDelayMs = 1000;  // after a reported failure
   static constexpr uint32_t kMinRetryMs = 2000;
   static constexpr uint32_t kMaxRetryMs = 60000;
 
@@ -86,8 +101,12 @@ class WifiManager {
  private:
   void startScan();
   void handleScanResult();
-  void startConnect(const WifiNetwork& network);
-  const WifiNetwork* strongestKnown(int count) const;
+  void startConnect(const WifiNetwork& network, int scanIndex);
+  void join(int scanIndex);
+  void handleJoinFailure(uint32_t now);
+  void onConnected(uint32_t now);
+  std::string describeReason(int reason);
+  const WifiNetwork* strongestKnown(int count, int& scanIndex) const;
 
   WifiDriver& driver_;
   WifiClock& clock_;
@@ -95,4 +114,11 @@ class WifiManager {
   WifiStatus status_;
   uint32_t stateSince_ = 0;
   uint32_t retryDelayMs_ = kMinRetryMs;
+
+  // The current connect attempt. One attempt can hold several joins.
+  WifiNetwork target_;
+  int joins_ = 0;
+  int lastReason_ = 0;
+  bool rejoinPending_ = false;
+  uint32_t failedAt_ = 0;
 };
