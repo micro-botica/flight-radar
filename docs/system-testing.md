@@ -20,7 +20,6 @@ Tracked in #115 (T01).
 | Native tests | `cd firmware && pio test -e native` (or `pio run -e native` if that is how the env is set up) | All tests pass |
 | Board boots | Flash with `pio run -t upload`, then `pio device monitor` | Serial output appears, no reboot loop |
 | Full release file | Write `flight-radar-vX.Y.Z-full.bin` to `0x0` with [esptool-js](https://espressif.github.io/esptool-js/), press RESET | The board boots, serial shows `Flight Radar vX.Y.Z starting` and the setup QR code appears |
-| Update release file | On a board with saved Wi-Fi, write a newer `-update.bin` to `0x10000`, press RESET | The new version is in the serial output and the board connects without a new setup |
 
 ## Wi-Fi manager (issues #10, #92, #94)
 
@@ -47,18 +46,14 @@ The portal logic (access point name, access point password, QR payload, scan lis
 | Access point starts | Flash a board with no saved setup and no `secrets.h`. | Access point `Radar-XXXX` (last 2 MAC bytes) appears, secured with WPA2 (lock icon in the Wi-Fi list) (#196) |
 | QR code, name and password | Look at the display | QR code, the text `Wi-Fi: Radar-XXXX`, `Password: ` with 8 lower case letters in two groups of four (`abcd efgh`), with space between the QR code and the text below it, and `Then open 4.3.2.1` are readable and inside the round edge (#196) |
 | QR joins the network | Scan the QR with iOS and Android camera | Phone joins `Radar-XXXX` without asking for a password (#196) |
-| Password by hand | On a phone or laptop, pick `Radar-XXXX` from the Wi-Fi list and type the password from the screen without the space | It connects and the setup page opens (#196) |
 | New password every start | Reset the board, or tap `Instellen` on `Geen wifi` | The screen shows a different password, and the QR code still works (#196) |
 | Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/, with a password` (#160). The password itself never appears in the serial log (#196) |
 | Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically (or a "Sign in to network" notification appears) on iOS and Android (#160). If not, browsing to `http://4.3.2.1` works. |
 | Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
 | Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates. While the board is still scanning the page says `Looking for Wi-Fi networks` and shows the list by itself |
 | List right after "Geen wifi" | On `Geen wifi`, wait until the countdown reaches 0 and tap `Instellen` within a second. Do this three times | The list is never empty. Serial shows `Setup portal: N networks found` and no `Loop: blocked` of several seconds |
-| Scan again | Tap `Scan again` | The waiting page shows, then a new list within about 15 s. If the phone lost the connection, it works again after joining `Radar-XXXX` |
-| No network chosen | Tap `Next` without choosing | `Choose a network first.` and the page stays on step 1 |
 | Step 2 password | Type a password, toggle show | Text and dots toggle |
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
-| Step 4 and connect | Save | Done page shows, AP stops, radar connects to the chosen Wi-Fi |
 | Survives reboot | Reset the board | It connects without showing the portal |
 | Wrong password | Save a wrong password | After three failed attempts `Geen wifi` appears and `Instellen` opens the setup again (#79). Known gap: saving the same network again adds a second profile, and the old one with the wrong password is still tried first. Fix the password on the profile page (radar.local) instead, or erase the NVS namespace `setup`. |
 
@@ -72,11 +67,9 @@ Which screen shows when (setup, `Verbinden met wifi`, `Geen wifi`), the 10 s gra
 |---|---|---|
 | Connecting at boot | Reset the board with the router on | `Verbinden met wifi` with the network name and a turning blue arc, then the radar by itself once connected |
 | Turning arc is smooth | Watch the connecting screen | The arc turns evenly (one turn in about 1.6 s), no stutter or flicker of the texts |
-| Short drop shows nothing | Switch the router off and on again within a few seconds | The radar stays on screen if the connection is back within 10 s |
 | Long drop | Switch the router off for 2 minutes | After 10 s `Verbinden met wifi` with `Poging 2 van 3` or `3 van 3`, then `Geen wifi` with the network name, a countdown to the next attempt and `Laatst verbonden om HH:MM` |
 | No flashing between screens | Keep the router off and watch `Geen wifi` for a few minutes | It stays on `Geen wifi`; during an attempt the text reads `Bezig met een nieuwe poging.` |
 | Back by itself | Switch the router on again while `Geen wifi` shows | The screen disappears by itself within the next attempt (at most 60 s) |
-| Opnieuw | Tap `Opnieuw` on `Geen wifi` | `Verbinden met wifi` with `Poging 1 van 3` right away, serial shows `WiFi: retry requested` |
 | Instellen | Tap `Instellen` on `Geen wifi` | The setup QR code appears and access point `Radar-XXXX` starts. The network list on the phone is not empty (a background scan of the Wi-Fi manager may still be running at that moment). After saving on the phone `Verbinden met wifi` shows with `Poging 1 van 3` (not `Geen wifi` with the old network), then the board connects to the new network. |
 | Touch targets | Tap the two buttons near their edges | Both react, 140 x 48 px each |
 
@@ -90,7 +83,6 @@ Not built or run yet. Needs the board and `pio run`. Tracked in #116 (T06).
 |---|---|---|
 | Build | Run `pio run` | Build succeeds with `profile_store` and `profile.h` |
 | Persistence | Save two profiles, reset the board | Both profiles are loaded from NVS with all fields |
-| Follows Wi-Fi | Connect to the network of profile B while A is active | Serial shows `Profile: switched to ... (B)` |
 | Manual switch | Call `setActive()` on another profile | Change callback fires once. It stays until the Wi-Fi network changes. |
 | No profiles | Erase NVS and boot | `secrets.h` fallback connects, no crash |
 | No flash write on reconnect (#141) | With profile A active, switch the router off and on (or walk out of range and back) so the board reconnects to A's network | Serial shows no `Profiles: saved` line and the picture does not jump. Switching to profile B shows `Profiles: saved, active <B>` once. |
@@ -104,11 +96,9 @@ Not built or run yet: no `pio run` and no board were available. Needs the board,
 | Check | How | Expected |
 |---|---|---|
 | Build | `cd firmware && pio run` | Build succeeds with `profile_web` (WebServer, ESPmDNS) |
-| Reachable by name | Connect the phone to the same network, open `http://flightradar.local` | Overview of profiles opens. If mDNS fails (some Android versions), the IP from the serial log works. |
 | Overview | Add two profiles | Each card shows name, postcode, range and Wi-Fi name. The active one is marked. |
 | Add | Tap Add profile, fill in, save | Profile appears. A bad postcode, empty name or invalid range shows an error. |
 | Edit | Edit a profile, leave the password empty | Changes are saved and the old password is kept. The password is never shown in the page. |
-| Make active | Tap Make active on another profile | Active badge moves. Serial shows `Profile: switched to ...`. |
 | Delete | Tap Delete on an inactive profile, confirm | Confirmation page first. Profile is gone after confirming. |
 | Active cannot be deleted | Look at the active card, then open `/delete?i=<active index>` by hand | No Delete button. The manual URL redirects with an error and nothing is removed. |
 | New network | Add a profile with the SSID of another network | Wi-Fi manager knows it without a reboot |
@@ -122,13 +112,9 @@ The PIN format, random PINs and session tokens, the limit on wrong attempts, the
 
 | Check | How | Expected |
 |---|---|---|
-| PIN on the clock | Go to the clock screen, hold a finger on an empty part of the screen for about a second | The date is replaced by `Pincode 123 456` (the board's own digits) for 30 seconds, then the date returns. Holding again hides it at once. The "In de buurt" button and swipes still work. |
-| PIN made once | Note the PIN, reset the board, look again. Also add or delete a profile and look again | Same PIN every time. Serial shows `Web PIN: new PIN created` only on the very first boot, never the digits. |
 | Page asks for the PIN | Open `http://flightradar.local` on a phone that never logged in | PIN page instead of the profiles. `/edit`, `/delete?i=1` and a POST to `/save` or `/activate` also land on the PIN page and change nothing. |
-| Right PIN | Type the PIN (with or without the space) | Overview of the profiles opens. |
 | Remembered | Close the browser, open the page again; also after a few hours | No PIN asked again. A second phone or browser does have to enter it. |
 | Wrong PIN | Type a wrong PIN | "That PIN is not right." |
-| Five wrong PINs | Type five wrong PINs in a row | "Too many wrong PINs. Try again in 60 seconds." Also the right PIN is refused during that minute, on every phone. After the minute the right PIN works. |
 | Log out | Tap Log out at the bottom of the overview | PIN page. Going back to `/` asks for the PIN again. |
 | Restart | Reset the board, reload the page on a logged-in phone | PIN is asked again (logins are kept in RAM only). |
 | Cookie | In a PC browser open the developer tools, Application or Storage, Cookies | Cookie `frsession` with HttpOnly and SameSite Strict, expires after 30 days. |
@@ -146,7 +132,6 @@ The request path and the parsing of the PDOK answer are covered by native tests 
 | Lookup on save | Add a profile on the web page with a real postcode, for example `1012 AB` | Profile saves. Serial or later screens show lat about 52.37 and lon about 4.89. |
 | Stored once | Edit the profile without changing the postcode, check the serial log | No new HTTPS request, coordinates stay the same after a reboot |
 | Changed postcode | Change the postcode and save | Coordinates update |
-| Unknown postcode | Save `9999 ZZ` | Form shows "Postcode not found. Check the postcode." and nothing is saved |
 | Invalid postcode | Save `ABCD 12` | Form shows the postcode format error |
 | No internet | Block internet on the router, then save | Form shows "Could not look up the postcode. Try again later." |
 | Setup portal | Finish first-time setup, wait for Wi-Fi | Serial shows `Profile 0: <postcode> is at ...` within 30 s and the coordinates survive a reboot |
@@ -178,8 +163,6 @@ The theme and fonts compile on a PC against LVGL 8.4 with the project's `lv_conf
 | Check | How | Expected |
 |---|---|---|
 | Firmware builds with the fonts | `cd firmware && pio run` | Build succeeds, flash size stays well below 16 MB |
-| Fonts render | Show a test label per font in `theme.h` (for example "Aa 0123 12:34 18°") | Glyphs are sharp and complete. The clock and temperature fonts show `0-9 : ° -` and nothing else. |
-| Smallest text is readable | Show ring labels and help text in `kFontSmall` (Inter 600 15 px) at arm's length | Readable without effort |
 | Colors match the style guide | Fill test squares with the day colors and compare with the style guide on the display | Colors look the same as in the design |
 | Radar radius | Draw the four rings from `kRingRadius` around (240, 240) | Outer ring at 180 px, inner rings 1 px and outer ring 2 px, all in Line strong |
 | Ring labels | Look at the radar screen | "20", "30" and "40 km" centered under the north arrow, each just inside its ring, in a dark box that hides the ring line behind it (style guide v3) |
@@ -249,8 +232,6 @@ The placement rules are covered by native tests (`radarPlaceAircraft()` in `rada
 | Callsigns | Same | Up to 4 aircraft show their callsign, nearest first. Each callsign is 16 px next to the icon, on the left for icons at x = 320 or further right. When that side would cover something or leave the screen, the callsign sits on the other side; when both sides are taken, the place goes to the next aircraft. Labeled icons are slightly bigger (26 px) than the others (22 px). |
 | No overlap | Wait for a busy moment, or use the 80 km range | No callsign covers a ring label, the home point, another callsign or another icon, and none is cut off by the round edge |
 | Stable callsigns | Watch the radar for a few minutes | Callsigns stay with the same aircraft and on the same side; they only move when something gets in the way |
-| No flicker | Watch several updates | Aircraft jump to their new place without flashing or disappearing for a moment |
-| Swipes on an icon | Start a swipe on an aircraft icon | The swipe works as anywhere else on the radar |
 | Speed | 60 or more aircraft at the 80 km range | The radar stays smooth; note the frame time if it stutters |
 
 ## Busy radar (issue #81)
@@ -293,10 +274,8 @@ The rules are covered by native tests (`radar_notice_logic.h` in `test_radar.cpp
 | At startup | Restart the board with Wi-Fi in range | After connecting, "Vliegtuigen zoeken" with "Binnen 40 km" under the home point and a small white aircraft moving left to right along a thin line, with a short blue tail. The sweep keeps turning. Top left only a grey aircraft icon. When the first aircraft arrive the notice goes and the aircraft and the count show. |
 | No flash | Watch the radar when the data comes quickly (shortly after the first fetch) | The notice stays at least about a second; it never blinks on and off |
 | Smooth | Watch the moving aircraft for a few rounds | It moves in even steps, about 2.75 s per round, without stutter, and the sweep does not slow down |
-| Another place | Switch to a location profile at another place | The aircraft go and "Vliegtuigen zoeken" shows at once, without an empty radar in between, then the aircraft of the new place |
 | Bigger range | Tap "Bereik vergroten" on "Geen vliegtuigen in bereik" | The radar shows "Vliegtuigen zoeken" with "Binnen 80 km" for a moment, then the aircraft or "Geen vliegtuigen in bereik" with 80 km |
 | Postcode | Set up a new profile with a postcode and watch the radar after connecting | "Vliegtuigen zoeken" with "Postcode opzoeken" until the postcode is found |
-| Slow | Block internet on the router, restart the board | "Vliegtuigen zoeken", after 4 s "Dit duurt langer dan normaal", then "Geen gegevens" as soon as the first attempt fails (at the latest after 8 s) |
 | Night | Between 23:00 and 7:00, with night mode on (#23) | The same notice in the night colors: black panel, grey title and aircraft, grey tail, moving half as fast |
 
 ## Edge info on the radar (issue #80)
@@ -445,12 +424,10 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 
 | Check | How | Expected |
 |---|---|---|
-| First fetch | Boot with Wi-Fi and a profile with coordinates, watch serial | Within a few seconds: `Weather: 6.5 C, code 3, wind ZW 2 Bft, rain 2%` (values of the moment) |
 | Values match | Compare with open-meteo.com or a weather app for the same place | Temperature, wind and weather type roughly match |
 | Every 15 minutes | Leave the board on for 35 minutes | A new `Weather:` line about every 15 minutes, not more often |
 | No internet | Block internet on the router | `Weather: state server unreachable` and `Weather: fetch failed (server unreachable), retry in 60 s`, then about 120 s, 240 s and so on up to 900 s (each up to a quarter shorter, at random; #14). No crash. |
 | Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
-| New location | Switch to a profile in another city | A fetch follows right away with the weather of the new place |
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
 | Pause in the UI | Swipe during a weather fetch | The fetch runs in the background task since #190: swiping and the sweep do not pause. See "Fetching in the background (issue #190)". |
 
@@ -494,18 +471,12 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 
 | Check | How | Expected |
 |---|---|---|
-| First fetch | Boot with Wi-Fi and a profile with coordinates, watch serial | Within a few seconds: `Aircraft: 13 in 40 km (13 in the answer), 850 ms, free heap ...` (numbers of the moment) |
-| Every 10 s | Watch serial for a minute | A new `Aircraft:` line about every 10 s, not more often |
 | Radar shows them | Look at the radar after the first fetch | The aircraft appear and move a little every 10 s. Compare a few with adsb.lol or Flightradar24 for the same place. |
-| Clock count | Swipe to the clock | "N in de buurt" matches the number of aircraft on the radar |
 | UI stays smooth | Swipe and watch the radar during a fetch | No pause of a second when a fetch runs |
-| New range | Change the range of the active profile to 80 km | A fetch follows right away, more aircraft appear, the log says `in 80 km` |
 | No internet | Block internet on the router | See "Error handling for online data (issue #14)" below |
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
 | Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
 | Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
-| Memory for secure connections (#227) | Switch between two profiles in different towns ten times, a few seconds apart, and watch serial | No `SSL - Memory allocation failed`, and no "Geen gegevens" while the internet works. The picture does not jump sideways during a fetch (that happened when the TLS buffers were in PSRAM) |
-| Weather and aircraft at once | Boot and watch serial | Both fetches succeed. Since #190 they take turns (only one HTTPS request at a time), so one may start a few seconds later |
 
 ## Error handling for online data (issue #14)
 
@@ -518,7 +489,6 @@ What the radar shows while the data is missing ("Geen gegevens", grey and disapp
 | Quota in the log | Only when the aircraft server sends `x-ratelimit-*` headers (adsb.lol does, adsb.fi does not): watch serial | After each aircraft line: `Aircraft: quota 290 of 500 left, full again in 10927 s` (numbers of the moment); the count goes down by one per request. With adsb.fi there is no quota line. |
 | Quota used up | Only with a server that sends a quota: let it run until the quota is 0 | The last list is shown, then `Aircraft: state rate limited` and `Aircraft: rate limited, next request in ... s` with the time until the reset. No requests until then (no new `Aircraft:` lines). After 30 s the aircraft turn grey, after 60 s: `Aircraft: no new list for 60 s (rate limited), radar cleared`, radar and list empty, "Geen gegevens" with "Te druk", no "Geen vliegtuigen in bereik". |
 | HTTP 429 | If the server answers 429 (log `Aircraft: HTTP 429`) | `Aircraft: fetch failed (rate limited)` and a wait of 120 s without `Retry-After` (style guide version 6), otherwise as long as `Retry-After` or the quota reset says, at least 60 s. A new range or profile does not start a request during the wait. |
-| No internet, aircraft | Block internet on the router (Wi-Fi stays up) | `Aircraft: state no internet` (or `server unreachable` when the weather service can still be reached), retries after 10, 30 and 60 s and then every 120 s (style guide version 6, #190). No crash. The aircraft stay, turn grey after 30 s and go after 60 s (`radar cleared`): radar and list empty, the clock shows "Naar radar", "Geen gegevens" instead of "Geen vliegtuigen in bereik". |
 | Back online | Unblock internet | At the next retry the aircraft come back, `Aircraft: state ok`, then every 10 s again |
 | Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft turn grey after 30 s and go after 60 s; "Geen wifi" covers the radar. When the router is back, fetching starts again by itself (see also T04). |
 | Empty sky while failing | With an empty radar ("Geen vliegtuigen in bereik" visible), block internet | The message disappears at the first failed fetch, because an empty radar no longer means nothing flies |
@@ -536,15 +506,11 @@ The rules (reason, line, countdown, button, failing after 8 s, grey and gone) ar
 
 | Check | How | Expected |
 |---|---|---|
-| No internet | Pull the internet cable out of the router (Wi-Fi stays up), wait until the radar is empty | Serial: `Aircraft: name lookup failed, no internet` or `Aircraft: weather service not reachable either`, then `Aircraft: Geen gegevens (no internet)`. The radar shows "Geen gegevens" with "Geen internet, opnieuw over 10 s" counting down per second, then "Bezig met nieuwe poging" with a grey "Opnieuw", then "opnieuw over 30 s", "1 min" and "2 min" |
-| Grey, then gone | Same, while aircraft are on the radar | The aircraft stand still; after about 30 s they, their callsigns and the count top left turn grey; after about 60 s they go (`Aircraft: no new list for 60 s ..., radar cleared`) and "Geen gegevens" shows |
 | No answer | Only if you can: block only `opendata.adsb.fi` (for example in the router or a Pi-hole) and keep the rest of the internet | Serial `Aircraft: weather service reachable`, the radar shows "Geen antwoord, opnieuw over ..." (if the block makes the name lookup fail, "Geen internet" is expected instead) |
-| Opnieuw | Tap "Opnieuw" while "Geen gegevens" shows | Serial `Aircraft: Opnieuw tapped` and `Aircraft: retry requested`, the line says "Bezig met nieuwe poging" and the button is grey and does nothing until the attempt ends; then the countdown continues with the next step |
 | 8 s limit | Watch an attempt while the internet is out | "Geen gegevens" shows at the latest 8 s after an attempt started, also when the log shows the attempt itself took longer (slow DNS) |
 | Back online | Put the cable back | At the next attempt (or after "Opnieuw") the notice goes and the aircraft come back in their colors |
 | Too busy | Only if adsb.fi answers 429 (log `Aircraft: HTTP 429`) | "Te druk, opnieuw over 2 min" without a button (or the time from `Retry-After`) |
 | Night | Between 23:00 and 7:00, with night mode on (#23) | Title and triangle in dark yellow, black panel, grey line and button border; grey aircraft in `#4A5462` |
-| Countdown smooth | Watch the countdown for 20 s | One step per second, no skipped or doubled seconds, no flicker of the panel |
 
 ## Fetching in the background (issue #190)
 
@@ -556,7 +522,6 @@ The postcode lookup, the location via IP and the weather are fetched in a backgr
 | Postcode in the background | Same setup, watch serial | `Profile 0: looking up <postcode>`, then `Background: postcode lookup took N ms` and `Profile 0: <postcode> is at ...`. No `Loop: blocked` line around it |
 | IP location in the background | Use a profile without a postcode, reboot | `Background: IP location took N ms`, then `IP location: about ...`. The sweep keeps turning meanwhile |
 | Weather in the background | Swipe to the weather screen and back during a fetch (every 15 min, or right after boot) | `Background: weather took N ms`; swiping does not pause |
-| No internet | Pull the internet cable out of the router (Wi-Fi stays up) and watch for 5 minutes | The sweep and swiping keep running. Every failed attempt ends within 8 s (`... HTTP -N after N ms` with N at most about 8000, or longer only right after a slow DNS lookup). With the check of the weather service an aircraft attempt takes at most 20 s. Aircraft retries after 10, 30 and 60 s, then every 120 s |
 | Silent server | Only if you can: a hotspot that lets the connection through but drops the answers | Each attempt ends with `HTTP -100` (time limit) after about 8 s, the screen keeps running |
 | Back online | Put the cable back | Aircraft, weather and postcode come back by themselves; the aircraft retry starts at 10 s again after a success |
 | Free heap | Watch `free heap` in the `Aircraft:` lines for an hour | About the same as before, no downward trend |

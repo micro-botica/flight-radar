@@ -229,7 +229,7 @@ We work in milestones, which you can find on the [project board](https://github.
 | Release | Milestone | Scope | Target |
 |---|---|---|---|
 | v0.1.0 | 00, 01 and 04 | First version on the board: Wi-Fi, setup by phone, radar, clock and weather | Released on 23 December 2026 |
-| v0.2.0 (#145) | 02. Data in, 03. Radar view | Complete radar: clear messages, busy sky, estimated location, PIN for the web pages | 3 January 2027 |
+| v0.2.0 (#145) | 02. Data in, 03. Radar view | Complete radar: clear messages, busy sky, estimated location, PIN for the web pages | Released on 24 December 2026 |
 | v0.3.0 (#146) | 05. Interaction | Detail card, settings screen, range, brightness and night mode, attribution | 24 January 2027 |
 | v0.4.0 (#219) | 05a. Updates over Wi-Fi | Install a new version without a cable, and go back by itself when it fails | 14 February 2027 |
 | v0.5.0 (#220) | 05b. Startup animation | Two animations with a greeting, and a faster first picture | 7 March 2027 |
