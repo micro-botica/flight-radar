@@ -54,6 +54,7 @@ class ProfileStore {
 
   std::vector<Profile> profiles_;
   int active_ = -1;
+  int storedActive_ = -1;  // active index as it is in flash now
   String lastSsid_;
   ChangeCallback callback_;
 };

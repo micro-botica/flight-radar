@@ -1,28 +1,16 @@
 #include "geocoder.h"
 
-#include <HTTPClient.h>
-#include <WiFiClientSecure.h>
+#include "data/https_get.h"
 
 geocoder::Result geocodePostcode(const String& postcode, float& lat, float& lon) {
   std::string path = geocoder::requestPath(postcode.c_str());
   if (path.empty()) return geocoder::Result::NotFound;
 
-  // Only public postcode data is fetched and nothing secret is sent, so the
-  // certificate is not pinned (no CA bundle to maintain on the device).
-  WiFiClientSecure client;
-  client.setInsecure();
-  HTTPClient http;
-  http.setTimeout(8000);
-  String url = String("https://") + geocoder::kHost + path.c_str();
-  if (!http.begin(client, url)) return geocoder::Result::BadResponse;
-  int code = http.GET();
-  geocoder::Result result = geocoder::Result::BadResponse;
-  if (code == HTTP_CODE_OK) {
-    String body = http.getString();
-    result = geocoder::parseResponse(body.c_str(), lat, lon);
-  } else {
-    Serial.printf("Geocoder: HTTP %d\n", code);
+  HttpsGet request(16 * 1024);  // The answer is well under 2 kB
+  const int code = request.get(geocoder::kHost, path.c_str());
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("Geocoder: HTTP %d after %lu ms\n", code, (unsigned long)request.elapsedMs());
+    return geocoder::Result::BadResponse;
   }
-  http.end();
-  return result;
+  return geocoder::parseResponse(request.body(), lat, lon);
 }

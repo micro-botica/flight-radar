@@ -5,8 +5,13 @@
 #include <Wire.h>
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
+#include <esp_lcd_panel_ops.h>
+#include <esp_lcd_panel_rgb.h>
+#include <esp_timer.h>
 #include <lvgl.h>
+#include <string.h>
 
+#include "scanout_logic.h"
 #include "st7701_init.h"
 #include "touch_feel.h"
 
@@ -41,6 +46,28 @@ constexpr int kLcdSpiClockHz = 10 * 1000 * 1000;
 // leaves the PSRAM more room than 16 MHz (58 frames), see issue #173.
 constexpr uint32_t kPixelClockHz = 12 * 1000 * 1000;
 
+// RGB bus timing, in pixel clocks (horizontal) and lines (vertical).
+constexpr uint32_t kHsyncPulse = 8;
+constexpr uint32_t kHsyncBackPorch = 10;
+constexpr uint32_t kHsyncFrontPorch = 50;
+constexpr uint32_t kVsyncPulse = 3;
+constexpr uint32_t kVsyncBackPorch = 8;
+constexpr uint32_t kVsyncFrontPorch = 8;
+constexpr int kLineClocks = kDisplayWidth + kHsyncPulse + kHsyncBackPorch + kHsyncFrontPorch;
+constexpr int kFrameLines = kDisplayHeight + kVsyncPulse + kVsyncBackPorch + kVsyncFrontPorch;
+
+// Scan-out timing for writing behind the panel (issue #205). The vsync
+// interrupt comes at the start of the vertical blanking or at most the front
+// porch earlier, so assuming all blanking lines before row 0 is on the safe
+// side: a band is then written a little later than needed, never too early.
+// The margin covers the moment the interrupt fires and the DMA reading ahead.
+constexpr ScanoutTiming kScanoutDefault = {
+    scanoutFrameUs(static_cast<uint32_t>(kLineClocks) * kFrameLines, kPixelClockHz), kFrameLines,
+    kVsyncFrontPorch + kVsyncPulse + kVsyncBackPorch, 4};
+// The first band of a redraw goes out without waiting if the panel passed
+// it at most this long ago; otherwise it waits for the next frame.
+constexpr uint32_t kScanoutSlackUs = 2000;
+
 constexpr int kPinBacklight = 6;
 constexpr int kBacklightChannel = 1;
 constexpr int kBacklightFrequencyHz = 20000;
@@ -54,8 +81,19 @@ constexpr uint32_t kDrawBufferLines = 20;
 constexpr uint32_t kDrawBufferPixels = kDisplayWidth * kDrawBufferLines;
 
 spi_device_handle_t lcdSpi = nullptr;
-Arduino_ESP32RGBPanel* rgbPanel = nullptr;
-Arduino_RGB_Display* gfx = nullptr;
+esp_lcd_panel_handle_t rgbPanel = nullptr;
+uint16_t* frameBuffer = nullptr;
+
+// Written by the vsync interrupt: when the latest frame started and how long
+// the frame before it took (0 until two frames have been seen).
+volatile uint32_t lastVsyncUs = 0;
+volatile uint32_t measuredFrameUs = 0;
+volatile bool vsyncSeen = false;
+
+// The redraw LVGL is flushing: whether its first band went out, and the
+// vsync time it is timed against.
+bool redrawStarted = false;
+uint32_t redrawReferenceUs = 0;
 
 lv_disp_draw_buf_t drawBuf;
 lv_disp_drv_t dispDrv;
@@ -221,12 +259,120 @@ void readTouch(lv_indev_drv_t*, lv_indev_data_t* data) {
   data->point.y = ((raw[3] & 0x0F) << 8) | raw[4];
 }
 
+// Called from the LCD interrupt once per frame, at vsync.
+bool IRAM_ATTR onVsync(esp_lcd_panel_handle_t, esp_lcd_rgb_panel_event_data_t*, void*) {
+  const uint32_t now = static_cast<uint32_t>(esp_timer_get_time());
+  if (vsyncSeen) measuredFrameUs = now - lastVsyncUs;
+  lastVsyncUs = now;
+  vsyncSeen = true;
+  return false;
+}
+
+// The scan-out timing with the measured frame time, if it is plausible.
+ScanoutTiming scanoutTiming() {
+  ScanoutTiming t = kScanoutDefault;
+  const uint32_t measured = measuredFrameUs;
+  if (measured > t.frameUs * 3 / 4 && measured < t.frameUs * 5 / 4) t.frameUs = measured;
+  return t;
+}
+
+// Waits `us` microseconds: sleeps for the bulk, so other tasks can run, and
+// spins for the last stretch, which a 1 ms tick cannot time.
+void waitUs(uint32_t us) {
+  const uint32_t start = static_cast<uint32_t>(esp_timer_get_time());
+  if (us > 2000) vTaskDelay(pdMS_TO_TICKS((us - 1000) / 1000));
+  while (static_cast<uint32_t>(esp_timer_get_time()) - start < us) {
+  }
+}
+
+// Waits until the band ending at `lastRow` can be written without tearing
+// (see scanout_logic.h). Does nothing if the vsync interrupt is not running.
+void waitForScanout(int lastRow) {
+  const ScanoutTiming t = scanoutTiming();
+  const uint32_t vsync = lastVsyncUs;  // Before the clock, so it is never later
+  const uint32_t now = static_cast<uint32_t>(esp_timer_get_time());
+  const uint32_t sinceVsync = now - vsync;
+  if (!vsyncSeen || sinceVsync > 2 * t.frameUs) {
+    redrawStarted = false;
+    return;
+  }
+  if (!redrawStarted) {
+    const uint32_t wait = scanoutFirstWaitUs(t, lastRow, sinceVsync, kScanoutSlackUs);
+    waitUs(wait);
+    redrawReferenceUs = scanoutReferenceUs(t, lastRow, now + wait);
+    redrawStarted = true;
+  } else {
+    waitUs(scanoutBandWaitUs(t, lastRow, redrawReferenceUs, now));
+  }
+}
+
+// Copies one band rendered by LVGL into the frame buffer and writes it back
+// from the CPU cache to PSRAM, where the panel reads it.
 void flushToPanel(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* pixels) {
-  const uint32_t w = area->x2 - area->x1 + 1;
-  const uint32_t h = area->y2 - area->y1 + 1;
-  gfx->draw16bitRGBBitmap(area->x1, area->y1,
-                          reinterpret_cast<uint16_t*>(pixels), w, h);
+  const int w = area->x2 - area->x1 + 1;
+  const int h = area->y2 - area->y1 + 1;
+  waitForScanout(area->y2);
+  const uint16_t* src = reinterpret_cast<const uint16_t*>(pixels);
+  uint16_t* dst = frameBuffer + area->y1 * kDisplayWidth + area->x1;
+  for (int row = 0; row < h; row++) {
+    memcpy(dst + row * kDisplayWidth, src + row * w, w * sizeof(uint16_t));
+  }
+  Cache_WriteBack_Addr(reinterpret_cast<uint32_t>(dst),
+                       (kDisplayWidth * (h - 1) + w) * sizeof(uint16_t));
+  if (lv_disp_flush_is_last(drv)) redrawStarted = false;
   lv_disp_flush_ready(drv);
+}
+
+// Starts the RGB bus. Arduino_GFX sets up the same panel, but on this core
+// (ESP-IDF 4.4) it offers no way to hear about vsync, which writing behind
+// the panel needs; the settings below are the ones it used.
+bool startRgbPanel() {
+  esp_lcd_rgb_panel_config_t cfg = {};
+  cfg.clk_src = LCD_CLK_SRC_PLL160M;
+  cfg.timings.pclk_hz = kPixelClockHz;
+  cfg.timings.h_res = kDisplayWidth;
+  cfg.timings.v_res = kDisplayHeight;
+  cfg.timings.hsync_pulse_width = kHsyncPulse;
+  cfg.timings.hsync_back_porch = kHsyncBackPorch;
+  cfg.timings.hsync_front_porch = kHsyncFrontPorch;
+  cfg.timings.vsync_pulse_width = kVsyncPulse;
+  cfg.timings.vsync_back_porch = kVsyncBackPorch;
+  cfg.timings.vsync_front_porch = kVsyncFrontPorch;
+  // Sync pulses active high, data on the rising clock edge.
+  cfg.timings.flags.hsync_idle_low = 0;
+  cfg.timings.flags.vsync_idle_low = 0;
+  cfg.timings.flags.de_idle_high = 0;
+  cfg.timings.flags.pclk_active_neg = 0;
+  cfg.timings.flags.pclk_idle_high = 0;
+  cfg.data_width = 16;  // RGB565
+  cfg.sram_trans_align = 8;
+  cfg.psram_trans_align = 64;
+  cfg.hsync_gpio_num = 38;
+  cfg.vsync_gpio_num = 39;
+  cfg.de_gpio_num = 40;
+  cfg.pclk_gpio_num = 41;
+  // Data lines, least significant first: B0-B4, G0-G5, R0-R4.
+  const int dataPins[16] = {5, 45, 48, 47, 21, 14, 13, 12, 11, 10, 9, 46, 3, 8, 18, 17};
+  for (int i = 0; i < 16; i++) cfg.data_gpio_nums[i] = dataPins[i];
+  cfg.disp_gpio_num = -1;
+  cfg.on_frame_trans_done = onVsync;
+  cfg.user_ctx = nullptr;
+  cfg.flags.disp_active_low = 1;
+  cfg.flags.fb_in_psram = 1;  // One frame buffer, in PSRAM
+
+  if (esp_lcd_new_rgb_panel(&cfg, &rgbPanel) != ESP_OK ||
+      esp_lcd_panel_reset(rgbPanel) != ESP_OK || esp_lcd_panel_init(rgbPanel) != ESP_OK) {
+    return false;
+  }
+  // ESP-IDF 4.4 has no call to get the frame buffer; Arduino_GFX reads it
+  // from the driver's own struct in the same way.
+  frameBuffer = reinterpret_cast<uint16_t*>(
+      __containerof(rgbPanel, esp_rgb_panel_t, base)->fb);
+  if (frameBuffer == nullptr) return false;
+  memset(frameBuffer, 0, kDisplayWidth * kDisplayHeight * sizeof(uint16_t));
+  Cache_WriteBack_Addr(reinterpret_cast<uint32_t>(frameBuffer),
+                       kDisplayWidth * kDisplayHeight * sizeof(uint16_t));
+  return true;
 }
 
 }  // namespace
@@ -248,31 +394,10 @@ bool displayInit() {
     return false;
   }
 
-  // Pin order: DE, VSYNC, HSYNC, PCLK, R0-R4, G0-G5, B0-B4.
-  rgbPanel = new Arduino_ESP32RGBPanel(
-      40 /* DE */, 39 /* VSYNC */, 38 /* HSYNC */, 41 /* PCLK */,
-      46 /* R0 */, 3 /* R1 */, 8 /* R2 */, 18 /* R3 */, 17 /* R4 */,
-      14 /* G0 */, 13 /* G1 */, 12 /* G2 */, 11 /* G3 */, 10 /* G4 */,
-      9 /* G5 */,
-      5 /* B0 */, 45 /* B1 */, 48 /* B2 */, 47 /* B3 */, 21 /* B4 */,
-      1 /* hsync_polarity */, 50 /* hsync_front_porch */,
-      8 /* hsync_pulse_width */, 10 /* hsync_back_porch */,
-      1 /* vsync_polarity */, 8 /* vsync_front_porch */,
-      3 /* vsync_pulse_width */, 8 /* vsync_back_porch */,
-      0 /* pclk_active_neg */, kPixelClockHz /* prefer_speed */,
-      false /* useBigEndian */, 0 /* de_idle_high */, 0 /* pclk_idle_high */,
-      kDisplayWidth * 10 /* bounce_buffer_size_px */);
-
-  gfx = new Arduino_RGB_Display(
-      kDisplayWidth, kDisplayHeight, rgbPanel, 0 /* rotation */,
-      true /* auto_flush */, nullptr /* bus: register setup done above */,
-      GFX_NOT_DEFINED /* RST, done above */, nullptr, 0);
-
-  if (!gfx->begin()) {
+  if (!startRgbPanel()) {
     Serial.println("Display: panel init failed");
     return false;
   }
-  gfx->fillScreen(0x0000);
 
   // Backlight PWM. Brightness 0 until the first frame is drawn.
   ledcSetup(kBacklightChannel, kBacklightFrequencyHz, kBacklightResolutionBits);

@@ -2,6 +2,8 @@
 
 #include <Preferences.h>
 
+#include "profile_core.h"
+
 namespace {
 constexpr const char* kNamespace = "profiles";
 
@@ -34,6 +36,8 @@ void ProfileStore::begin() {
   }
   int active = prefs.getChar("active", 0);
   prefs.end();
+  // Without a stored count there is no stored index either.
+  storedActive_ = count > 0 ? active : -1;
   active_ = profiles_.empty() ? -1 : (active < (int)profiles_.size() ? active : 0);
   Serial.printf("Profiles: %u loaded, active %d\n", (unsigned)profiles_.size(),
                 active_);
@@ -56,6 +60,7 @@ void ProfileStore::save() {
     prefs.putUChar(key("r", i).c_str(), p.rangeKm);
   }
   prefs.end();
+  storedActive_ = active_;
 }
 
 const Profile* ProfileStore::active() const {
@@ -64,10 +69,16 @@ const Profile* ProfileStore::active() const {
 }
 
 void ProfileStore::setActiveInternal(int index) {
-  bool changed = index != active_;
+  // Wi-Fi reconnects call this with the profile that is already active, so
+  // only write flash when the stored index really changes.
+  const profilecore::ActiveChange change =
+      profilecore::activeChange(storedActive_, active_, index);
   active_ = index;
-  save();
-  if (changed && callback_ && active()) callback_(active_, *active());
+  if (change.save) {
+    save();
+    Serial.printf("Profiles: saved, active %d\n", active_);
+  }
+  if (change.notify && callback_ && active()) callback_(active_, *active());
 }
 
 int ProfileStore::add(const Profile& profile) {

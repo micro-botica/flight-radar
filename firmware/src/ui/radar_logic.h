@@ -3,7 +3,9 @@
 // Pure radar rules, free of LVGL so they can be tested on a PC.
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "model/aircraft.h"
 
@@ -166,6 +168,28 @@ inline void radarNoAircraftSubtitle(int rangeKm, char* out, size_t size) {
   snprintf(out, size, "Binnen %d km is het stil", rangeKm);
 }
 
+// "Locatie geschat" (#71): the location comes from the IP address, not from a
+// postcode. The ring labels then follow the LocationEstimated mode, also at
+// night, because the warning pill sits where "40 km" is.
+constexpr RadarLabelMode radarEffectiveLabelMode(RadarLabelMode mode, bool estimated) {
+  return estimated ? RadarLabelMode::LocationEstimated : mode;
+}
+
+// How long the notice card under the home point stays after the location
+// became estimated, or after the pill was tapped.
+constexpr uint32_t kRadarLocationNoticeMs = 20000;
+
+// Whether the notice card shows: while the location is estimated, for
+// kRadarLocationNoticeMs after `shownAtMs`, and not while `noAircraftShown`, a
+// notice that goes first, shows in the same place. The radar passes false
+// and lets radarChooseNotice() (radar_notice_logic.h) decide: "Geen gegevens"
+// and "Vliegtuigen zoeken" go before the card, "Geen vliegtuigen in bereik"
+// after it (style guide v5).
+constexpr bool radarShowsLocationNotice(bool estimated, uint32_t shownAtMs, uint32_t nowMs,
+                                        bool noAircraftShown) {
+  return estimated && !noAircraftShown && nowMs - shownAtMs < kRadarLocationNoticeMs;
+}
+
 constexpr int kRadarIconSizeLabeled = 26;  // Icon with a callsign
 constexpr int kRadarIconSize = 22;         // Icon without a callsign
 constexpr int kRadarCallsignOffsetX = 16;  // From the center of the icon
@@ -310,4 +334,40 @@ inline int radarPlaceAircraft(const Aircraft* list, int count, int rangeKm, int 
     if (tryLabel(i, out[i].x >= kRadarCallsignFlipX)) labels++;
   }
   return n;
+}
+
+// ---- Few redraws (issue #173: the board has little bandwidth to PSRAM) ----
+
+// Which callsign label shows which aircraft. `slotIcao[k]` is the ICAO
+// address label k showed in the previous update ("" when it was hidden),
+// `wanted[j]` the address of the j-th aircraft that gets a callsign now. A
+// callsign keeps the label it had, so only labels whose text, place or
+// visibility really change are redrawn; new callsigns get a free label.
+// Writes the label for wanted[j] into `slotOf[j]`, or -1 when there are more
+// wanted than labels. At most kRadarMaxLabels labels.
+inline void radarAssignLabelSlots(const char* const* slotIcao, int slotCount,
+                                  const char* const* wanted, int wantedCount, int* slotOf) {
+  bool used[kRadarMaxLabels] = {};
+  if (slotCount > kRadarMaxLabels) slotCount = kRadarMaxLabels;
+  for (int j = 0; j < wantedCount; j++) {
+    slotOf[j] = -1;
+    if (wanted[j][0] == '\0') continue;
+    for (int k = 0; k < slotCount; k++) {
+      if (!used[k] && strcmp(slotIcao[k], wanted[j]) == 0) {
+        slotOf[j] = k;
+        used[k] = true;
+        break;
+      }
+    }
+  }
+  for (int j = 0; j < wantedCount; j++) {
+    if (slotOf[j] >= 0) continue;
+    for (int k = 0; k < slotCount; k++) {
+      if (!used[k]) {
+        slotOf[j] = k;
+        used[k] = true;
+        break;
+      }
+    }
+  }
 }
