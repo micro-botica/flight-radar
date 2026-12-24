@@ -81,9 +81,18 @@ void ProfileStore::setActiveInternal(int index) {
   if (change.notify && callback_ && active()) callback_(active_, *active());
 }
 
+Profile ProfileStore::withStoredName(const Profile& profile, int self) const {
+  std::vector<std::string> names;
+  for (const Profile& p : profiles_) names.push_back(p.name.c_str());
+  Profile out = profile;
+  out.name = profilecore::storedName(profile.name.c_str(), names, self).c_str();
+  return out;
+}
+
 int ProfileStore::add(const Profile& profile) {
-  if (!valid(profile) || profiles_.size() >= PROFILE_MAX_COUNT) return -1;
-  profiles_.push_back(profile);
+  const Profile named = withStoredName(profile, -1);
+  if (!valid(named) || profiles_.size() >= PROFILE_MAX_COUNT) return -1;
+  profiles_.push_back(named);
   int index = (int)profiles_.size() - 1;
   if (active_ < 0) {
     setActiveInternal(index);
@@ -94,8 +103,10 @@ int ProfileStore::add(const Profile& profile) {
 }
 
 bool ProfileStore::update(size_t index, const Profile& profile) {
-  if (index >= profiles_.size() || !valid(profile)) return false;
-  profiles_[index] = profile;
+  if (index >= profiles_.size()) return false;
+  const Profile named = withStoredName(profile, (int)index);
+  if (!valid(named)) return false;
+  profiles_[index] = named;
   save();
   // The active profile may have moved or changed range: tell the listeners.
   if ((int)index == active_ && callback_) callback_(active_, profiles_[index]);
