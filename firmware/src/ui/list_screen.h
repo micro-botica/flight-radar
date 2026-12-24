@@ -20,6 +20,11 @@ void listScreenCreate(lv_obj_t* screen);
 // listScreenCreate(): the list is then shown when the screen is built.
 void listScreenSetAircraft(const Aircraft* list, int count, int rangeKm);
 
+// Empties the list and goes back to "no data yet": no rows and no "Geen
+// vliegtuigen in de buurt", because nothing is known about the sky. Used when
+// the data is thrown away (another place) or too old (issue #14).
+void listScreenClear();
+
 // Jumps back to the first row. Navigation calls this when the list opens.
 void listScreenScrollToTop();
 

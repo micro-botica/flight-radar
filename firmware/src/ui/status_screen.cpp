@@ -161,7 +161,8 @@ void buildNoWifi(lv_obj_t* layer) {
   footerLabel = createLabel(layer, theme::kFontSmall, theme::kMuted, theme::kNoWifiFooterY);
 }
 
-void build(StatusKind kind, const std::string& apName, const std::string& address) {
+void build(StatusKind kind, const std::string& apName, const std::string& password,
+           const std::string& address) {
   lv_obj_t* layer = navStatusLayer();
   // Deleting the spinner also stops its animation (LVGL deletes animations
   // of a deleted object).
@@ -170,7 +171,7 @@ void build(StatusKind kind, const std::string& apName, const std::string& addres
   lv_obj_set_style_bg_color(layer, theme::color(theme::kBackground), 0);
   switch (kind) {
     case StatusKind::None: break;
-    case StatusKind::Setup: showSetupScreen(layer, apName, address); break;
+    case StatusKind::Setup: showSetupScreen(layer, apName, password, address); break;
     case StatusKind::Connecting: buildConnecting(layer); break;
     case StatusKind::NoWifi: buildNoWifi(layer); break;
   }
@@ -183,9 +184,9 @@ void statusScreenOnRetry(void (*callback)()) { retryCallback = callback; }
 void statusScreenOnSetup(void (*callback)()) { setupCallback = callback; }
 
 void statusScreenUpdate(const StatusView& view, const std::string& apName,
-                        const std::string& address) {
+                        const std::string& password, const std::string& address) {
   if (view.kind != shown) {
-    build(view.kind, apName, address);
+    build(view.kind, apName, password, address);
     shown = view.kind;
     navShowStatus(view.kind != StatusKind::None);
   }

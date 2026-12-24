@@ -6,6 +6,7 @@
 #include <DNSServer.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_random.h>
 
 #include "portal_pages.h"
 
@@ -14,6 +15,11 @@ static WebServer server(80);
 static std::vector<PortalNetwork> lastScan;
 static SetupResult pending;
 static bool finished = false;
+// When the done page was sent; the portal closes kCloseDelayMs later.
+static uint32_t finishedAt = 0;
+// Time for the phone to receive the done page before the access point goes.
+// Waited for without blocking, so the screen keeps animating (#190).
+static constexpr uint32_t kCloseDelayMs = 500;
 
 void SetupPortal::begin(DoneCallback onDone) {
   onDone_ = onDone;
@@ -31,7 +37,14 @@ void SetupPortal::begin(DoneCallback onDone) {
   if (!WiFi.softAPConfig(apIp, apIp, IPAddress(255, 255, 255, 0))) {
     Serial.println("Setup portal: softAPConfig failed, using the default address");
   }
-  WiFi.softAP(apName_.c_str());  // open network, no password
+  // A new WPA2 password every time the portal starts, from the hardware
+  // random number generator. It is truly random here because the radio is
+  // already on (WiFi.mode above). The password is shown on the screen and in
+  // the QR code, never in the serial log.
+  password_ = portal::makePassword([]() { return esp_random(); });
+  if (!WiFi.softAP(apName_.c_str(), password_.c_str())) {
+    Serial.println("Setup portal: starting the access point failed");
+  }
   delay(100);
   address_ = WiFi.softAPIP().toString().c_str();
   url_ = portal::portalUrl(address_);
@@ -54,7 +67,7 @@ void SetupPortal::begin(DoneCallback onDone) {
 
   refreshScan();
   active_ = true;
-  Serial.printf("Setup portal: %s at %s\n", apName_.c_str(), url_.c_str());
+  Serial.printf("Setup portal: %s at %s, with a password\n", apName_.c_str(), url_.c_str());
 }
 
 void SetupPortal::refreshScan() {
@@ -84,6 +97,7 @@ void SetupPortal::handleSave() {
   server.send(200, "text/html", portal::donePage(clean.ssid).c_str());
   pending = clean;
   finished = true;  // acted on in update(), after the response went out
+  finishedAt = millis();
 }
 
 void SetupPortal::handleRedirect() {
@@ -98,14 +112,14 @@ void SetupPortal::update() {
   if (!active_) return;
   dns.processNextRequest();
   server.handleClient();
-  if (finished) {
+  if (finished && millis() - finishedAt >= kCloseDelayMs) {
     finished = false;
-    delay(500);  // let the phone receive the done page
     server.stop();
     dns.stop();
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_STA);
     active_ = false;
+    password_.clear();  // the access point is gone, the password is of no use
     if (onDone_) onDone_(pending);
   }
 }

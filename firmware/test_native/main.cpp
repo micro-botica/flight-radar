@@ -17,6 +17,13 @@ int main() {
   runAircraftTests();
   runStatusTests();
   runListTests();
+  runProfileTests();
+  runWebPinTests();
+  runDisplayTests();
+  runLocationTests();
+  runFetchHealthTests();
+  runBackgroundTests();
+  runNoDataTests();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

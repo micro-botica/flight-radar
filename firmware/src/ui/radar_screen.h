@@ -2,7 +2,9 @@
 
 #include <lvgl.h>
 
+#include "clock_logic.h"
 #include "radar_logic.h"
+#include "radar_notice.h"
 
 // Radar screen (style guide, "Radarscherm" and "Ringlabels"): four range
 // rings with labels, the north indicator, the home point in the center and
@@ -35,8 +37,8 @@ void radarSetRange(int rangeKm);
 
 // Shows the ring labels for day, night or "location estimated" (which labels
 // are visible and their colors). Night also switches the sweep to night: only
-// the line, in the night color, 14 s per revolution. Safe to call before
-// radarCreate().
+// the line, in the night color, 14 s per revolution, and shows a moon instead
+// of the aircraft count. Safe to call before radarCreate().
 void radarSetLabelMode(RadarLabelMode mode);
 
 // Writes the screen areas of the visible ring label boxes into `out` (at most
@@ -54,12 +56,40 @@ constexpr int kRadarMaxAircraft = 64;
 void radarSetAircraft(const Aircraft* list, int count);
 
 // Tells the radar whether aircraft data has arrived for the current place and
-// range. With data but no aircraft shown, the radar shows "Geen vliegtuigen in
-// bereik" with the range and a "Bereik vergroten" button
-// (radarShowsNoAircraft()). Set it to false when the data is thrown away (a
-// new place or range) and to true when a new list arrives. Safe to call
-// before radarCreate().
+// range. Set it to false when the data is thrown away (a new place or range:
+// also empty the list with radarSetAircraft()) and to true when a new list
+// arrives. Which notice shows under the home point follows from this (style
+// guide v5, "Meldingen op de radar", rules in radar_notice_logic.h):
+//   - no data and no aircraft: after 0.8 s "Vliegtuigen zoeken" (7f), which
+//     then stays at least 1 s; aircraft that arrive meanwhile wait for it
+//   - data but no aircraft in range: "Geen vliegtuigen in bereik" (7d) with
+//     the range and a "Bereik vergroten" button
+// The count top left shows only a grey icon while it is not known. Safe to
+// call before radarCreate().
 void radarSetHasData(bool hasData);
+
+// While the postcode of the active profile is being looked up, the second
+// line of "Vliegtuigen zoeken" reads "Postcode opzoeken" instead of the range.
+void radarSetLookingUpPostcode(bool lookingUp);
+
+// "Geen gegevens" (7g, #14): fetching fails. Shows when `failing` is true and
+// no aircraft are left on the radar, above all other notices, with `line`
+// (for example "Geen internet, opnieuw over 30 s") and an "Opnieuw" button
+// that is hidden, tappable or disabled. radarNoDataView() in
+// radar_no_data_logic.h decides all three. Call it again to update the line
+// (cheap: only a change redraws), and with false once fetching works again.
+// Safe to call before radarCreate().
+void radarSetNoData(bool failing, const char* line, RadarNoticeButton button);
+
+// No new aircraft data for a while (style guide, "Vliegtuigen zonder nieuwe
+// gegevens", rules in radar_no_data_logic.h): the aircraft, their callsigns
+// and the count top left are drawn in Gedempt until fresh data arrives. Safe
+// to call before radarCreate().
+void radarSetStale(bool stale);
+
+// Called when "Opnieuw" of "Geen gegevens" is tapped (only while enabled).
+using RadarRetryCallback = void (*)();
+void radarOnRetry(RadarRetryCallback callback);
 
 // Called with the next larger range (radarNextRangeKm()) when "Bereik
 // vergroten" is tapped. The radar does not change its range by itself: the
@@ -67,3 +97,17 @@ void radarSetHasData(bool hasData);
 // hidden when there is no larger range or no callback.
 using RadarRangeRequestCallback = void (*)(int nextRangeKm);
 void radarOnRangeRequest(RadarRangeRequestCallback callback);
+
+// "Locatie geschat" (#71): the location comes from the IP address because no
+// profile has a postcode location. Shows the pill "Locatie geschat" at the
+// place of "40 km" (that ring label is hidden), the home point in Let op with
+// a 46 px ring, and for kRadarLocationNoticeMs a card under the home point
+// with `title` (why it is estimated) and how accurate it is. Tapping the pill
+// shows the card again. Safe to call before radarCreate().
+void radarSetLocationEstimated(bool estimated, const char* title);
+
+// Shows the time top right on the radar ("14:32", "--:--" while the time is
+// unknown), from the same data as the clock screen. Cheap to call every loop:
+// the label is only redrawn when the minute changes. Safe to call before
+// radarCreate().
+void radarSetClock(const ClockData& data);

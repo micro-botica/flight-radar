@@ -10,6 +10,7 @@
 
 #include <string>
 
+#include "data/fetch_health.h"
 #include "model/weather.h"
 
 namespace weathercore {
@@ -17,6 +18,10 @@ namespace weathercore {
 constexpr const char* kHost = "api.open-meteo.com";
 constexpr uint32_t kIntervalMs = 15UL * 60UL * 1000UL;  // normal refresh
 constexpr uint32_t kRetryMinMs = 60UL * 1000UL;         // first retry after a failure
+constexpr uint32_t kMinGapMs = 2UL * 1000UL;            // never two requests closer together
+// The weather on screen is kept this long after the last good fetch; after
+// that it is cleared and the screen shows its "no weather yet" texts.
+constexpr uint32_t kStaleMs = 2UL * 60UL * 60UL * 1000UL;
 
 // Request path for a location. Asks only for the fields the weather screen
 // needs: the current hour plus the next kWeatherForecastHours hours.
@@ -157,43 +162,40 @@ inline Result parseResponse(const std::string& json, Weather& out) {
   return Result::Ok;
 }
 
-// Decides when to fetch: right away for a new location, then every 15
-// minutes. After a failure it retries after 1 minute, doubling up to 15.
-// Times are millis() values; wrap-around is handled.
+// When to fetch: every kIntervalMs; after a failure an exponential backoff
+// from kRetryMinMs up to kIntervalMs (with jitter, and honouring Retry-After
+// on a 429); at once for a new location, but never two requests within
+// kMinGapMs and never while rate limited.
+constexpr fetchhealth::Policy kPolicy = {kIntervalMs, kRetryMinMs, kIntervalMs, kMinGapMs};
+
+// About 1 km: smaller changes are rounding of the same postcode. Also used to
+// drop an answer that arrives after the location changed (issue #190).
+inline bool samePlace(float latA, float lonA, float latB, float lonB) {
+  return fabsf(latA - latB) <= 0.01f && fabsf(lonA - lonB) <= 0.01f;
+}
+
 class Schedule {
  public:
   bool due(uint32_t now, float lat, float lon) const {
-    if (!started_ || movedFrom(lat, lon)) return true;
-    return now - last_ >= wait_;
+    return schedule_.due(now, started_ && movedFrom(lat, lon));
   }
 
-  void fetched(uint32_t now, float lat, float lon, bool ok) {
-    if (started_ && movedFrom(lat, lon)) retry_ = kRetryMinMs;  // new place, start over
+  void fetched(uint32_t now, float lat, float lon, fetchhealth::State result,
+               uint32_t waitHintMs = 0, uint32_t random = 0) {
     started_ = true;
-    last_ = now;
     lat_ = lat;
     lon_ = lon;
-    if (ok) {
-      wait_ = kIntervalMs;
-      retry_ = kRetryMinMs;
-    } else {
-      wait_ = retry_;
-      retry_ = retry_ * 2 > kIntervalMs ? kIntervalMs : retry_ * 2;
-    }
+    schedule_.fetched(now, result, waitHintMs, random);
   }
 
-  uint32_t waitMs() const { return wait_; }
+  uint32_t waitMs() const { return schedule_.waitMs(); }
+  uint32_t retryInMs(uint32_t now) const { return schedule_.retryInMs(now); }
 
  private:
-  // About 1 km: smaller changes are rounding of the same postcode.
-  bool movedFrom(float lat, float lon) const {
-    return fabsf(lat - lat_) > 0.01f || fabsf(lon - lon_) > 0.01f;
-  }
+  bool movedFrom(float lat, float lon) const { return !samePlace(lat, lon, lat_, lon_); }
 
+  fetchhealth::Schedule schedule_{kPolicy};
   bool started_ = false;
-  uint32_t last_ = 0;
-  uint32_t wait_ = 0;
-  uint32_t retry_ = kRetryMinMs;
   float lat_ = 0.0f;
   float lon_ = 0.0f;
 };

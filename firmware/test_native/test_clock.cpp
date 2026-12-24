@@ -76,7 +76,63 @@ static void testClockLogic() {
   CHECK(strcmp(text, "3 in de buurt") == 0);
 }
 
+static void testClockPin() {
+  puts("clock shows the web PIN after a long press");
+  ClockData d;
+  char text[48];
+  CHECK(!clocklogic::pinVisible(d, 1000, 2000));  // no PIN known
+  d.webPin = "482913";
+  CHECK(!clocklogic::pinVisible(d, 0, 2000));  // no long press
+  CHECK(clocklogic::pinVisible(d, 1000, 2000));
+  CHECK(clocklogic::pinVisible(d, 1000, 1000 + clocklogic::kPinShowMs - 1));
+  CHECK(!clocklogic::pinVisible(d, 1000, 1000 + clocklogic::kPinShowMs));
+  CHECK(clocklogic::pinVisible(d, 0xFFFFFF00u, 0x100u));  // millis wrap
+  clocklogic::formatPin(d, text, sizeof(text));
+  CHECK(strcmp(text, "Pincode 482 913") == 0);
+  d.webPin = "012345";
+  clocklogic::formatPin(d, text, sizeof(text));
+  CHECK(strcmp(text, "Pincode 012 345") == 0);
+  d.webPin = "12";
+  clocklogic::formatPin(d, text, sizeof(text));
+  CHECK(strcmp(text, "Pincode onbekend") == 0);
+}
+
+// The seconds arc going back is redrawn in small pieces, not as one square.
+static void testSecondsArcPieces() {
+  puts("Seconds arc pieces");
+  CHECK(clocklogic::secondsArcGoesBack(59, 0));
+  CHECK(clocklogic::secondsArcGoesBack(30, 12));
+  CHECK(!clocklogic::secondsArcGoesBack(5, 6));
+  CHECK(!clocklogic::secondsArcGoesBack(5, 5));
+
+  // New minute: 59 -> 0 gives 12 pieces of 30 degrees, the last one 24.
+  int start = -1;
+  int end = -1;
+  int count = 0;
+  int covered = 0;
+  while (clocklogic::secondsArcPiece(0, 59, count, start, end)) {
+    CHECK(start == count * 30);
+    CHECK(end > start && end - start <= 30);
+    covered += end - start;
+    count++;
+  }
+  CHECK(count == 12);
+  CHECK(start == 330 && end == 354);
+  CHECK(covered == 354);
+
+  // Time correction 30 -> 12: 72..180 degrees.
+  CHECK(clocklogic::secondsArcPiece(12, 30, 0, start, end) && start == 72 && end == 90);
+  CHECK(clocklogic::secondsArcPiece(12, 30, 1, start, end) && start == 90 && end == 120);
+  CHECK(clocklogic::secondsArcPiece(12, 30, 3, start, end) && start == 150 && end == 180);
+  CHECK(!clocklogic::secondsArcPiece(12, 30, 4, start, end));
+
+  // Nothing to redraw when the arc did not go back.
+  CHECK(!clocklogic::secondsArcPiece(0, 0, 0, start, end));
+}
+
 void runClockTests() {
   testTimeCore();
   testClockLogic();
+  testClockPin();
+  testSecondsArcPieces();
 }

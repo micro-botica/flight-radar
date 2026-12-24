@@ -86,23 +86,27 @@ static void testWeather() {
   CHECK(strcmp(weather::description(42), "Onbekend") == 0);
 
   // Schedule: right away, then every 15 min; retries 1, 2, 4 ... 15 min.
+  using fetchhealth::State;
   Schedule s;
   CHECK(s.due(1000, 52.0f, 5.0f));
-  s.fetched(1000, 52.0f, 5.0f, true);
+  s.fetched(1000, 52.0f, 5.0f, State::Ok);
   CHECK(!s.due(1000 + kIntervalMs - 1, 52.0f, 5.0f));
   CHECK(s.due(1000 + kIntervalMs, 52.0f, 5.0f));
-  CHECK(s.due(2000, 52.5f, 5.0f));  // new location: fetch now
-  s.fetched(5000, 52.0f, 5.0f, false);
+  CHECK(s.due(1000 + kMinGapMs, 52.5f, 5.0f));  // new location: fetch now
+  s.fetched(5000, 52.0f, 5.0f, State::Unreachable);
   CHECK(s.waitMs() == 60000);
-  s.fetched(5000, 52.0f, 5.0f, false);
+  s.fetched(5000, 52.0f, 5.0f, State::ServerError);
   CHECK(s.waitMs() == 120000);
-  for (int i = 0; i < 6; i++) s.fetched(5000, 52.0f, 5.0f, false);
+  for (int i = 0; i < 6; i++) s.fetched(5000, 52.0f, 5.0f, State::Unreachable);
   CHECK(s.waitMs() == kIntervalMs);
-  s.fetched(5000, 52.0f, 5.0f, true);
-  s.fetched(5000, 52.0f, 5.0f, false);
+  s.fetched(5000, 52.0f, 5.0f, State::Ok);
+  s.fetched(5000, 52.0f, 5.0f, State::BadData);
   CHECK(s.waitMs() == 60000);  // retry delay starts over after a success
+  // Jitter shortens a delay by at most a quarter.
+  s.fetched(5000, 52.0f, 5.0f, State::BadData, 0, 7000);
+  CHECK(s.waitMs() == 120000 - 7000);
   Schedule wrap;
-  wrap.fetched(0xFFFFF000u, 52.0f, 5.0f, true);
+  wrap.fetched(0xFFFFF000u, 52.0f, 5.0f, State::Ok);
   CHECK(!wrap.due(0x00001000u, 52.0f, 5.0f));  // millis() wrapped, 8 s later
 }
 
