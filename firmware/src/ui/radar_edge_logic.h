@@ -10,12 +10,13 @@
 constexpr int kRadarCountMax = 99;  // Higher counts show as "99+", so the box never overflows
 
 // Text of the aircraft count: the number of aircraft on the radar, "99+"
-// above kRadarCountMax, or "-" while it is not known yet (before the first
-// data for the current place and range).
+// above kRadarCountMax, or nothing while it is not known (radarCountKnown()):
+// then only the icon shows, in Gedempt (style guide v5). A 0 really means
+// that nothing flies.
 inline void radarFormatCount(bool known, int count, char* out, size_t size) {
   if (size == 0) return;
   if (!known || count < 0) {
-    snprintf(out, size, "-");
+    out[0] = '\0';
   } else if (count > kRadarCountMax) {
     snprintf(out, size, "%d+", kRadarCountMax);
   } else {

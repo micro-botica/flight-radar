@@ -65,7 +65,11 @@ const char kStyle[] =
 }  // namespace
 
 void ProfileWeb::start() {
+  // Starting mDNS runs in the UI loop; its duration is logged below, so a
+  // stutter of the screen right after connecting can be traced (#190).
+  const uint32_t mdnsStart = millis();
   if (MDNS.begin(kHostname)) MDNS.addService("http", "tcp", 80);
+  const uint32_t mdnsMs = millis() - mdnsStart;
   // The PIN page itself is open; every other page needs the PIN first.
   server_.on("/login", HTTP_GET, [this]() { handleLogin(); });
   server_.on("/login", HTTP_POST, [this]() { handleLoginPost(); });
@@ -80,8 +84,8 @@ void ProfileWeb::start() {
   WebPin::collectHeaders(server_);
   server_.begin();
   running_ = true;
-  Serial.printf("Profile web: http://%s.local (%s)\n", kHostname,
-                WiFi.localIP().toString().c_str());
+  Serial.printf("Profile web: http://%s.local (%s), mDNS start %lu ms\n", kHostname,
+                WiFi.localIP().toString().c_str(), (unsigned long)mdnsMs);
 }
 
 void ProfileWeb::stop() {

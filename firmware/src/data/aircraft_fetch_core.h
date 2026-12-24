@@ -17,13 +17,19 @@ namespace aircraftfetch {
 // adsb.lol allows only 500 requests a day without a key (issue #182).
 constexpr const char* kHost = "opendata.adsb.fi";
 constexpr uint32_t kIntervalMs = 10UL * 1000UL;  // 1 request per 10 s, see decisions
-constexpr uint32_t kRetryBaseMs = 10UL * 1000UL;       // first retry after a failure
-constexpr uint32_t kRetryCapMs = 5UL * 60UL * 1000UL;  // longest retry delay
+// Retries after a failure (style guide version 6): 10 s, 30 s, 60 s and then
+// every 2 minutes. A success starts again at 10 s.
+constexpr uint32_t kRetryStepsMs[] = {10UL * 1000UL, 30UL * 1000UL, 60UL * 1000UL,
+                                      2UL * 60UL * 1000UL};
+constexpr int kRetryStepCount = sizeof(kRetryStepsMs) / sizeof(kRetryStepsMs[0]);
+constexpr uint32_t kRetryBaseMs = kRetryStepsMs[0];                    // first retry
+constexpr uint32_t kRetryCapMs = kRetryStepsMs[kRetryStepCount - 1];  // longest retry delay
 constexpr uint32_t kMinGapMs = 2UL * 1000UL;           // the server allows 1 request per second
-// The aircraft on the radar stand still between lists. When no new list has
-// arrived for this long they are taken off the radar: at 900 km/h an
-// aircraft flies 7.5 km in 30 s, too far for a radar of 20 km.
-constexpr uint32_t kStaleMs = 30UL * 1000UL;
+// After a 429 without Retry-After (style guide version 6).
+constexpr uint32_t kRateLimitNoHintMs = 2UL * 60UL * 1000UL;
+// How long aircraft stay on the radar without a new list (grey after 30 s,
+// gone after 60 s) is decided by radarAircraftAge() in
+// ui/radar_no_data_logic.h, from kIntervalMs.
 constexpr float kKmPerNm = 1.852f;
 constexpr int kMaxRadiusNm = 250;  // adsb.fi limit for distance queries
 
@@ -50,20 +56,30 @@ inline bool samePlace(float lat1, float lon1, float lat2, float lon2) {
   return fabsf(lat1 - lat2) <= 0.01f && fabsf(lon1 - lon2) <= 0.01f;
 }
 
-// Remembers the place the aircraft on screen belong to. When the active
-// profile moves to another place, or loses its location, the aircraft of the
-// old place must go at once instead of staying until the next fetch.
+// True when a list that was fetched for one place and range can be shown for
+// the other. A list for a smaller range would claim that nothing flies
+// further away, so the range counts too.
+inline bool sameTarget(float lat1, float lon1, int rangeKm1, float lat2, float lon2, int rangeKm2) {
+  return rangeKm1 == rangeKm2 && samePlace(lat1, lon1, lat2, lon2);
+}
+
+// Remembers the place and range the aircraft on screen belong to. When the
+// active profile moves to another place or range, or loses its location, the
+// old aircraft must go at once instead of staying until the next fetch (style
+// guide, "Andere locatie of ander bereik").
 class PlaceWatch {
  public:
-  // Returns true when (hasLocation, lat, lon) is another place than at the
-  // previous call. The first call compares against "no location".
-  bool changed(bool hasLocation, float lat, float lon) {
-    const bool moved =
-        hasLocation != has_ || (hasLocation && !samePlace(lat, lon, lat_, lon_));
+  // Returns true when (hasLocation, lat, lon, rangeKm) is another place or
+  // range than at the previous call. The first call compares against "no
+  // location".
+  bool changed(bool hasLocation, float lat, float lon, int rangeKm) {
+    const bool moved = hasLocation != has_ ||
+                       (hasLocation && !sameTarget(lat, lon, rangeKm, lat_, lon_, rangeKm_));
     if (moved) {
       has_ = hasLocation;
       lat_ = lat;
       lon_ = lon;
+      rangeKm_ = rangeKm;
     }
     return moved;
   }
@@ -72,28 +88,35 @@ class PlaceWatch {
   bool has_ = false;
   float lat_ = 0.0f;
   float lon_ = 0.0f;
+  int rangeKm_ = 0;
 };
 
 // Whether the radar may treat the list on screen as the real sky
 // (radarSetHasData()), which allows the message "Geen vliegtuigen in bereik"
 // for an empty list. Only with a list for the current place and range
 // (`haveList`) and while fetching works: when the last attempt failed, an
-// empty radar means "we do not know", not "nothing flies" (issue #14; the
-// "Geen gegevens" message itself comes with #174).
+// empty radar means "we do not know", not "nothing flies" (issue #14).
 inline bool radarHasData(bool haveList, fetchhealth::State state) {
   return haveList && !fetchhealth::isFailure(state);
 }
 
-// Whether the aircraft on screen are too old and must go: a list was shown
-// (`ageMs` since it arrived) and no newer one came for kStaleMs.
-inline bool listStale(bool haveList, uint32_t ageMs) { return haveList && ageMs >= kStaleMs; }
-
-// When to fetch: every kIntervalMs; after a failure an exponential backoff
-// from kRetryBaseMs up to kRetryCapMs (with jitter, and honouring
+// When to fetch: every kIntervalMs; after a failure the fixed steps of
+// kRetryStepsMs (no jitter; honouring
 // Retry-After or the quota reset when rate limited); at once for a new
 // location or range, but never two requests within kMinGapMs and never while
 // rate limited.
-constexpr fetchhealth::Policy kPolicy = {kIntervalMs, kRetryBaseMs, kRetryCapMs, kMinGapMs};
+constexpr fetchhealth::Policy kPolicy = {kIntervalMs,   kRetryBaseMs,    kRetryCapMs,
+                                         kMinGapMs,     kRetryStepsMs,   kRetryStepCount,
+                                         kRateLimitNoHintMs};
+
+// The state of an attempt that got no HTTP answer at all: no internet when
+// the name of the server could not be looked up, or when another server (the
+// weather service) cannot be reached either; otherwise only this server does
+// not answer (issue #14).
+inline fetchhealth::State noAnswerState(bool dnsFailed, bool otherServerReachable) {
+  return dnsFailed || !otherServerReachable ? fetchhealth::State::NoInternet
+                                            : fetchhealth::State::Unreachable;
+}
 
 class Schedule {
  public:
@@ -110,12 +133,24 @@ class Schedule {
     schedule_.fetched(now, result, waitHintMs, random);
   }
 
+  // "Opnieuw" on the radar: fetch again as soon as the server allows.
+  void retryNow() { schedule_.retryNow(); }
+
+  // Wi-Fi is back: ask again at once. Returns the state until that attempt
+  // ends. Waiting for Wi-Fi was no failed attempt, so the radar shows
+  // "Vliegtuigen zoeken" and not "Geen gegevens" (#174), unless the server
+  // still wants us to wait.
+  fetchhealth::State reconnected(uint32_t now) {
+    schedule_.retryNow();
+    return schedule_.rateLimited(now) ? fetchhealth::State::RateLimited : fetchhealth::State::Idle;
+  }
+
   uint32_t waitMs() const { return schedule_.waitMs(); }
   uint32_t retryInMs(uint32_t now) const { return schedule_.retryInMs(now); }
 
  private:
   bool changed(float lat, float lon, int rangeKm) const {
-    return !samePlace(lat, lon, lat_, lon_) || rangeKm != rangeKm_;
+    return !sameTarget(lat, lon, rangeKm, lat_, lon_, rangeKm_);
   }
 
   fetchhealth::Schedule schedule_{kPolicy};

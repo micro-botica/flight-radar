@@ -153,7 +153,7 @@ The request path and the parsing of the PDOK answer are covered by native tests 
 
 While the active profile has no coordinates (no postcode, or the postcode lookup failed), the radar and the weather use a rough location from the public IP address of the network. The service is FreeIPAPI (`https://free.freeipapi.com/api/v1/json/`, no key, HTTPS, 60 requests per minute). The board asks once per Wi-Fi connection and only while it is needed, retries a failure after 5 minutes, and never writes the estimate into a profile. As soon as the postcode has coordinates, those are used again.
 
-On the radar the estimated location shows as "Locatie geschat" (design artboard 7e, `docs/design/schermen/status-locatie-geschat.png`): a yellow pill with a pin at the place of "40 km" (that ring label is hidden), the home point in yellow with a 46 px ring, and for 20 seconds a card under the home point with why (`Postcode niet gevonden`, `Geen postcode ingesteld` or `Postcode nog niet opgezocht`) and "Positie via internet, tot ca. 5 km nauwkeurig. Pas de postcode aan op je telefoon." Tapping the pill shows the card again. When "Geen vliegtuigen in bereik" shows, the card stays hidden because both sit in the same place.
+On the radar the estimated location shows as "Locatie geschat" (design artboard 7e, `docs/design/schermen/status-locatie-geschat.png`): a yellow pill with a pin at the place of "40 km" (that ring label is hidden), the home point in yellow with a 46 px ring, and for 20 seconds a card under the home point with why (`Postcode niet gevonden`, `Geen postcode ingesteld` or `Postcode nog niet opgezocht`) and "Positie via internet, tot ca. 5 km nauwkeurig. Pas de postcode aan op je telefoon." Tapping the pill shows the card again. Only one notice shows under the home point at a time (style guide v6, "Meldingen op de radar"): "Geen gegevens" and "Vliegtuigen zoeken" go before the card, the card goes before "Geen vliegtuigen in bereik".
 
 Parsing the answer, when to ask, the choice between profile and estimate, the card title, the ring labels and when the card shows are covered by native tests (`ip_location_core.h`, `radar_logic.h`, `test_location.cpp`). The firmware builds with `pio run`. The screen was checked in the browser preview with the "Location estimated" button, not on the board. Tracked in #109 (T08).
 
@@ -249,30 +249,49 @@ A made-up busy sky (`data/fake_busy_sky.h`, 28 aircraft that keep flying through
 
 ## No aircraft in range (issue #82)
 
-When aircraft data has arrived but none of it is on the radar, the radar shows "Geen vliegtuigen in bereik", the line "Binnen 40 km is het stil" (with the current range) and a "Bereik vergroten" button (style guide, screen "Geen vliegtuigen in bereik", `docs/design/schermen/status-geen-vliegtuigen.png`). Before the first data arrives the radar stays empty without the message. The button steps the range up one step, 20 to 40 to 80 km, and is hidden at 80 km. There is no range setting yet (#21), so the larger range only lasts for this session: it is not saved, and switching to another location profile goes back to that profile's range. After the tap the message disappears until the next list for the new range arrives, which is fetched at once.
+When aircraft data has arrived but none of it is on the radar, the radar shows "Geen vliegtuigen in bereik", the line "Binnen 40 km is het stil" (with the current range) and a "Bereik vergroten" button (style guide, screen "Geen vliegtuigen in bereik", `docs/design/schermen/status-geen-vliegtuigen.png`). Before the first data arrives the radar shows "Vliegtuigen zoeken" instead (issue #174, see below). The button steps the range up one step, 20 to 40 to 80 km, and is hidden at 80 km. There is no range setting yet (#21), so the larger range only lasts for this session: it is not saved, and switching to another location profile goes back to that profile's range. After the tap the message disappears until the next list for the new range arrives, which is fetched at once.
 
 The rules are covered by native tests in `radar_logic.h`: when the message shows (`radarShowsNoAircraft()`), the count of aircraft on the radar (`radarCountAircraft()`, aircraft on the ground and without a position left out), the next range (`radarNextRangeKm()`) and the line with the range. The firmware builds with `pio run`; the screen was checked in the browser preview with the "Empty sky" button, not on the board. Tracked in #102 (T02).
 
 | Check | How | Expected |
 |---|---|---|
 | Message | Use a location profile where nothing flies within the range (or wait for a quiet night), with Wi-Fi connected | Under the home point: "Geen vliegtuigen in bereik" in white, "Binnen 40 km is het stil" in grey below it, and a "Bereik vergroten" pill. The sweep keeps turning; the rings and sweep do not run through the text. |
-| Not at startup | Restart the board and watch the radar until the first aircraft data arrives | The radar is empty without the message until the first data has arrived |
-| Bigger range | Tap "Bereik vergroten" | The ring labels change to the next range (40 to 80 km). Serial shows `Range: 80 km for this session`. The message disappears and comes back with "Binnen 80 km is het stil" only if there is still nothing in range. At 80 km the button is gone. |
+| Bigger range | Tap "Bereik vergroten" | The ring labels change to the next range (40 to 80 km). Serial shows `Range: 80 km for this session`. The message gives way to "Vliegtuigen zoeken" (after 0.8 s) and comes back with "Binnen 80 km is het stil" only if there is still nothing in range. At 80 km the button is gone. |
 | Message goes away | Wait until an aircraft enters the range | The message disappears and the aircraft shows as usual |
 | Swipes | Start a swipe on the message or the button | The swipe works as anywhere else on the radar; a plain tap on the button changes the range |
 | Back to the profile range | Switch to another location profile | The radar uses that profile's range again |
+| Other range in the profile | Change the range of the active profile on the web page | The old aircraft go at once, then the aircraft of the new range appear. Never "Binnen 80 km is het stil" before the new list is in |
+
+## Radar notices and "Vliegtuigen zoeken" (issue #174)
+
+The notices under the home point are one component (`ui/radar_notice.cpp`): a panel of 280 x 122 px in the background color over the rings and the sweep, a title, a second line, and a button or the line with a moving aircraft (style guide v6, "Meldingen op de radar", `docs/design/schermen/status-zoeken.png` and `status-zoeken-nacht.png`). "Geen vliegtuigen in bereik" (7d) and "Geen gegevens" (7g, see "Geen gegevens on the radar (issue #14)" below) use it too.
+
+While there is no aircraft data for the current place and range and no aircraft are on the radar, the radar shows "Vliegtuigen zoeken" with "Binnen 40 km" (the range), "Postcode opzoeken" while the postcode of the active profile is being looked up, or "Dit duurt langer dan normaal" after 4 s of waiting. Under it a small aircraft moves along a line, one step per 125 ms (night: 250 ms). It appears only after 0.8 s without data, so it does not flash when the data comes quickly, and once it shows it stays at least 1 s; aircraft that arrive meanwhile wait until then. Another place or "Bereik vergroten" empties the radar at once and starts over. Only one notice shows at a time, in the order 7g, 7f, the "Locatie geschat" card, 7d.
+
+The rules are covered by native tests (`radar_notice_logic.h` in `test_radar.cpp`): the order of the notices, the 0.8 s, 1 s and 4 s timing (also over the wrap of the millisecond counter), the texts, the count that is unknown during 7f and 7g, and the 20 + 2 steps of the aircraft with its tail. The firmware builds with `pio run`; how it looks is checked in the browser preview (buttons "Data arrives", "Never arrives", "Postcode lookup" and "Day" / "Night"). Not checked on the board: whether the aircraft moves smoothly (each step redraws a strip of about 75 x 32 px) and the timing with a real fetch. Tracked in #137 (T11).
+
+| Check | How | Expected |
+|---|---|---|
+| At startup | Restart the board with Wi-Fi in range | After connecting, "Vliegtuigen zoeken" with "Binnen 40 km" under the home point and a small white aircraft moving left to right along a thin line, with a short blue tail. The sweep keeps turning. Top left only a grey aircraft icon. When the first aircraft arrive the notice goes and the aircraft and the count show. |
+| No flash | Watch the radar when the data comes quickly (shortly after the first fetch) | Either no notice at all, or the notice stays at least about a second; it never blinks on and off |
+| Smooth | Watch the moving aircraft for a few rounds | It moves in even steps, about 2.75 s per round, without stutter, and the sweep does not slow down |
+| Another place | Switch to a location profile at another place | The aircraft go at once, after a moment "Vliegtuigen zoeken", then the aircraft of the new place |
+| Bigger range | Tap "Bereik vergroten" on "Geen vliegtuigen in bereik" | The radar shows "Vliegtuigen zoeken" with "Binnen 80 km" for a moment, then the aircraft or "Geen vliegtuigen in bereik" with 80 km |
+| Postcode | Set up a new profile with a postcode and watch the radar after connecting | "Vliegtuigen zoeken" with "Postcode opzoeken" until the postcode is found |
+| Slow | Block internet on the router, restart the board | "Vliegtuigen zoeken", after 4 s "Dit duurt langer dan normaal", then "Geen gegevens" as soon as the first attempt fails (at the latest after 8 s) |
+| Night | Switch on night mode (once it exists) | The same notice in the night colors: black panel, grey title and aircraft, grey tail, moving half as fast |
 
 ## Edge info on the radar (issue #80)
 
-Top left on the radar shows the number of aircraft on the radar: a 16 px aircraft icon and the number, centered together in a 60 x 24 px box at (65, 83). Top right shows the time ("14:32") in a 60 x 24 px box at (355, 83). Both are Space Grotesk 500 20 px in Tekst 2 (style guide, "Radarscherm"). The count is the number of aircraft drawn on the radar, so aircraft on the ground are not counted; it reads "-" until the first data for the current place and range has arrived, and "99+" above 99. The time comes from the same data as the clock screen and reads "--:--" until the time is known. At night (`radarSetLabelMode(RadarLabelMode::Night)`) a moon replaces the icon and the number, and the time is in the night text color. Night mode is not switched on anywhere yet, so the moon can only be checked once night mode exists (natively with `SIM_NIGHT=1`). The labels are only redrawn when their text changes: the time once a minute, the count when the number changes.
+Top left on the radar shows the number of aircraft on the radar: a 16 px aircraft icon and the number, centered together in a 60 x 24 px box at (65, 83). Top right shows the time ("14:32") in a 60 x 24 px box at (355, 83). Both are Space Grotesk 500 20 px in Tekst 2 (style guide, "Radarscherm"). The count is the number of aircraft drawn on the radar, so aircraft on the ground are not counted; while it is not known (before the first data for the current place and range, while "Vliegtuigen zoeken" shows and during "Geen gegevens") only the icon shows, in grey (Gedempt, style guide v6), and "99+" above 99. The time comes from the same data as the clock screen and reads "--:--" until the time is known. At night (`radarSetLabelMode(RadarLabelMode::Night)`) a moon replaces the icon and the number, and the time is in the night text color. Night mode is not switched on anywhere yet, so the moon can only be checked once night mode exists (natively with `SIM_NIGHT=1`). The labels are only redrawn when their text changes: the time once a minute, the count when the number changes.
 
-The text and layout rules are covered by native tests (`radar_edge_logic.h` in `test_radar.cpp`): the count text ("-", the number, "99+"), icon and number centered together in the box, the moon centered alone, the vertical centering and the time text. The firmware builds with `pio run`; how it looks is checked in the browser preview and on the board. Tracked in #102 (T02).
+The text and layout rules are covered by native tests (`radar_edge_logic.h` in `test_radar.cpp`): the count text (empty while unknown, the number, "99+"), icon and number centered together in the box, the moon centered alone, the vertical centering and the time text. The firmware builds with `pio run`; how it looks is checked in the browser preview and on the board. Tracked in #102 (T02).
 
 | Check | How | Expected |
 |---|---|---|
 | Count | Look at the radar with a few aircraft in range | Top left an aircraft icon pointing up and the number of aircraft on the radar, light grey, centered under the edge of the screen, well inside the round edge |
 | Same as the clock | Compare the count with the button on the clock screen | The radar shows the same number as `X in de buurt` |
-| Before data | Restart the board and watch the radar | The count reads "-" until the first aircraft data arrives, then the number. The time reads "--:--" until the time is known. |
+| Before data | Restart the board and watch the radar | Only a grey aircraft icon until the first aircraft data arrives, then the light grey icon and the number. The time reads "--:--" until the time is known. |
 | Time | Look at the radar | Top right the time, the same as on the clock screen; it changes with the minute, without flicker elsewhere on the radar |
 | Night | Switch on night mode (once it exists) | A small grey moon top left instead of the icon and number; the time in the darker night color |
 
@@ -337,7 +356,7 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 | Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
 | New location | Switch to a profile in another city | A fetch follows right away with the weather of the new place |
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
-| Pause in the UI | Swipe during a weather fetch | The fetch blocks the loop for about 1 to 2 s (TLS). Note how long. If it is noticeable, move the fetch to its own task. |
+| Pause in the UI | Swipe during a weather fetch | The fetch runs in the background task since #190: swiping and the sweep do not pause. See "Fetching in the background (issue #190)". |
 
 ## Weather screen (issue #33)
 
@@ -389,26 +408,61 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
 | Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
 | Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
-| Weather and aircraft at once | Boot and watch serial | Both fetches succeed even when they run at the same time (two TLS sessions) |
+| Weather and aircraft at once | Boot and watch serial | Both fetches succeed. Since #190 they take turns (only one HTTPS request at a time), so one may start a few seconds later |
 
 ## Error handling for online data (issue #14)
 
 The states, the backoff (cap and jitter), `Retry-After`, the optional quota headers (`x-ratelimit-*`, as sent by adsb.lol) and the rules for old data are covered by native tests (`test_fetch_health.cpp`, `test_aircraft.cpp`, `test_weather.cpp`). The firmware builds with `pio run`. Nothing of this has run on the board. The rules are in `docs/decisions.md`, section 5. The aircraft checks are tracked in #137 (T11), the weather checks in #129 (T10) and the Wi-Fi check in #92 (T04).
 
-There is no "Geen gegevens" message on the radar yet: its design comes with #174. Until then the radar simply shows no message while the data is missing.
+What the radar shows while the data is missing ("Geen gegevens", grey and disappearing aircraft) is in the next section.
 
 | Check | How | Expected |
 |---|---|---|
 | Quota in the log | Only when the aircraft server sends `x-ratelimit-*` headers (adsb.lol does, adsb.fi does not): watch serial | After each aircraft line: `Aircraft: quota 290 of 500 left, full again in 10927 s` (numbers of the moment); the count goes down by one per request. With adsb.fi there is no quota line. |
-| Quota used up | Only with a server that sends a quota: let it run until the quota is 0 | The last list is shown, then `Aircraft: state rate limited` and `Aircraft: rate limited, next request in ... s` with the time until the reset. No requests until then (no new `Aircraft:` lines). After 30 s: `Aircraft: no new list for 30 s (rate limited), radar cleared`, radar and list empty, no "Geen vliegtuigen in bereik". |
-| HTTP 429 | If the server answers 429 (log `Aircraft: HTTP 429`) | `Aircraft: fetch failed (rate limited)` and a wait of at least 60 s, or as long as `Retry-After` or the quota reset says. A new range or profile does not start a request during the wait. |
-| No internet, aircraft | Block internet on the router (Wi-Fi stays up) | `Aircraft: state server unreachable`, retries after about 10, 20, 40, 80, 160 and then every 300 s (each up to a quarter shorter). No crash. The aircraft stay for 30 s, then `radar cleared`: radar and list empty, the clock shows "Naar radar", no "Geen vliegtuigen in bereik". |
+| Quota used up | Only with a server that sends a quota: let it run until the quota is 0 | The last list is shown, then `Aircraft: state rate limited` and `Aircraft: rate limited, next request in ... s` with the time until the reset. No requests until then (no new `Aircraft:` lines). After 30 s the aircraft turn grey, after 60 s: `Aircraft: no new list for 60 s (rate limited), radar cleared`, radar and list empty, "Geen gegevens" with "Te druk", no "Geen vliegtuigen in bereik". |
+| HTTP 429 | If the server answers 429 (log `Aircraft: HTTP 429`) | `Aircraft: fetch failed (rate limited)` and a wait of 120 s without `Retry-After` (style guide version 6), otherwise as long as `Retry-After` or the quota reset says, at least 60 s. A new range or profile does not start a request during the wait. |
+| No internet, aircraft | Block internet on the router (Wi-Fi stays up) | `Aircraft: state no internet` (or `server unreachable` when the weather service can still be reached), retries after 10, 30 and 60 s and then every 120 s (style guide version 6, #190). No crash. The aircraft stay, turn grey after 30 s and go after 60 s (`radar cleared`): radar and list empty, the clock shows "Naar radar", "Geen gegevens" instead of "Geen vliegtuigen in bereik". |
 | Back online | Unblock internet | At the next retry the aircraft come back, `Aircraft: state ok`, then every 10 s again |
-| Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft go after 30 s. When the router is back, fetching starts again by itself (see also T04). |
+| Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft turn grey after 30 s and go after 60 s; "Geen wifi" covers the radar. When the router is back, fetching starts again by itself (see also T04). |
 | Empty sky while failing | With an empty radar ("Geen vliegtuigen in bereik" visible), block internet | The message disappears at the first failed fetch, because an empty radar no longer means nothing flies |
 | Weather kept | Block internet for less than 2 hours | The weather screen keeps the last weather |
 | Weather too old | Block internet for more than 2 hours (or note it during a long outage) | `Weather: no new weather for 120 min, cleared`; the weather screen shows `--°` and `Weer wordt opgehaald` |
 | Postcode lookup | Finish first-time setup with internet blocked | `Profile 0: postcode lookup failed, retry in 30 s`, then about 60, 120 s and so on up to 600 s; after unblocking the next try finds the coordinates |
+
+## "Geen gegevens" on the radar (issue #14)
+
+When fetching the aircraft fails and no aircraft are left on the radar, the radar shows "Geen gegevens" (7g, style guide v6, "Meldingen op de radar", `docs/design/schermen/status-geen-gegevens.png` and `status-geen-gegevens-nacht.png`): a yellow warning triangle and title, a second line with the reason and a countdown, and an "Opnieuw" button. The reasons: "Geen internet" (the name of adsb.fi cannot be looked up, or adsb.fi does not answer and the weather service cannot be reached either: the board then tries a plain connection to it, only right after a failed connection, so an attempt never takes more than 20 s), "Geen antwoord" (adsb.fi does not answer while the internet works, answers with an error code or with something that cannot be read, or gives no answer within 8 s) and "Te druk" (HTTP 429, no button). The countdown follows the retries: 10 s, 30 s, 60 s, then every 2 min, per second under 1 min ("30 s") and in whole minutes rounded up from 1 min ("2 min"). During an attempt the line says "Bezig met nieuwe poging" and "Opnieuw" is disabled. "Opnieuw" starts an attempt at once (at least 2 s after the previous request). The notice goes as soon as a fetch works again. If an attempt cannot be cut short (a slow DNS lookup), the notice still shows after 8 s.
+
+Aircraft without new data stay as they are for 30 s, then the aircraft, their callsigns and the count top left turn grey (Gedempt, at night `#4A5462`), and after 60 s they go; then "Geen gegevens" shows. Should the firmware ever fetch less often than once per 15 s, these limits become 2 and 4 times that interval.
+
+The rules (reason, line, countdown, button, failing after 8 s, grey and gone) are in `ui/radar_no_data_logic.h` and covered by native tests (`test_no_data.cpp`); the retry steps, "Opnieuw" and the 2 min after a 429 in `test_aircraft.cpp`. The firmware builds with `pio run`. The look and the countdown were checked in the browser preview (buttons "No internet", "No answer", "Too busy", "Data stops" and "Day" / "Night"). Nothing of this has run on the board. Tracked in #137 (T11).
+
+| Check | How | Expected |
+|---|---|---|
+| No internet | Pull the internet cable out of the router (Wi-Fi stays up), wait until the radar is empty | Serial: `Aircraft: name lookup failed, no internet` or `Aircraft: weather service not reachable either`, then `Aircraft: Geen gegevens (no internet)`. The radar shows "Geen gegevens" with "Geen internet, opnieuw over 10 s" counting down per second, then "Bezig met nieuwe poging" with a grey "Opnieuw", then "opnieuw over 30 s", "1 min" and "2 min" |
+| Grey, then gone | Same, while aircraft are on the radar | The aircraft stand still; after about 30 s they, their callsigns and the count top left turn grey; after about 60 s they go (`Aircraft: no new list for 60 s ..., radar cleared`) and "Geen gegevens" shows |
+| No answer | Only if you can: block only `opendata.adsb.fi` (for example in the router or a Pi-hole) and keep the rest of the internet | Serial `Aircraft: weather service reachable`, the radar shows "Geen antwoord, opnieuw over ..." (if the block makes the name lookup fail, "Geen internet" is expected instead) |
+| Opnieuw | Tap "Opnieuw" while "Geen gegevens" shows | Serial `Aircraft: Opnieuw tapped` and `Aircraft: retry requested`, the line says "Bezig met nieuwe poging" and the button is grey and does nothing until the attempt ends; then the countdown continues with the next step |
+| 8 s limit | Watch an attempt while the internet is out | "Geen gegevens" shows at the latest 8 s after an attempt started, also when the log shows the attempt itself took longer (slow DNS) |
+| Back online | Put the cable back | At the next attempt (or after "Opnieuw") the notice goes and the aircraft come back in their colors |
+| Too busy | Only if adsb.fi answers 429 (log `Aircraft: HTTP 429`) | "Te druk, opnieuw over 2 min" without a button (or the time from `Retry-After`) |
+| Night | Switch on night mode (once it exists, #193) | Title and triangle in dark yellow, black panel, grey line and button border; grey aircraft in `#4A5462` |
+| Countdown smooth | Watch the countdown for 20 s | One step per second, no skipped or doubled seconds, no flicker of the panel |
+
+## Fetching in the background (issue #190)
+
+The postcode lookup, the location via IP and the weather are fetched in a background task on core 0 (`BackgroundFetcher`), like the aircraft already were, so the screen never waits for the network. Every HTTPS request (`HttpsGet`, also for the aircraft) stops within 8 s (style guide version 6), also when the server accepts the connection and then says nothing; only one request runs at a time. The aircraft retry after 10, 30 and 60 s and then every 2 minutes. The setup portal no longer pauses the screen for half a second after "Opslaan", and every pass of the UI loop that takes 200 ms or more is logged as `Loop: blocked for N ms`, so a stutter can be traced. The time split, the reading of the answer, the job order and the retry steps are covered by native tests (`test_background.cpp`, `test_aircraft.cpp`). The firmware builds with `pio run`. Nothing of this has run on the board. The checks below belong to T11 (#137); the weather row also to T10 (#129).
+
+| Check | How | Expected |
+|---|---|---|
+| Spinner during connect | Do first-time setup via the phone and watch "Verbinden met wifi" | The arc keeps turning smoothly while the board connects and looks up the postcode. Note any `Loop: blocked for N ms` lines in the log and what comes right before them (for example `Profile web: ... mDNS start N ms`) |
+| Postcode in the background | Same setup, watch serial | `Profile 0: looking up <postcode>`, then `Background: postcode lookup took N ms` and `Profile 0: <postcode> is at ...`. No `Loop: blocked` line around it |
+| IP location in the background | Use a profile without a postcode, reboot | `Background: IP location took N ms`, then `IP location: about ...`. The sweep keeps turning meanwhile |
+| Weather in the background | Swipe to the weather screen and back during a fetch (every 15 min, or right after boot) | `Background: weather took N ms`; swiping does not pause |
+| No internet | Pull the internet cable out of the router (Wi-Fi stays up) and watch for 5 minutes | The sweep and swiping keep running. Every failed attempt ends within 8 s (`... HTTP -N after N ms` with N at most about 8000, or longer only right after a slow DNS lookup). With the check of the weather service an aircraft attempt takes at most 20 s. Aircraft retries after 10, 30 and 60 s, then every 120 s |
+| Silent server | Only if you can: a hotspot that lets the connection through but drops the answers | Each attempt ends with `HTTP -100` (time limit) after about 8 s, the screen keeps running |
+| Back online | Put the cable back | Aircraft, weather and postcode come back by themselves; the aircraft retry starts at 10 s again after a success |
+| Free heap | Watch `free heap` in the `Aircraft:` lines for an hour | About the same as before, no downward trend |
 
 ## Live aircraft in the browser preview (issue #127)
 

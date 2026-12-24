@@ -21,9 +21,11 @@ static void testClassify() {
   CHECK(!isFailure(State::Idle));
   CHECK(!isFailure(State::Ok));
   CHECK(isFailure(State::NoNetwork));
+  CHECK(isFailure(State::NoInternet));
   CHECK(isFailure(State::RateLimited));
   CHECK(strcmp(stateName(State::RateLimited), "rate limited") == 0);
   CHECK(strcmp(stateName(State::NoNetwork), "no network") == 0);
+  CHECK(strcmp(stateName(State::NoInternet), "no internet") == 0);
 }
 
 static void testHeaders() {
