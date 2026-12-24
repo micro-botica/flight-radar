@@ -288,7 +288,7 @@ enum class SimData { Arrives, Searching, Postcode, NoInternet, NoAnswer, Busy, S
 SimData simData = SimData::Arrives;
 // A fetch on the board takes about a second. The simulator holds new data
 // back this long after a new place or range, so "Vliegtuigen zoeken" shows
-// like on the board (it appears after 0.8 s and stays at least 1 s).
+// like on the board (it stays at least 1 s).
 constexpr uint32_t kSimFetchMs = 1500;
 uint32_t dataFromMs = 0;  // No aircraft data before this time
 

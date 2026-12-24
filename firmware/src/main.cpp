@@ -21,6 +21,7 @@
 #include "data/profile_web.h"
 #include "data/settings_store.h"
 #include "data/time_sync.h"
+#include "data/tls_memory.h"
 #include "data/web_pin.h"
 #include "data/weather_client.h"
 #include "data/wifi_manager.h"
@@ -455,6 +456,8 @@ void setup() {
   } else {
     Serial.println("PSRAM: not found");
   }
+
+  tlsReserveMemory();
 
   // Known networks come from the location profiles. With no profiles,
   // begin() falls back to secrets.h.
