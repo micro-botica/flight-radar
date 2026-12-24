@@ -35,10 +35,12 @@ lv_obj_t* radarLayer(RadarLayer layer);
 // call before radarCreate(): the range is then used when the screen is built.
 void radarSetRange(int rangeKm);
 
-// Shows the ring labels for day, night or "location estimated" (which labels
-// are visible and their colors). Night also switches the sweep to night: only
-// the line, in the night color, 14 s per revolution, and shows a moon instead
-// of the aircraft count. Safe to call before radarCreate().
+// Shows the radar for day, night or "location estimated". Night (style guide,
+// "Nachtmodus", docs/design/schermen/nacht.png): black background, only the
+// rings and labels at half range and full range, a grey N without the arrow, a
+// grey home dot without its ring, only the sweep line at 14 s per revolution,
+// 3 callsigns, dimmed aircraft, a moon instead of the count, and the notices
+// in their night colors. Safe to call before radarCreate().
 void radarSetLabelMode(RadarLabelMode mode);
 
 // Writes the screen areas of the visible ring label boxes into `out` (at most

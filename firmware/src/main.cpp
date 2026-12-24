@@ -17,6 +17,7 @@
 #include "data/ip_location.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
+#include "data/settings_store.h"
 #include "data/time_sync.h"
 #include "data/web_pin.h"
 #include "data/weather_client.h"
@@ -30,6 +31,7 @@
 #include "ui/navigation.h"
 #include "ui/radar_no_data_logic.h"
 #include "ui/radar_screen.h"
+#include "ui/settings_screen.h"
 #include "ui/status_screen.h"
 #include "ui/weather_screen.h"
 
@@ -57,6 +59,29 @@ static int activeRangeKm() {
   return p != nullptr ? p->rangeKm : kRadarDefaultRangeKm;
 }
 
+// No new aircraft data for a while: grey on the radar, in the list and on the
+// detail card (style guide, "Vliegtuigen zonder nieuwe gegevens").
+static void setAircraftStale(bool stale) {
+  radarSetStale(stale);
+  listScreenSetStale(stale);
+  detailCardSetStale(stale);
+}
+
+// Empties the radar, the list and the count on the clock, for example when the
+// active profile moves to another place or the range changes. The radar shows
+// "Vliegtuigen zoeken" and the count reads "unknown" until the first list for
+// the new place and range arrives.
+static void clearAircraft() {
+  aircraftList.count = 0;
+  aircraftList.total = 0;
+  radarSetAircraft(aircraftList.items, 0);
+  detailCardSetAircraft(aircraftList.items, 0, activeRangeKm());  // Closes the card
+  radarSetHasData(false);  // No "no aircraft" message while the new list loads.
+  setAircraftStale(false);
+  listScreenClear();
+  aircraftInRange = -1;
+}
+
 // "Bereik vergroten" on the radar: one step larger (20, 40, 80 km). The old
 // list was fetched for the smaller range, so it goes and the radar shows
 // "Vliegtuigen zoeken" until the next one (#174); a new range makes the fetch
@@ -65,12 +90,56 @@ static void onRangeRequest(int nextRangeKm) {
   Serial.printf("Range: %d km for this session\n", nextRangeKm);
   sessionRangeKm = nextRangeKm;
   radarSetRange(nextRangeKm);
-  aircraftList.count = 0;
-  aircraftList.total = 0;
-  radarSetAircraft(aircraftList.items, 0);
-  radarSetHasData(false);
-  listScreenClear();
-  aircraftInRange = -1;
+  clearAircraft();
+}
+
+// Settings screen (#58, #21, #23). Brightness and night mode live in their own
+// store, the range is saved per location profile.
+static SettingsStore settingsStore;
+// What the settings screen opened with, to see what the user changed.
+static SettingsDraft settingsOpened;
+static_assert(PROFILE_MAX_COUNT == kSettingsMaxProfiles,
+              "the settings screen must hold every profile");
+
+static void loadSettings(SettingsDraft& d) {
+  const auto& list = profiles.profiles();
+  d.profileCount = static_cast<int>(list.size());
+  d.activeProfile = profiles.activeIndex();
+  for (int i = 0; i < d.profileCount; i++) {
+    settingsCopyName(list[i].name.c_str(), d.names[i]);
+    // The active profile shows the range on the radar, which "Bereik
+    // vergroten" may have changed for this session.
+    d.rangeKm[i] = i == d.activeProfile ? activeRangeKm() : list[i].rangeKm;
+  }
+  d.device = settingsStore.get();
+  settingsOpened = d;
+}
+
+// The settings screen closed: save only what the user changed, because every
+// flash write can disturb the display for a moment (#173).
+static void onSettingsDone(const SettingsDraft& result) {
+  // Another number of profiles means the list changed on the phone while the
+  // screen was open: then settingsDiff() leaves the profiles alone.
+  settingsOpened.profileCount = static_cast<int>(profiles.profiles().size());
+  const SettingsChanges changes = settingsDiff(settingsOpened, result);
+  displaySetBacklight(static_cast<uint8_t>(result.device.brightness));
+  if (!changes.any()) return;
+  const int rangeBefore = activeRangeKm();
+  for (int i = 0; i < result.profileCount; i++) {
+    if (!changes.rangeChanged[i]) continue;
+    if (i == profiles.activeIndex()) {
+      sessionRangeKm = 0;  // The chosen range replaces "Bereik vergroten"
+      radarSetRange(result.rangeKm[i]);
+    }
+    Profile p = profiles.profiles()[i];
+    if (p.rangeKm == result.rangeKm[i]) continue;  // Nothing to write
+    p.rangeKm = static_cast<uint8_t>(result.rangeKm[i]);
+    profiles.update(i, p);  // Tells the radar when this is the active profile
+  }
+  if (changes.activeChanged) profiles.setActive(result.activeProfile);
+  if (changes.deviceChanged) settingsStore.save(result.device);
+  // Like "Bereik vergroten": the old list was for the old range.
+  if (activeRangeKm() != rangeBefore) clearAircraft();
 }
 
 // Estimate of the location from the IP address (#71) and the last postcode
@@ -233,31 +302,13 @@ static void updateClock() {
   data.webPin = webPin.pin();
   clockScreenUpdate(data);
   radarSetClock(data);  // The time top right on the radar
+  // Night mode (#23): from the local time, so it also works without Wi-Fi
+  // once the RTC gave the time.
+  navSetNight(nightModeActive(settingsStore.get().nightAuto, data.timeValid,
+                              data.hour * 60 + data.minute));
 }
 
 #if !defined(FAKE_AIRCRAFT)
-// No new aircraft data for a while: grey on the radar, in the list and on the
-// detail card (style guide, "Vliegtuigen zonder nieuwe gegevens").
-static void setAircraftStale(bool stale) {
-  radarSetStale(stale);
-  listScreenSetStale(stale);
-  detailCardSetStale(stale);
-}
-
-// Empties the radar and the count on the clock, for example when the active
-// profile moves to another place. The count reads "unknown" until the first
-// list of the new place arrives.
-static void clearAircraft() {
-  aircraftList.count = 0;
-  aircraftList.total = 0;
-  radarSetAircraft(aircraftList.items, 0);
-  detailCardSetAircraft(aircraftList.items, 0, activeRangeKm());  // Closes the card
-  radarSetHasData(false);  // No "no aircraft" message while the new list loads.
-  setAircraftStale(false);
-  listScreenClear();
-  aircraftInRange = -1;
-}
-
 // When the last list arrived, to grey out and then take off old aircraft (#14).
 static fetchhealth::Health aircraftHealth;
 
@@ -388,6 +439,7 @@ void setup() {
   // Known networks come from the location profiles. With no profiles,
   // begin() falls back to secrets.h.
   profiles.begin();
+  settingsStore.begin();
   profiles.onChange([](int index, const Profile& p) {
     // The radar, clock and weather will subscribe here to jump to the new
     // location (name, coordinates and range).
@@ -419,15 +471,19 @@ void setup() {
   navInit();
   if (profiles.active() != nullptr) radarSetRange(profiles.active()->rangeKm);
   radarOnRangeRequest(onRangeRequest);
+  settingsScreenOnLoad(loadSettings);
+  settingsScreenOnDone(onSettingsDone);
+  settingsScreenOnBrightness([](int percent) { displaySetBacklight(static_cast<uint8_t>(percent)); });
 #if !defined(FAKE_AIRCRAFT)
   radarOnRetry(onRetryAircraft);
 #endif
   if (showSetup) setupPortal.begin(saveSetup);
   statusScreenOnRetry(retryWifi);
   statusScreenOnSetup(openSetup);
+  updateClock();  // Also day or night, so the first frame has the right colors
   updateStatus();
   lv_timer_handler();  // Draw the first frame before the backlight comes on.
-  displaySetBacklight(100);
+  displaySetBacklight(static_cast<uint8_t>(settingsStore.get().brightness));
   Serial.println("Display ready");
 }
 

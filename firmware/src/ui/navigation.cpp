@@ -4,6 +4,7 @@
 #include "detail_card.h"
 #include "list_screen.h"
 #include "radar_screen.h"
+#include "settings_screen.h"
 #include "theme.h"
 #include "weather_screen.h"
 
@@ -19,9 +20,12 @@ lv_obj_t* pager = nullptr;
 lv_obj_t* pages[kPageCount] = {};
 lv_obj_t* screens[kScreenCount] = {};  // Pager for the pages, own screen otherwise
 lv_obj_t* dotsRow = nullptr;
+lv_obj_t* dots[kPageCount] = {};
 lv_obj_t* pill = nullptr;  // White pill of the active page, slides between dots
 lv_obj_t* statusLayer = nullptr;
 Screen current = Screen::Radar;
+Screen settingsFrom = Screen::Radar;  // Main screen the settings were opened from
+bool night = false;
 
 // Strip position (see navigation_logic.h) and the x each page was last given,
 // so pages are only moved and redrawn when they really move.
@@ -96,6 +100,16 @@ void updateDots() {
   } else {
     lv_obj_clear_flag(dotsRow, LV_OBJ_FLAG_HIDDEN);
   }
+}
+
+// The dots and the pill in the day or night colors.
+void colorDots() {
+  for (lv_obj_t* dot : dots) {
+    lv_obj_set_style_bg_color(
+        dot, theme::color(night ? theme::kNightDotInactive : theme::kInactive), 0);
+  }
+  lv_obj_set_style_bg_color(
+      pill, theme::color(night ? theme::kNightDotActive : theme::kTextWhite), 0);
 }
 
 lv_scr_load_anim_t animFor(Screen from, Screen to) {
@@ -214,23 +228,17 @@ void onGesture(lv_event_t*) {
   // Ignore the rest of this press. Otherwise the same swipe continues on the
   // new screen and counts as a second gesture.
   lv_indev_wait_release(indev);
-  navGoTo(navTarget(current, swipe));
+  const Screen target = navTarget(current, swipe);
+  if (current == Screen::Settings && target != current) {
+    navCloseSettings();
+    return;
+  }
+  navGoTo(target);
 }
 
 void onDotClicked(lv_event_t* e) {
   const int index = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
   navGoTo(navPageScreen(index, current));
-}
-
-const char* screenName(Screen s) {
-  switch (s) {
-    case Screen::Radar: return "Radar";
-    case Screen::Clock: return "Clock";
-    case Screen::Weather: return "Weather";
-    case Screen::List: return "List";
-    case Screen::Settings: return "Settings";
-  }
-  return "";
 }
 
 lv_obj_t* createScreen() {
@@ -260,15 +268,9 @@ lv_obj_t* createPage(int index) {
   return page;
 }
 
-lv_obj_t* createSettingsPlaceholder() {
+lv_obj_t* createSettings() {
   lv_obj_t* scr = createScreen();
-  // Placeholder until the screen is built.
-  lv_obj_t* label = lv_label_create(scr);
-  lv_label_set_text(label, screenName(Screen::Settings));
-  lv_obj_set_style_text_color(label, theme::color(theme::kMuted), 0);
-  lv_obj_set_style_text_font(label, theme::kFontTitle, 0);
-  lv_obj_add_flag(label, LV_OBJ_FLAG_GESTURE_BUBBLE);
-  lv_obj_center(label);
+  settingsScreenCreate(scr);
   return scr;
 }
 
@@ -284,7 +286,7 @@ void createScreens() {
   lv_obj_t* list = createScreen();
   listScreenCreate(list);
   screens[static_cast<int>(Screen::List)] = list;
-  screens[static_cast<int>(Screen::Settings)] = createSettingsPlaceholder();
+  screens[static_cast<int>(Screen::Settings)] = createSettings();
 }
 
 // Three grey dots with tap targets, and one white pill on top that slides
@@ -311,10 +313,10 @@ void createDots() {
     lv_obj_remove_style_all(dot);
     lv_obj_set_size(dot, theme::kPageDotHeight, theme::kPageDotHeight);
     lv_obj_set_style_radius(dot, theme::kPageDotRadius, 0);
-    lv_obj_set_style_bg_color(dot, theme::color(theme::kInactive), 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
     lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_center(dot);
+    dots[i] = dot;
   }
 
   pill = lv_obj_create(dotsRow);
@@ -322,9 +324,9 @@ void createDots() {
   lv_obj_set_size(pill, theme::kPageDotActiveWidth, theme::kPageDotHeight);
   lv_obj_set_y(pill, (theme::kMinTouchSize - theme::kPageDotHeight) / 2);
   lv_obj_set_style_radius(pill, theme::kPageDotRadius, 0);
-  lv_obj_set_style_bg_color(pill, theme::color(theme::kTextWhite), 0);
   lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
   lv_obj_clear_flag(pill, LV_OBJ_FLAG_CLICKABLE);
+  colorDots();
 }
 
 // Wraps the read callback of the touch input, see readWithDrag().
@@ -373,6 +375,13 @@ void navGoTo(Screen screen) {
   const Screen from = current;
   const bool fromPage = navPageIndex(from) >= 0;
   const bool toPage = navPageIndex(screen) >= 0;
+  // Settings start from the saved values and hand the result back when they
+  // close, whichever way they are left.
+  if (current == Screen::Settings) settingsScreenClose();
+  if (screen == Screen::Settings) {
+    settingsFrom = current;
+    settingsScreenOpen();
+  }
   current = screen;
   updateDots();
   if (fromPage && toPage) {
@@ -384,6 +393,15 @@ void navGoTo(Screen screen) {
   setStripPos(navPagePos(navPageIndex(toPage ? screen : from)));
   if (screen == Screen::List) listScreenScrollToTop();  // Always open at the nearest
   lv_scr_load_anim(screenObj(screen), animFor(from, screen), kAnimMs, 0, false);
+}
+
+void navCloseSettings() { navGoTo(navAfterSettings(settingsFrom)); }
+
+void navSetNight(bool on) {
+  if (on == night) return;
+  night = on;
+  radarSetLabelMode(night ? RadarLabelMode::Night : RadarLabelMode::Day);
+  colorDots();
 }
 
 Screen navCurrent() { return current; }

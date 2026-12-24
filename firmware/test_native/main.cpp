@@ -18,6 +18,7 @@ int main() {
   runStatusTests();
   runListTests();
   runDetailTests();
+  runSettingsTests();
   runProfileTests();
   runWebPinTests();
   runDisplayTests();

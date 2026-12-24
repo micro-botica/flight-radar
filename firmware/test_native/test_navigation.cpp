@@ -19,7 +19,8 @@ static void testNavigation() {
   CHECK(navTarget(Screen::Radar, Swipe::Up) == Screen::List);
   CHECK(navTarget(Screen::Radar, Swipe::Down) == Screen::Settings);
   CHECK(navTarget(Screen::Clock, Swipe::Up) == Screen::Clock);
-  CHECK(navTarget(Screen::Weather, Swipe::Down) == Screen::Weather);
+  CHECK(navTarget(Screen::Weather, Swipe::Down) == Screen::Settings);
+  CHECK(navTarget(Screen::Weather, Swipe::Up) == Screen::Weather);
   CHECK(navTarget(Screen::List, Swipe::Down) == Screen::Radar);
   CHECK(navTarget(Screen::List, Swipe::Left) == Screen::List);
   CHECK(navTarget(Screen::Settings, Swipe::Up) == Screen::Radar);

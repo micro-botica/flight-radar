@@ -25,6 +25,7 @@ void runAircraftTests();  // test_aircraft.cpp
 void runStatusTests();  // test_status.cpp
 void runListTests();  // test_list.cpp
 void runDetailTests();  // test_detail.cpp
+void runSettingsTests();  // test_settings.cpp
 void runProfileTests();  // test_profile.cpp
 void runWebPinTests();  // test_webpin.cpp
 void runDisplayTests();  // test_display.cpp
