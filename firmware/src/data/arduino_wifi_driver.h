@@ -17,9 +17,6 @@ class ArduinoWifiDriver : public WifiDriver {
   void init() override {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);  // WifiManager handles reconnecting
-    // The profiles hold the credentials. Do not let the core write its own
-    // copy to flash each time the chosen access point changes.
-    esp_wifi_set_storage(WIFI_STORAGE_RAM);
     // After WiFi.mode(), which creates the event loop. Once: init() runs
     // again after the setup portal.
     if (!listening_) {
