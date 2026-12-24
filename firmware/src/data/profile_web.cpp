@@ -3,6 +3,7 @@
 #include <ESPmDNS.h>
 
 #include "data/geocoder.h"
+#include "data/profile_core.h"
 
 namespace {
 
@@ -304,7 +305,7 @@ void ProfileWeb::handleSave() {
   long range = server_.arg("range").toInt();
 
   String error;
-  if (name.length() == 0 || name.length() > 24) {
+  if (name.length() == 0 || name.length() > profilecore::kNameMaxBytes) {
     error = "name";
   } else if (!normalisePostcode(server_.arg("postcode"), postcode)) {
     error = "postcode";

@@ -54,6 +54,7 @@ The portal logic (access point name, access point password, QR payload, scan lis
 | List right after "Geen wifi" | On `Geen wifi`, wait until the countdown reaches 0 and tap `Instellen` within a second. Do this three times | The list is never empty. Serial shows `Setup portal: N networks found` and no `Loop: blocked` of several seconds |
 | Step 2 password | Type a password, toggle show | Text and dots toggle |
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
+| Name that exists (#233) | With a profile `Thuis` on the board, tap `Instellen` on `Geen wifi` and save again with the name `Thuis` | The new profile is called `Thuis 2` on the settings screen and on the profile page. The first `Thuis` keeps its name |
 | Survives reboot | Reset the board | It connects without showing the portal |
 | Wrong password | Save a wrong password | After three failed attempts `Geen wifi` appears and `Instellen` opens the setup again (#79). Known gap: saving the same network again adds a second profile, and the old one with the wrong password is still tried first. Fix the password on the profile page (radar.local) instead, or erase the NVS namespace `setup`. |
 
@@ -100,9 +101,13 @@ Not built or run yet: no `pio run` and no board were available. Needs the board,
 | Add | Tap Add profile, fill in, save | Profile appears. A bad postcode, empty name or invalid range shows an error. |
 | Edit | Edit a profile, leave the password empty | Changes are saved and the old password is kept. The password is never shown in the page. |
 | Delete | Tap Delete on an inactive profile, confirm | Confirmation page first. Profile is gone after confirming. |
+| Name that exists (#233) | Add a profile with the name of another one, once with other capitals (`thuis`) | It is saved with a number: `Thuis 2`, then `thuis 3` |
+| Name stays (#233) | Open `Thuis 2`, change only the range and save. Reset the board | Both names are unchanged. Profiles that already had the same name before this version also keep it until you rename one |
 | Active cannot be deleted | Look at the active card, then open `/delete?i=<active index>` by hand | No Delete button. The manual URL redirects with an error and nothing is removed. |
 | New network | Add a profile with the SSID of another network | Wi-Fi manager knows it without a reboot |
 | Persistence | Reset the board | Profiles are still there |
+
+The rule for names that exist (`profilecore::storedName()`), including names of 24 bytes and accented letters, is covered by native tests in `test_profile.cpp`. `ProfileStore` applies it in `add()` and `update()`, so it holds for this page and for the first-time setup.
 
 Since issue #200 every page first asks for the PIN, see the next section.
 
