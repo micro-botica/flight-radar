@@ -527,7 +527,6 @@ The fetch runs in its own FreeRTOS task on core 0, so the UI loop on core 1 does
 | UI stays smooth | Swipe and watch the radar during a fetch | No pause of a second when a fetch runs |
 | No internet | Block internet on the router | See "Error handling for online data (issue #14)" below |
 | Heap over time | Leave it on for an hour and compare `free heap` in the log | Free heap stays about the same |
-| Free heap at 80 km | Set the range to 80 km at a busy hour and watch `free heap` in the `Aircraft:` lines for a few minutes; compare with the value at 40 km | Free heap at 80 km is about the same as at 40 km (the large answer goes to PSRAM) and stays well above 50 kB. No `could not receive the answer` lines. |
 | Other place | Switch to a profile at another place (connect to its network, or change the postcode of the active profile) | The radar empties and the clock shows "Naar radar" right away; within a few seconds the aircraft of the new place appear. No aircraft of the old place show up in between. |
 
 ## Error handling for online data (issue #14)
@@ -563,6 +562,20 @@ The rules (reason, line, countdown, button, failing after 8 s, grey and gone) ar
 | Back online | Put the cable back | At the next attempt (or after "Opnieuw") the notice goes and the aircraft come back in their colors |
 | Too busy | Only if adsb.fi answers 429 (log `Aircraft: HTTP 429`) | "Te druk, opnieuw over 2 min" without a button (or the time from `Retry-After`) |
 | Night | Between 23:00 and 7:00, with night mode on (#23) | Title and triangle in dark yellow, black panel, grey line and button border; grey aircraft in `#4A5462` |
+
+## Free memory (issue #231)
+
+The aircraft lists that are used only when new aircraft arrive or on a tap sit in PSRAM: the newest list, the two lists of the fetch task and the copies of the radar and the detail card (`model/list_memory.h`). In the build the fixed internal memory goes from 136.6 kB to about 100 kB (v0.2.0: 120 kB).
+
+On top of that the list "In de buurt" creates a row on the screen for every aircraft in range, at most 40, also when the list is closed, and keeps those rows. So free heap drops when more aircraft come in range than before since the start, and stays there. A 32-bit build of the screens on a PC with a counter on the memory of LVGL showed about 985 bytes per row: from 20 to 40 aircraft costs 19.7 kB, and opening the list costs nothing. That fits the drop of about 19 kB that the board test of v0.2.0-beta2 measured at 80 km; it was not measured on the board itself. The rows now share their styles and take about 710 bytes, with exactly the same picture in that PC build. Nothing of this has run on the board. The checks belong to T11 (#137).
+
+| Check | How | Expected |
+|---|---|---|
+| Free heap at 80 km | Restart the board at 40 km, note `free heap` and the number of aircraft in the `Aircraft:` lines. Set the range to 80 km at a busy hour, wait a few minutes and go back to 40 km | Free heap drops by about 0.7 kB for each extra aircraft, counted up to 40, and does not come back at 40 km. It stays well above 50 kB, `largest block` stays about the same after the 40th aircraft. No `could not receive the answer` lines |
+| Opening the list | At 80 km with 40 or more aircraft: note `free heap`, open and close the list a few times and wait for the next `Aircraft:` line | Free heap stays about the same |
+| Switching profiles | At 80 km switch profile ten times quickly | Free heap stays well above 50 kB in every `Aircraft:` line, no `Memory allocation failed` |
+| Picture stays in place | Watch the radar with the sweep at 80 km for ten minutes, also at the moment new aircraft arrive (every 10 s) and while switching profiles | The picture never shifts sideways and the sweep does not stutter |
+| No memory messages | Read the serial log from the start | No `Aircraft: no memory` lines |
 
 ## Fetching in the background (issue #190)
 

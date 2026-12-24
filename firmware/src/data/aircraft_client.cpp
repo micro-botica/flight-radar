@@ -5,6 +5,7 @@
 
 #include "data/https_get.h"
 #include "data/weather_core.h"
+#include "model/list_memory.h"
 
 namespace {
 
@@ -28,6 +29,13 @@ bool otherServerReachable() {
 
 void AircraftClient::begin() {
   if (lock_ != nullptr) return;
+  ready_ = allocateList<AircraftList>(1);
+  work_ = allocateList<AircraftList>(1);
+  if (ready_ == nullptr || work_ == nullptr) {
+    // lock_ stays nullptr: every other function then does nothing.
+    Serial.println("Aircraft: no memory for the lists, nothing is fetched");
+    return;
+  }
   lock_ = xSemaphoreCreateMutex();
   // Pinned to core 0, so the UI loop on core 1 keeps running during a fetch.
   xTaskCreatePinnedToCore(taskMain, "aircraft", kTaskStackBytes, this, kTaskPriority, nullptr,
@@ -60,9 +68,9 @@ bool AircraftClient::takeList(AircraftList& out) {
   xSemaphoreTake(lock_, portMAX_DELAY);
   const bool fresh = hasNew_;
   if (fresh) {
-    out.count = ready_.count;
-    out.total = ready_.total;
-    for (size_t i = 0; i < ready_.count; i++) out.items[i] = ready_.items[i];
+    out.count = ready_->count;
+    out.total = ready_->total;
+    for (size_t i = 0; i < ready_->count; i++) out.items[i] = ready_->items[i];
     hasNew_ = false;
   }
   xSemaphoreGive(lock_);
@@ -78,7 +86,10 @@ void AircraftClient::retryNow() {
 
 AircraftClient::Status AircraftClient::status() {
   Status out;
-  if (lock_ == nullptr) return out;
+  if (lock_ == nullptr) {
+    out.state = fetchhealth::State::ServerError;  // "Geen gegevens" on the radar
+    return out;
+  }
   xSemaphoreTake(lock_, portMAX_DELAY);
   out.state = health_.state();
   out.retryInMs = schedule_.retryInMs(millis());
@@ -133,7 +144,7 @@ void AircraftClient::run() {
     const uint32_t start = millis();
     uint32_t retryAfterMs = 0;
     fetchhealth::Quota quota;
-    const State answer = fetch(target, work_, retryAfterMs, quota);
+    const State answer = fetch(target, *work_, retryAfterMs, quota);
     // A good answer that used the last request of the quota still delivers
     // its list, but the next request waits for the quota reset.
     const State scheduled = fetchhealth::afterAnswer(answer, quota);
@@ -153,9 +164,9 @@ void AircraftClient::run() {
           target_.active && aircraftfetch::sameTarget(target_.lat, target_.lon, target_.rangeKm,
                                                       target.lat, target.lon, target.rangeKm);
       if (current) {
-        ready_.count = work_.count;
-        ready_.total = work_.total;
-        for (size_t i = 0; i < work_.count; i++) ready_.items[i] = work_.items[i];
+        ready_->count = work_->count;
+        ready_->total = work_->total;
+        for (size_t i = 0; i < work_->count; i++) ready_->items[i] = work_->items[i];
         hasNew_ = true;
       }
       const bool changed = health_.set(scheduled, millis(), true);
@@ -167,7 +178,7 @@ void AircraftClient::run() {
       }
       Serial.printf("Aircraft: %u in %d km (%u in the answer), %lu ms, free heap %u, "
                     "largest block %u\n",
-                    (unsigned)work_.count, target.rangeKm, (unsigned)work_.total,
+                    (unsigned)work_->count, target.rangeKm, (unsigned)work_->total,
                     (unsigned long)(millis() - start), (unsigned)ESP.getFreeHeap(),
                     (unsigned)ESP.getMaxAllocHeap());
     } else {
