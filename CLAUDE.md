@@ -59,4 +59,6 @@ Claude has no memory between runs. Only what is in the repository or in an issue
 ## Releases
 
 - `main` is always the next release. A release in testing has a branch `release/vX.Y`, such as `release/v0.1`. Only fixes for that release go there, through a pull request with that branch as base, and each fix is merged back into `main` (as in #210). The build and native tests also run for those pull requests (`.github/workflows/build.yml`).
+- The milestone of an issue says in which release it goes: see "Roadmap" in README.md. Work on issues of the next release first. Give a new issue the milestone of the release it belongs to, and ask Mick or Maarten when that is not clear. Board test tasks (`Tnn`) get no milestone; list them in the release issue instead.
+- Before a release, go through its release issue (title `Release vX.Y.Z`): the checklist and the board tests in it must be done, or moved to a later release by Mick or Maarten.
 - A release tag must be on `main` or on a `release/*` branch. `.github/workflows/release.yml` refuses other tags.
