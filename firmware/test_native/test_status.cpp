@@ -42,6 +42,28 @@ static void testSetupWins() {
   CHECK(t.update(in, 100).kind == StatusKind::Setup);
 }
 
+static void testSetupStartsOver() {
+  puts("after setup from no Wi-Fi it shows connecting again, without the old network");
+  StatusTracker t;
+  uint32_t now = 0;
+  t.update(wifiIn(WifiState::Connecting, "Oud netwerk"), now);
+  for (int i = 0; i < StatusTracker::kMaxAttempts; i++) failOnce(t, now);
+  StatusInput setup = wifiIn(WifiState::NoNetwork);
+  CHECK(t.update(setup, now).kind == StatusKind::NoWifi);
+  setup.setupActive = true;
+  CHECK(t.update(setup, now + 100).kind == StatusKind::Setup);
+  // Setup saved: the Wi-Fi manager starts scanning with the new network.
+  StatusView v = t.update(wifiIn(WifiState::Scanning), now + 60000);
+  CHECK(v.kind == StatusKind::Connecting);
+  CHECK(v.attempt == 1);
+  CHECK(statuslogic::connectingNetwork(v) == "Zoeken naar je netwerk");
+  v = t.update(wifiIn(WifiState::Connecting, "Thuisnetwerk"), now + 61000);
+  CHECK(v.kind == StatusKind::Connecting);
+  CHECK(statuslogic::connectingNetwork(v) == "Thuisnetwerk");
+  CHECK(t.update(wifiIn(WifiState::Connected, "Thuisnetwerk"), now + 62000).kind ==
+        StatusKind::None);
+}
+
 static void testConnectingAtStart() {
   puts("connecting shows at once at start, with the network and attempt");
   StatusTracker t;
@@ -178,6 +200,7 @@ static void testRemembersLastConnectedTime() {
 void runStatusTests() {
   testNothingBeforeBeginOrWhenConnected();
   testSetupWins();
+  testSetupStartsOver();
   testConnectingAtStart();
   testNoWifiAfterThreeFailures();
   testRetryStartsCountingAgain();

@@ -74,7 +74,7 @@ Which screen shows when (setup, `Verbinden met wifi`, `Geen wifi`), the 10 s gra
 | No flashing between screens | Keep the router off and watch `Geen wifi` for a few minutes | It stays on `Geen wifi`; during an attempt the text reads `Bezig met een nieuwe poging.` |
 | Back by itself | Switch the router on again while `Geen wifi` shows | The screen disappears by itself within the next attempt (at most 60 s) |
 | Opnieuw | Tap `Opnieuw` on `Geen wifi` | `Verbinden met wifi` with `Poging 1 van 3` right away, serial shows `WiFi: retry requested` |
-| Instellen | Tap `Instellen` on `Geen wifi` | The setup QR code appears and access point `Radar-XXXX` starts. The network list on the phone is not empty (a background scan of the Wi-Fi manager may still be running at that moment). After saving on the phone the board connects to the new network. |
+| Instellen | Tap `Instellen` on `Geen wifi` | The setup QR code appears and access point `Radar-XXXX` starts. The network list on the phone is not empty (a background scan of the Wi-Fi manager may still be running at that moment). After saving on the phone `Verbinden met wifi` shows with `Poging 1 van 3` (not `Geen wifi` with the old network), then the board connects to the new network. |
 | Touch targets | Tap the two buttons near their edges | Both react, 140 x 48 px each |
 
 Known gap: once `Instellen` is open there is no way back to `Geen wifi` without finishing the setup or a reset.
