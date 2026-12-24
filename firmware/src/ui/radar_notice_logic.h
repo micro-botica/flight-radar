@@ -54,12 +54,11 @@ constexpr bool radarShowsNoData(bool failing, int shownCount) {
   return failing && shownCount == 0;
 }
 
-// 7f timing. The radar waits kRadarSearchDelayMs before "Vliegtuigen zoeken"
-// appears, so it does not flash when the data comes almost at once. Once it
-// shows, it stays at least kRadarSearchMinMs; aircraft that arrive meanwhile
-// wait until then. After kRadarSearchSlowMs without data the second line says
-// it takes longer than normal.
-constexpr uint32_t kRadarSearchDelayMs = 800;
+// 7f timing. "Vliegtuigen zoeken" appears at once when the radar has no data:
+// a fetch takes more than a second, so waiting first only showed an empty
+// radar. It stays at least kRadarSearchMinMs, so it does not flash; aircraft
+// that arrive meanwhile wait until then. After kRadarSearchSlowMs without data
+// the second line says it takes longer than normal.
 constexpr uint32_t kRadarSearchMinMs = 1000;
 constexpr uint32_t kRadarSearchSlowMs = 4000;  // Style guide v6 (was 8 s)
 
@@ -86,7 +85,7 @@ class RadarSearch {
         waiting_ = true;
         sinceMs_ = nowMs;
       }
-      if (!shown_ && nowMs - sinceMs_ >= kRadarSearchDelayMs) {
+      if (!shown_) {
         shown_ = true;
         shownAtMs_ = nowMs;
       }

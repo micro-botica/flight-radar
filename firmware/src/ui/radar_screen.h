@@ -60,7 +60,7 @@ void radarSetAircraft(const Aircraft* list, int count);
 // also empty the list with radarSetAircraft()) and to true when a new list
 // arrives. Which notice shows under the home point follows from this (style
 // guide v5, "Meldingen op de radar", rules in radar_notice_logic.h):
-//   - no data and no aircraft: after 0.8 s "Vliegtuigen zoeken" (7f), which
+//   - no data and no aircraft: "Vliegtuigen zoeken" (7f) at once, which
 //     then stays at least 1 s; aircraft that arrive meanwhile wait for it
 //   - data but no aircraft in range: "Geen vliegtuigen in bereik" (7d) with
 //     the range and a "Bereik vergroten" button
