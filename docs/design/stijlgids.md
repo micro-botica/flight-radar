@@ -1,8 +1,26 @@
 # Stijlgids Modern (Flight Radar display)
 
-Versie 4, 23 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
+Versie 6, 24 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
 
-## Wat is er veranderd sinds versie 3
+## Wat is er veranderd sinds versie 5
+
+- Nieuwe pogingen: 10 s, 30 s, 60 s en dan steeds 2 min (was 30 s, 60 s, 2 min). Begint opnieuw bij 10 s zodra het ophalen gelukt is.
+- "Geen antwoord" geldt ook bij een foutcode of een onleesbaar antwoord. De foutcode voor te veel aanvragen (429) hoort bij "Te druk".
+- De grenzen van 30 s (grijs) en 60 s (weg) blijven. Ze passen bij elke 10 s ophalen. Wordt dat ooit minder dan eens per 15 s, maak ze dan 2 en 4 keer die tussentijd.
+- De zin over de titel van 7d in 19 px vervalt. De titel is bij alle meldingen 20 px.
+- Limiet zonder antwoord: 8 s in plaats van 20 s, voor de hele poging samen (verbinden, beveiligde verbinding en antwoord). Kan een poging niet op tijd worden afgebroken, dan toont het scherm na 8 s toch 7g.
+- 7f: "Dit duurt langer dan normaal" verschijnt na 4 s in plaats van 8 s.
+- 7f: verschijnt meteen, zonder eerst 0,8 s te wachten (bordtest van 24 december 2026: ophalen duurt altijd langer dan 1 s, dus de radar was onnodig leeg).
+
+## Wat is er veranderd in versie 5 (ten opzichte van versie 4)
+
+- Nieuwe sectie "Meldingen op de radar" met teksten, maten, kleuren en regels voor 7d, 7f en 7g samen.
+- Nieuwe melding 7f "Vliegtuigen zoeken" en nieuwe melding 7g "Geen gegevens", allebei met een nachtversie.
+- Nieuwe regel voor vliegtuigen zonder nieuwe gegevens: na 30 s grijs, na 60 s weg.
+- Het aantal linksboven toont geen getal zolang het onbekend is.
+- Voor 7d zijn nu ook de posities en nachtkleuren vastgelegd. Het ontwerp van 7d is niet veranderd.
+
+## Wat is er veranderd in versie 4 (ten opzichte van versie 3)
 
 - Nieuwe sectie "Opstartanimatie": twee animaties (Thuiskomen en Gevonden) met tijdlijn, nachtversie en overgangen naar Verbinden en QR-code.
 - Nieuwe instelling op de telefoon: Thuiskomen, Gevonden, Willekeurig of Uit, plus een naam die in beeld komt.
@@ -137,6 +155,99 @@ De labels staan onder elkaar op de noordas, onder de N en de noordpijl. Elk labe
 - Nachtmodus: alleen "20" (y = 154) en "40 km" (y = 64), tekst `#6E7785`, vakje `#000000`.
 - Scherm "Locatie geschat": alleen "20" en "30", want de pil "Locatie geschat" staat op de plek van "40 km".
 - Een vliegtuig wordt boven het ringlabel getekend en mag het tijdelijk deels bedekken. Een callsign mag niet over een ringlabel vallen.
+
+## Meldingen op de radar
+
+Drie meldingen onder het thuispunt. Ze staan op dezelfde plek en wisselen elkaar af: 7d "Geen vliegtuigen in bereik", 7f "Vliegtuigen zoeken" en 7g "Geen gegevens". De radar blijft zichtbaar en de sweep draait door.
+
+### Wanneer welke melding
+
+| Melding | Verschijnt | Verdwijnt |
+|---|---|---|
+| 7f Vliegtuigen zoeken | Er zijn nog geen gegevens: na het opstarten, na een andere locatie of ander bereik, of zolang de postcode wordt opgezocht. Meteen, zonder wachttijd | Zodra er gegevens zijn, maar minstens 1 s na het verschijnen |
+| 7d Geen vliegtuigen in bereik | Ophalen gelukt, maar er vliegt niets binnen het bereik | Zodra er een vliegtuig in bereik is |
+| 7g Geen gegevens | Ophalen mislukt of 8 s geen antwoord (de hele poging samen: verbinden, beveiligde verbinding en antwoord; ook als de poging niet op tijd kan worden afgebroken), en er staan geen vliegtuigen (meer) op de radar | Zodra ophalen weer lukt |
+
+- Nooit meer dan één melding tegelijk. Volgorde: geen wifi (7c, eigen scherm), dan 7g, 7f, "Postcode niet gevonden" (het vlak van 7e) en als laatste 7d. De pil "Locatie geschat" bovenaan is een label en mag blijven staan.
+- Opflitsen voorkomen: 7f blijft minstens 1 s staan. Komen de gegevens eerder, dan wachten de vliegtuigen tot die 1 s voorbij is.
+- Andere locatie of ander bereik: de oude vliegtuigen verdwijnen meteen en 7f begint opnieuw.
+
+### Vliegtuigen zonder nieuwe gegevens
+
+| Tijd sinds de laatste gegevens | Wat je ziet |
+|---|---|
+| 0 tot 30 s | Alles blijft zoals het is |
+| 30 tot 60 s | Vliegtuigen, callsigns en het aantal worden Gedempt (nacht: `#4A5462`) |
+| Na 60 s | Vliegtuigen verdwijnen en 7g verschijnt |
+
+Een verkeersvliegtuig legt in 30 s ongeveer 7 km af, dat is 30 px bij een bereik van 40 km. De grenzen passen bij elke 10 s ophalen. Haalt de firmware ooit minder dan eens per 15 s gegevens op, maak de grenzen dan 2 en 4 keer die tussentijd.
+
+### Nieuwe pogingen
+
+- Wachttijd: 10 s, dan 30 s, dan 60 s, daarna steeds 2 min. Begint opnieuw bij 10 s zodra het ophalen gelukt is.
+- "Geen antwoord" geldt ook bij een foutcode of een onleesbaar antwoord. De foutcode voor te veel aanvragen (429) hoort bij "Te druk".
+- Bij te veel aanvragen: de wachttijd die de dienst opgeeft. Geeft hij niets op, dan 2 min.
+- Tijdens een poging blijft 7g staan. Hij wisselt niet naar 7f.
+
+### Teksten
+
+| Melding | Titel | Tweede regel | Knop |
+|---|---|---|---|
+| 7d | Geen vliegtuigen in bereik | Binnen 40 km is het stil | Bereik vergroten |
+| 7f, postcode | Vliegtuigen zoeken | Postcode opzoeken | geen |
+| 7f, gegevens | Vliegtuigen zoeken | Binnen 40 km | geen |
+| 7f, na 4 s | Vliegtuigen zoeken | Dit duurt langer dan normaal | geen |
+| 7g, wifi maar geen internet | Geen gegevens | Geen internet, opnieuw over 30 s | Opnieuw |
+| 7g, dienst niet bereikbaar, foutcode of onleesbaar antwoord | Geen gegevens | Geen antwoord, opnieuw over 2 min | Opnieuw |
+| 7g, te veel aanvragen | Geen gegevens | Te druk, opnieuw over 2 min | geen, want extra vragen maakt het erger |
+| 7g, tijdens een poging | Geen gegevens | Bezig met nieuwe poging | Opnieuw, uitgeschakeld |
+
+- "40 km" is het gekozen bereik.
+- Wachttijd onder 1 min: aftellen per seconde ("30 s"). Vanaf 1 min: hele minuten, naar boven afgerond ("2 min").
+- De tweede regel past altijd op één regel en is hooguit 280 px breed.
+
+### Maten en posities
+
+Posities zijn het midden van het onderdeel ten opzichte van het midden van het scherm (`LV_ALIGN_CENTER`). Positief is naar rechts en omlaag.
+
+| Onderdeel | x | y | Maat en stijl |
+|---|---|---|---|
+| Vlak achter de melding | 0 | 105 | 280 x 122 px, radius 24, achtergrondkleur, volle dekking |
+| Titel | 0 | 66 | Inter 600 20 px, gecentreerd |
+| Titel van 7g | 15 | 66 | Inter 600 20 px |
+| Waarschuwingsdriehoek van 7g | -79 | 66 | 22 px, lijn 2 px, 8 px links van de titel |
+| Tweede regel | 0 | 91 | Inter 600 15 px, gecentreerd |
+| Knop | 0 | 136 | 48 px hoog, radius 24, rand 2 px, Inter 600 16 px. Breedte: 7d 176 px, 7g 130 px |
+| Lijn van 7f | 0 | 136 | 156 x 2 px |
+| Vliegtuigje van 7f | -78 tot 74 | 136 | Radaricoon, 22 px, koers 90° |
+
+Tekenvolgorde: het vlak ligt boven de ringen en de sweep. De melding ligt daar weer boven.
+
+### Animatie van 7f
+
+- Het vliegtuigje schuift in 20 posities van links naar rechts, 8 px per stap. Daarna is het 2 stappen weg en begint het opnieuw.
+- Dag: een stap per 125 ms, een rondje duurt 2,75 s. Nacht: een stap per 250 ms, een rondje duurt 5,5 s.
+- Staart: 4 stukjes van 8 x 2 px achter het vliegtuigje. Het eerste begint 12 px links van het midden van het vliegtuigje. Stukjes buiten de lijn vallen weg.
+- Per stap verandert een strook van ongeveer 60 x 22 px.
+
+### Kleuren
+
+| Onderdeel | Dag | Nacht |
+|---|---|---|
+| Vlak | Achtergrond `#0A0E13` | `#000000` |
+| Titel 7d en 7f | Wit `#FFFFFF` | `#8E97A3` |
+| Titel en driehoek 7g | Let op `#FFC94A` | `#8A7436` |
+| Tweede regel | Gedempt `#7C8B9C` | `#6E7785` |
+| Knop: vlak, rand, tekst | `#121922`, `#2E3B4A`, `#E8EEF5` | `#000000`, `#4A5462`, `#8E97A3` |
+| Knop uitgeschakeld: tekst | `#7C8B9C` | `#4A5462` |
+| Lijn van 7f | `#1F2A36` | `#1F262E` |
+| Vliegtuigje van 7f | `#E8EEF5` | `#8E97A3` |
+| Staart, van voor naar achter | `#4CC9F0`, `#3C9AB9`, `#2B6C82`, `#1A3D4A` | `#6E7785`, `#525964`, `#373C42`, `#1C1E21` |
+
+### Aantal vliegtuigen linksboven
+
+- Onbekend (tijdens 7f en 7g): alleen het icoon van 16 px in Gedempt, gecentreerd in het vak, zonder getal. Een 0 betekent echt dat er niets vliegt.
+- In de nacht staat daar altijd het maantje. Er verandert dan niets.
 
 ## Paginabolletjes
 

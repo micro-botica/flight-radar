@@ -28,6 +28,9 @@ class ProfileStore {
   const Profile* active() const;
   int activeIndex() const { return active_; }
 
+  // Two profiles never get the same name through add() and update(): a name
+  // that is taken gets a number, "Thuis 2" (profilecore::storedName()).
+
   // Add a profile. Returns its index, or -1 when full or invalid.
   int add(const Profile& profile);
   // Replace a profile. Returns false for a bad index or invalid profile.
@@ -49,11 +52,14 @@ class ProfileStore {
 
  private:
   bool valid(const Profile& profile) const;
+  // The profile with the name it gets in the list, self as in storedName().
+  Profile withStoredName(const Profile& profile, int self) const;
   void save();
   void setActiveInternal(int index);
 
   std::vector<Profile> profiles_;
   int active_ = -1;
+  int storedActive_ = -1;  // active index as it is in flash now
   String lastSsid_;
   ChangeCallback callback_;
 };

@@ -27,7 +27,7 @@ from pathlib import Path
 
 # The fields aircraft_parser.cpp reads (kFields there).
 FIELDS = [
-    "hex", "flight", "r", "t", "ownOp", "alt_baro", "baro_rate", "geom_rate",
+    "hex", "flight", "r", "t", "desc", "ownOp", "alt_baro", "baro_rate", "geom_rate",
     "gs", "track", "true_heading", "lat", "lon",
 ]
 

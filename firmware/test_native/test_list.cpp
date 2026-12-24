@@ -153,10 +153,27 @@ static void testListArc() {
   CHECK(kListArcRadius + kListArcWidth / 2 <= 240 - 10);
 }
 
+// "In de buurt 0" only when really nothing flies, not while the data is
+// missing or fetching fails (#14).
+static void testListUnknown() {
+  CHECK(listCountKnown(true, 0, false));    // Data arrived, nothing flies
+  CHECK(listCountKnown(true, 12, false));
+  CHECK(!listCountKnown(false, 0, false));  // Before the first data
+  CHECK(!listCountKnown(false, 0, true));   // "Geen gegevens", list cleared
+  CHECK(!listCountKnown(true, 0, true));    // "Geen gegevens" after an empty list
+  CHECK(listCountKnown(true, 12, true));    // Fetching fails, aircraft still listed
+
+  CHECK(listEmptyText(false, false) == nullptr);
+  CHECK(strcmp(listEmptyText(true, false), "Geen vliegtuigen in de buurt") == 0);
+  CHECK(strcmp(listEmptyText(false, true), "Geen gegevens") == 0);
+  CHECK(strcmp(listEmptyText(true, true), "Geen gegevens") == 0);
+}
+
 void runListTests() {
   testListLayout();
   testListCollect();
   testListFormat();
   testListRow();
   testListArc();
+  testListUnknown();
 }

@@ -49,6 +49,22 @@ inline int listCollect(const Aircraft* list, int count, int rangeKm, int* out, i
   return total;
 }
 
+// Whether the number next to the title is known. During "Geen gegevens"
+// (`failing`: fetching fails) and before the first list, an empty list says
+// nothing about the sky: then no number shows, because a 0 means that really
+// nothing flies (style guide, "Aantal vliegtuigen linksboven"). Aircraft that
+// are still listed while fetching fails are counted, as on the radar.
+constexpr bool listCountKnown(bool hasData, int total, bool failing) {
+  return total > 0 || (hasData && !failing);
+}
+
+// The line in an empty list. nullptr while the first data is still on its way.
+constexpr const char* listEmptyText(bool hasData, bool failing) {
+  return failing   ? "Geen gegevens"
+         : hasData ? "Geen vliegtuigen in de buurt"
+                   : nullptr;
+}
+
 // Altitude as in the design: rounded to 100 m with a Dutch thousands point,
 // for example "1.600 m" or "800 m". Below zero (pressure altitude near
 // Schiphol can be) reads "0 m".

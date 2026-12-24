@@ -21,6 +21,7 @@ using ui::setText;
 struct IconState {
   int headingDeg;
   int band;
+  bool stale;
 };
 
 // Data, kept also before the screen exists.
@@ -28,10 +29,13 @@ Aircraft rowData[kListMaxRows] = {};
 int rowCount = 0;
 int totalCount = 0;
 bool hasData = false;  // Like the radar: no "nothing here" before the first list
+bool failing = false;  // Fetching fails: an empty list means "unknown"
+bool stale = false;    // Icons, callsigns and count in Gedempt
 ListSelectFn selectFn = nullptr;
 
 // Objects. Rows are created when first needed and then reused.
 lv_obj_t* view = nullptr;  // Scrolling area with the rows
+lv_obj_t* countBadge = nullptr;  // Hidden while the count is unknown
 lv_obj_t* countLabel = nullptr;
 lv_obj_t* emptyLabel = nullptr;
 lv_obj_t* arcObj = nullptr;
@@ -80,7 +84,7 @@ void onDrawIcon(lv_event_t* e) {
   lv_obj_get_coords(obj, &a);
   iconDrawAircraft(lv_event_get_draw_ctx(e), (a.x1 + a.x2 + 1) / 2, (a.y1 + a.y2 + 1) / 2,
                    theme::kListIconSize, static_cast<float>(s.headingDeg),
-                   theme::color(theme::kAltitudeDay[s.band]));
+                   theme::color(s.stale ? theme::kMuted : theme::kAltitudeDay[s.band]));
 }
 
 // Scroll bar: the track in Lijn and the thumb in Accent, around the screen
@@ -142,19 +146,79 @@ lv_obj_t* createLabel(lv_obj_t* parent, const lv_font_t* font, uint32_t rgb) {
   return label;
 }
 
+// The look of the parts of a row, shared by all rows. Styles set on the objects
+// themselves would take almost 0.3 kB of internal memory for every row, and the
+// rows are never deleted (#231).
+struct RowStyles {
+  lv_style_t row;
+  lv_style_t rowPressed;
+  lv_style_t circle;
+  lv_style_t callsign;
+  lv_style_t detail;
+  lv_style_t distance;
+};
+
+void initLabelStyle(lv_style_t* style, const lv_font_t* font, uint32_t rgb, int x, int y) {
+  lv_style_init(style);
+  lv_style_set_text_font(style, font);
+  lv_style_set_text_color(style, theme::color(rgb));
+  lv_style_set_x(style, static_cast<lv_coord_t>(x));
+  lv_style_set_y(style, static_cast<lv_coord_t>(y));
+}
+
+RowStyles& rowStyles() {
+  static RowStyles s;
+  static bool ready = false;
+  if (ready) return s;
+  ready = true;
+
+  lv_style_init(&s.row);
+  lv_style_set_width(&s.row, kListRowWidth);
+  lv_style_set_height(&s.row, kListRowHeight);
+  lv_style_set_border_side(&s.row, LV_BORDER_SIDE_TOP);
+  lv_style_set_border_width(&s.row, 1);
+  lv_style_set_border_color(&s.row, theme::color(theme::kSurface2));
+
+  lv_style_init(&s.rowPressed);
+  lv_style_set_bg_color(&s.rowPressed, theme::color(theme::kSurface));
+  lv_style_set_bg_opa(&s.rowPressed, LV_OPA_COVER);
+
+  lv_style_init(&s.circle);
+  lv_style_set_width(&s.circle, theme::kListIconCircle);
+  lv_style_set_height(&s.circle, theme::kListIconCircle);
+  lv_style_set_x(&s.circle, theme::kListIconCircleX);
+  lv_style_set_y(&s.circle, (kListRowHeight - theme::kListIconCircle) / 2);
+  lv_style_set_radius(&s.circle, LV_RADIUS_CIRCLE);
+  lv_style_set_bg_color(&s.circle, theme::color(theme::kSurface));
+  lv_style_set_bg_opa(&s.circle, LV_OPA_COVER);
+
+  initLabelStyle(&s.callsign, theme::kFontCallsign, theme::kText, theme::kListTextX,
+                 theme::kListCallsignY);
+  initLabelStyle(&s.detail, theme::kFontSmall, theme::kMuted, theme::kListTextX,
+                 theme::kListDetailY);
+  initLabelStyle(&s.distance, theme::kFontDistance, theme::kText, -theme::kListDistancePadRight,
+                 0);
+  lv_style_set_align(&s.distance, LV_ALIGN_RIGHT_MID);
+  return s;
+}
+
+lv_obj_t* createRowLabel(lv_obj_t* row, lv_style_t* style) {
+  lv_obj_t* label = lv_label_create(row);
+  lv_obj_add_style(label, style, 0);
+  lv_label_set_text(label, "");
+  return label;
+}
+
 // One row: divider on top, icon circle, callsign with the detail line below
 // it, and the distance on the right. Only the row itself is clickable; drags
 // scroll the list and swipes bubble up to the screen.
 void createRow(int i) {
+  RowStyles& styles = rowStyles();
   lv_obj_t* row = lv_obj_create(view);
   lv_obj_remove_style_all(row);
-  lv_obj_set_size(row, kListRowWidth, kListRowHeight);
-  lv_obj_set_pos(row, 0, i * kListRowHeight);
-  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
-  lv_obj_set_style_border_width(row, 1, 0);
-  lv_obj_set_style_border_color(row, theme::color(theme::kSurface2), 0);
-  lv_obj_set_style_bg_color(row, theme::color(theme::kSurface), LV_STATE_PRESSED);
-  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_add_style(row, &styles.row, 0);
+  lv_obj_add_style(row, &styles.rowPressed, LV_STATE_PRESSED);
+  lv_obj_set_y(row, i * kListRowHeight);
   lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_user_data(row, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
@@ -162,31 +226,22 @@ void createRow(int i) {
 
   lv_obj_t* circle = lv_obj_create(row);
   lv_obj_remove_style_all(circle);
-  lv_obj_set_size(circle, theme::kListIconCircle, theme::kListIconCircle);
-  lv_obj_set_pos(circle, theme::kListIconCircleX, (kListRowHeight - theme::kListIconCircle) / 2);
-  lv_obj_set_style_radius(circle, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(circle, theme::color(theme::kSurface), 0);
-  lv_obj_set_style_bg_opa(circle, LV_OPA_COVER, 0);
+  lv_obj_add_style(circle, &styles.circle, 0);
   lv_obj_clear_flag(circle, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(circle, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_user_data(circle, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
   lv_obj_add_event_cb(circle, onDrawIcon, LV_EVENT_DRAW_MAIN_END, nullptr);
 
-  lv_obj_t* callsign = createLabel(row, theme::kFontCallsign, theme::kText);
-  lv_obj_set_pos(callsign, theme::kListTextX, theme::kListCallsignY);
-
-  lv_obj_t* detail = createLabel(row, theme::kFontSmall, theme::kMuted);
-  lv_obj_set_pos(detail, theme::kListTextX, theme::kListDetailY);
-
-  lv_obj_t* distance = createLabel(row, theme::kFontDistance, theme::kText);
-  lv_obj_align(distance, LV_ALIGN_RIGHT_MID, -theme::kListDistancePadRight, 0);
+  lv_obj_t* callsign = createRowLabel(row, &styles.callsign);
+  lv_obj_t* detail = createRowLabel(row, &styles.detail);
+  lv_obj_t* distance = createRowLabel(row, &styles.distance);
 
   rows[i] = row;
   circles[i] = circle;
   callsigns[i] = callsign;
   details[i] = detail;
   distances[i] = distance;
-  iconStates[i] = {-1, -1};  // Forces the first draw
+  iconStates[i] = {-1, -1, false};  // Forces the first draw
 }
 
 // Puts the stored data on the screen, touching only what changed.
@@ -195,7 +250,11 @@ void refresh() {
   char count[8];
   snprintf(count, sizeof(count), "%d", totalCount);
   setText(countLabel, count);
-  setHidden(emptyLabel, rowCount > 0 || !hasData);
+  ui::setTextColor(countLabel, theme::color(stale ? theme::kMuted : theme::kText2));
+  setHidden(countBadge, !listCountKnown(hasData, totalCount, failing));
+  const char* emptyText = listEmptyText(hasData, failing);
+  if (emptyText != nullptr) setText(emptyLabel, emptyText);
+  setHidden(emptyLabel, rowCount > 0 || emptyText == nullptr);
 
   for (int i = 0; i < kListMaxRows; i++) {
     if (i >= rowCount) {
@@ -208,12 +267,14 @@ void refresh() {
     ListRow r;
     listRowFor(rowData[i], r);
     setText(callsigns[i], r.callsign);
+    ui::setTextColor(callsigns[i], theme::color(stale ? theme::kMuted : theme::kText));
     setText(details[i], r.detail);
     setText(distances[i], r.distance);
     IconState& s = iconStates[i];
-    if (s.headingDeg != r.headingDeg || s.band != r.band) {
+    if (s.headingDeg != r.headingDeg || s.band != r.band || s.stale != stale) {
       s.headingDeg = r.headingDeg;
       s.band = r.band;
+      s.stale = stale;
       lv_obj_invalidate(circles[i]);
     }
   }
@@ -258,6 +319,7 @@ void listScreenCreate(lv_obj_t* screen) {
   lv_label_set_text(title, "In de buurt");
 
   lv_obj_t* badge = lv_obj_create(titleRow);
+  countBadge = badge;
   lv_obj_remove_style_all(badge);
   lv_obj_set_size(badge, LV_SIZE_CONTENT, theme::kListTitleHeight);
   lv_obj_set_style_min_width(badge, theme::kListTitleHeight, 0);
@@ -283,7 +345,6 @@ void listScreenCreate(lv_obj_t* screen) {
   lv_obj_add_event_cb(view, onScroll, LV_EVENT_SCROLL, nullptr);
 
   emptyLabel = createLabel(view, theme::kFontSmall, theme::kMuted);
-  lv_label_set_text(emptyLabel, "Geen vliegtuigen in de buurt");
   lv_obj_align(emptyLabel, LV_ALIGN_TOP_MID, 0, kListRowHeight);
 
   // Scroll bar arc. Covers only the right edge and is not clickable, so
@@ -310,6 +371,27 @@ void listScreenSetAircraft(const Aircraft* list, int count, int rangeKm) {
   rowCount = totalCount < kListMaxRows ? totalCount : kListMaxRows;
   hasData = true;
   for (int i = 0; i < rowCount; i++) rowData[i] = list[idx[i]];
+  refresh();
+}
+
+void listScreenClear() {
+  rowCount = 0;
+  totalCount = 0;
+  hasData = false;
+  refresh();
+}
+
+void listScreenSetNoData(bool value) {
+  if (value == failing) return;  // Called every loop by the firmware
+  failing = value;
+  // An old empty list says nothing anymore: wait for a new one.
+  if (failing && totalCount == 0) hasData = false;
+  refresh();
+}
+
+void listScreenSetStale(bool value) {
+  if (value == stale) return;  // Called every loop by the firmware
+  stale = value;
   refresh();
 }
 

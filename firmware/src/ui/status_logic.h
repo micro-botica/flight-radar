@@ -60,6 +60,10 @@ class StatusTracker {
     view.ssid = ssid_;
     view.lastConnectedMinute = lastConnectedMinute_;
     if (in.setupActive) {
+      // The setup may choose another network: afterwards it starts over with
+      // "Verbinden met wifi", not with "Geen wifi" about the old network.
+      retry();
+      ssid_.clear();
       view.kind = StatusKind::Setup;
       return view;
     }

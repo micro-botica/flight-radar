@@ -2,6 +2,8 @@
 
 #include <Preferences.h>
 
+#include "profile_core.h"
+
 namespace {
 constexpr const char* kNamespace = "profiles";
 
@@ -34,6 +36,8 @@ void ProfileStore::begin() {
   }
   int active = prefs.getChar("active", 0);
   prefs.end();
+  // Without a stored count there is no stored index either.
+  storedActive_ = count > 0 ? active : -1;
   active_ = profiles_.empty() ? -1 : (active < (int)profiles_.size() ? active : 0);
   Serial.printf("Profiles: %u loaded, active %d\n", (unsigned)profiles_.size(),
                 active_);
@@ -56,6 +60,7 @@ void ProfileStore::save() {
     prefs.putUChar(key("r", i).c_str(), p.rangeKm);
   }
   prefs.end();
+  storedActive_ = active_;
 }
 
 const Profile* ProfileStore::active() const {
@@ -64,15 +69,30 @@ const Profile* ProfileStore::active() const {
 }
 
 void ProfileStore::setActiveInternal(int index) {
-  bool changed = index != active_;
+  // Wi-Fi reconnects call this with the profile that is already active, so
+  // only write flash when the stored index really changes.
+  const profilecore::ActiveChange change =
+      profilecore::activeChange(storedActive_, active_, index);
   active_ = index;
-  save();
-  if (changed && callback_ && active()) callback_(active_, *active());
+  if (change.save) {
+    save();
+    Serial.printf("Profiles: saved, active %d\n", active_);
+  }
+  if (change.notify && callback_ && active()) callback_(active_, *active());
+}
+
+Profile ProfileStore::withStoredName(const Profile& profile, int self) const {
+  std::vector<std::string> names;
+  for (const Profile& p : profiles_) names.push_back(p.name.c_str());
+  Profile out = profile;
+  out.name = profilecore::storedName(profile.name.c_str(), names, self).c_str();
+  return out;
 }
 
 int ProfileStore::add(const Profile& profile) {
-  if (!valid(profile) || profiles_.size() >= PROFILE_MAX_COUNT) return -1;
-  profiles_.push_back(profile);
+  const Profile named = withStoredName(profile, -1);
+  if (!valid(named) || profiles_.size() >= PROFILE_MAX_COUNT) return -1;
+  profiles_.push_back(named);
   int index = (int)profiles_.size() - 1;
   if (active_ < 0) {
     setActiveInternal(index);
@@ -83,8 +103,10 @@ int ProfileStore::add(const Profile& profile) {
 }
 
 bool ProfileStore::update(size_t index, const Profile& profile) {
-  if (index >= profiles_.size() || !valid(profile)) return false;
-  profiles_[index] = profile;
+  if (index >= profiles_.size()) return false;
+  const Profile named = withStoredName(profile, (int)index);
+  if (!valid(named)) return false;
+  profiles_[index] = named;
   save();
   // The active profile may have moved or changed range: tell the listeners.
   if ((int)index == active_ && callback_) callback_(active_, profiles_[index]);

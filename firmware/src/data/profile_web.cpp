@@ -3,6 +3,8 @@
 #include <ESPmDNS.h>
 
 #include "data/geocoder.h"
+#include "data/postcode.h"
+#include "data/profile_core.h"
 
 String webEscape(const String& in) {
   String out;
@@ -25,21 +27,10 @@ namespace {
 
 String esc(const String& in) { return webEscape(in); }
 
-// Dutch postcode: 4 digits and 2 letters, with an optional space.
-// Normalised to "1234 AB".
+// Normalised to "1234 AB". False when it is not a Dutch postcode.
 bool normalisePostcode(const String& in, String& out) {
-  String s;
-  for (size_t i = 0; i < in.length(); i++) {
-    if (in[i] != ' ') s += (char)toupper(in[i]);
-  }
-  if (s.length() != 6) return false;
-  for (int i = 0; i < 4; i++) {
-    if (!isDigit(s[i])) return false;
-  }
-  if (s[0] == '0') return false;
-  if (!isAlpha(s[4]) || !isAlpha(s[5])) return false;
-  out = s.substring(0, 4) + " " + s.substring(4);
-  return true;
+  out = postcode::normalize(in.c_str()).c_str();
+  return out.length() > 0;
 }
 
 const char kStyle[] =
@@ -67,18 +58,29 @@ const char kStyle[] =
 }  // namespace
 
 void ProfileWeb::start() {
+  // Starting mDNS runs in the UI loop; its duration is logged below, so a
+  // stutter of the screen right after connecting can be traced (#190).
+  const uint32_t mdnsStart = millis();
   if (MDNS.begin(kHostname)) MDNS.addService("http", "tcp", 80);
-  server_.on("/", HTTP_GET, [this]() { handleList(); });
-  server_.on("/edit", HTTP_GET, [this]() { handleEdit(); });
-  server_.on("/save", HTTP_POST, [this]() { handleSave(); });
-  server_.on("/activate", HTTP_POST, [this]() { handleActivate(); });
-  server_.on("/delete", HTTP_GET, [this]() { handleDeleteConfirm(); });
-  server_.on("/delete", HTTP_POST, [this]() { handleDelete(); });
+  const uint32_t mdnsMs = millis() - mdnsStart;
+  // The PIN page itself is open; every other page needs the PIN first.
+  server_.on("/login", HTTP_GET, [this]() { handleLogin(); });
+  server_.on("/login", HTTP_POST, [this]() { handleLoginPost(); });
+  server_.on("/logout", HTTP_POST, [this]() { handleLogout(); });
+  server_.on("/", HTTP_GET, [this]() { guarded(&ProfileWeb::handleList); });
+  server_.on("/edit", HTTP_GET, [this]() { guarded(&ProfileWeb::handleEdit); });
+  server_.on("/save", HTTP_POST, [this]() { guarded(&ProfileWeb::handleSave); });
+  server_.on("/activate", HTTP_POST, [this]() { guarded(&ProfileWeb::handleActivate); });
+  server_.on("/delete", HTTP_GET, [this]() { guarded(&ProfileWeb::handleDeleteConfirm); });
+  server_.on("/delete", HTTP_POST, [this]() { guarded(&ProfileWeb::handleDelete); });
+  server_.on("/pin", HTTP_GET, [this]() { guarded(&ProfileWeb::handlePin); });
+  server_.on("/pin", HTTP_POST, [this]() { guarded(&ProfileWeb::handlePinPost); });
   server_.onNotFound([this]() { redirectHome(); });
+  WebPin::collectHeaders(server_);
   server_.begin();
   running_ = true;
-  Serial.printf("Profile web: http://%s.local (%s)\n", kHostname,
-                WiFi.localIP().toString().c_str());
+  Serial.printf("Profile web: http://%s.local (%s), mDNS start %lu ms\n", kHostname,
+                WiFi.localIP().toString().c_str(), (unsigned long)mdnsMs);
 }
 
 void ProfileWeb::stop() {
@@ -90,7 +92,136 @@ void ProfileWeb::stop() {
 void ProfileWeb::update(bool wifiConnected) {
   if (wifiConnected && !running_) start();
   if (!wifiConnected && running_) stop();
+  pin_.update();
   if (running_) server_.handleClient();
+}
+
+void ProfileWeb::guarded(void (ProfileWeb::*handler)()) {
+  if (pin_.authorized(server_)) {
+    (this->*handler)();
+    return;
+  }
+  String url = "/login";
+  const String path = server_.uri();
+  // Come back to the same page afterwards, when it is a plain GET without
+  // arguments (a form or an edit link starts again from the overview).
+  if (server_.method() == HTTP_GET && server_.args() == 0 && path != "/" &&
+      webpin::safeNextPath(path.c_str())) {
+    url += "?next=" + path;
+  }
+  server_.sendHeader("Location", url);
+  server_.send(303);
+}
+
+void ProfileWeb::handleLogin() {
+  String next = server_.arg("next");
+  if (!webpin::safeNextPath(next.c_str())) next = "/";
+  if (pin_.authorized(server_)) {
+    server_.sendHeader("Location", next);
+    server_.send(303);
+    return;
+  }
+  String body;
+  const uint32_t wait = pin_.secondsLeft();
+  const String e = server_.arg("e");
+  if (wait > 0) {
+    body += "<div class=\"msg err\">Too many wrong PINs. Try again in " + String(wait) +
+            " seconds.</div>";
+  } else if (e == "wrong") {
+    body += "<div class=\"msg err\">That PIN is not right.</div>";
+  } else if (e == "invalid") {
+    body += "<div class=\"msg err\">Enter the 6 digits.</div>";
+  }
+  body += "<p>Enter the PIN of this Flight Radar. To see it, hold your finger on the "
+          "clock screen of the board for a moment.</p>"
+          "<form method=\"post\" action=\"/login\">"
+          "<input type=\"hidden\" name=\"next\" value=\"" + esc(next) + "\">"
+          "<label>PIN</label><input name=\"pin\" inputmode=\"numeric\" "
+          "autocomplete=\"off\" maxlength=\"7\" required autofocus>"
+          "<button class=\"primary\">Continue</button></form>"
+          "<p class=\"sub\">This browser stays logged in for 30 days or until the "
+          "board restarts.</p>";
+  sendPage("Flight Radar", body, wait > 0 ? 429 : 200);
+}
+
+void ProfileWeb::handleLoginPost() {
+  String next = server_.arg("next");
+  if (!webpin::safeNextPath(next.c_str())) next = "/";
+  const WebPin::Login result = pin_.login(server_, server_.arg("pin"));
+  String url;
+  switch (result) {
+    case WebPin::Login::Ok: url = next; break;
+    case WebPin::Login::Wrong: url = "/login?e=wrong&next=" + next; break;
+    case WebPin::Login::Invalid: url = "/login?e=invalid&next=" + next; break;
+    case WebPin::Login::Locked: url = "/login?next=" + next; break;
+  }
+  server_.sendHeader("Location", url);
+  server_.send(303);
+}
+
+void ProfileWeb::handleLogout() {
+  pin_.logout(server_);
+  server_.sendHeader("Location", "/login");
+  server_.send(303);
+}
+
+// Protected like the other actions: guarded() needs the session cookie, and
+// browsers do not send that with a request from another site (SameSite=Strict).
+// The typed PINs only travel in the body of the POST, never in a URL or back
+// in a page: after a mistake the form is empty.
+void ProfileWeb::handlePin() {
+  const String e = server_.arg("e");
+  const uint32_t wait = pin_.secondsLeft();
+  String err;
+  if (wait > 0) {
+    err = "Too many wrong PINs. Try again in " + String(wait) + " seconds.";
+  } else if (e == "new") {
+    err = "The new PIN must be 6 digits.";
+  } else if (e == "different") {
+    err = "The two new PINs are not the same.";
+  } else if (e == "easy") {
+    err = "That PIN is too easy to guess. Do not use six equal digits or a row like 123456.";
+  } else if (e == "current") {
+    err = "Enter the 6 digits of the current PIN.";
+  } else if (e == "wrong") {
+    err = "The current PIN is not right.";
+  } else if (e == "store") {
+    err = "The new PIN could not be saved. The current PIN still works.";
+  }
+  String body;
+  if (err.length()) body += "<div class=\"msg err\">" + err + "</div>";
+  const auto field = [&body](const char* label, const char* name) {
+    body += String("<label>") + label + "</label><input name=\"" + name +
+            "\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" "
+            "maxlength=\"7\" required>";
+  };
+  body += "<form method=\"post\" action=\"/pin\">";
+  field("Current PIN", "current");
+  field("New PIN (6 digits)", "new");
+  field("New PIN again", "repeat");
+  body += "<button class=\"primary\">Change PIN</button>"
+          "<a class=\"btn\" href=\"/\">Cancel</a></form>"
+          "<p class=\"sub\">To see the current PIN, hold your finger on the clock screen of "
+          "the board for a moment. Other phones and browsers have to log in again after the "
+          "change.</p>";
+  sendPage("Change PIN", body, wait > 0 ? 429 : 200);
+}
+
+void ProfileWeb::handlePinPost() {
+  const char* error = "";
+  switch (pin_.change(server_, server_.arg("current"), server_.arg("new"),
+                      server_.arg("repeat"))) {
+    case webpin::PinChange::Ok: redirectHome("pin"); return;
+    case webpin::PinChange::NewInvalid: error = "?e=new"; break;
+    case webpin::PinChange::Different: error = "?e=different"; break;
+    case webpin::PinChange::TooEasy: error = "?e=easy"; break;
+    case webpin::PinChange::CurrentInvalid: error = "?e=current"; break;
+    case webpin::PinChange::CurrentWrong: error = "?e=wrong"; break;
+    case webpin::PinChange::NotStored: error = "?e=store"; break;
+    case webpin::PinChange::Locked: break;  // The page shows the seconds left
+  }
+  server_.sendHeader("Location", String("/pin") + error);
+  server_.send(303);
 }
 
 String webPage(const String& title, const String& body) {
@@ -136,6 +267,10 @@ void ProfileWeb::handleList() {
   if (m == "saved") body += "<div class=\"msg\">Profile saved.</div>";
   if (m == "deleted") body += "<div class=\"msg\">Profile deleted.</div>";
   if (m == "active") body += "<div class=\"msg\">Profile is now active.</div>";
+  if (m == "pin") {
+    body += "<div class=\"msg\">PIN changed. Other phones and browsers have to log in "
+            "again.</div>";
+  }
   if (m == "error") body += "<div class=\"msg err\">That did not work.</div>";
 
   const auto& profiles = store_.profiles();
@@ -166,6 +301,8 @@ void ProfileWeb::handleList() {
             " profiles reached.</p>";
   }
   body += "<p class=\"sub\"><a href=\"/update\" style=\"color:#9aa7b4\">Firmware update</a></p>";
+  body += "<form method=\"post\" action=\"/logout\"><a class=\"btn\" href=\"/pin\">Change PIN</a>"
+          "<button>Log out</button></form>";
   sendPage("Location profiles", body);
 }
 
@@ -193,7 +330,7 @@ void ProfileWeb::handleEdit() {
   if (editing) body += "<input type=\"hidden\" name=\"i\" value=\"" + String(index) + "\">";
   body += "<label>Name</label><input name=\"name\" maxlength=\"24\" required value=\"" +
           esc(p.name) + "\">";
-  body += "<label>Postcode</label><input name=\"postcode\" maxlength=\"7\" "
+  body += "<label>Postcode</label><input name=\"postcode\" maxlength=\"20\" "
           "placeholder=\"1234 AB\" required value=\"" + esc(p.postcode) + "\">";
   body += "<label>Range</label><select name=\"range\">";
   for (uint8_t r : PROFILE_RANGES_KM) {
@@ -231,7 +368,7 @@ void ProfileWeb::handleSave() {
   long range = server_.arg("range").toInt();
 
   String error;
-  if (name.length() == 0 || name.length() > 24) {
+  if (name.length() == 0 || name.length() > profilecore::kNameMaxBytes) {
     error = "name";
   } else if (!normalisePostcode(server_.arg("postcode"), postcode)) {
     error = "postcode";

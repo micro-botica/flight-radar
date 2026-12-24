@@ -6,6 +6,7 @@
 #include <functional>
 
 #include "data/profile_store.h"
+#include "data/web_pin.h"
 
 // Escapes text for HTML, and builds a full page in the style of this web
 // page. Shared with the firmware update page (ota_web.cpp).
@@ -16,13 +17,13 @@ String webPage(const String& title, const String& body);
 // Reachable on the local network at http://flightradar.local (or the IP
 // address). Starts once Wi-Fi is connected.
 //
-// There is no login: anyone on the same network can edit the profiles. The
-// stored Wi-Fi passwords are never sent back to the browser.
+// Every page asks for the PIN of the board first (issue #200, see WebPin).
+// The stored Wi-Fi passwords are never sent back to the browser.
 class ProfileWeb {
  public:
   static constexpr const char* kHostname = "flightradar";
 
-  explicit ProfileWeb(ProfileStore& store) : store_(store) {}
+  ProfileWeb(ProfileStore& store, WebPin& pin) : store_(store), pin_(pin) {}
 
   // Called after the profiles were changed through the web page, so the Wi-Fi
   // manager can pick up the new list of networks.
@@ -39,6 +40,14 @@ class ProfileWeb {
  private:
   void start();
   void stop();
+  // Runs the handler when the browser entered the PIN, otherwise sends it to
+  // the PIN page.
+  void guarded(void (ProfileWeb::*handler)());
+  void handleLogin();
+  void handleLoginPost();
+  void handleLogout();
+  void handlePin();
+  void handlePinPost();
   void handleList();
   void handleEdit();
   void handleSave();
@@ -50,6 +59,7 @@ class ProfileWeb {
   bool indexArg(const char* name, size_t& index);
 
   ProfileStore& store_;
+  WebPin& pin_;
   WebServer server_{80};
   std::function<void()> changed_;
   bool running_ = false;

@@ -38,12 +38,17 @@ file(GLOB FONT_SOURCES ${FIRMWARE_DIR}/src/ui/fonts/*.c)
 # UI files that run in the simulator. They must not use Arduino.
 set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/clock_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/detail_card.cpp
   ${FIRMWARE_DIR}/src/ui/icons.cpp
   ${FIRMWARE_DIR}/src/ui/list_screen.cpp
   ${FIRMWARE_DIR}/src/ui/navigation.cpp
+  ${FIRMWARE_DIR}/src/ui/profile_qr.cpp
+  ${FIRMWARE_DIR}/src/ui/radar_notice.cpp
   ${FIRMWARE_DIR}/src/ui/radar_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/settings_screen.cpp
   ${FIRMWARE_DIR}/src/ui/setup_screen.cpp
   ${FIRMWARE_DIR}/src/ui/status_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/version_page.cpp
   ${FIRMWARE_DIR}/src/ui/weather_screen.cpp)
 
 # Data files without Arduino that the simulator uses: the aircraft parser
@@ -70,7 +75,7 @@ if(EMSCRIPTEN)
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=33554432
     # shell.html passes live aircraft data to sim_live_data() (#127).
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sim_live_data,_sim_use_recording,_sim_router,_sim_setup_done,_sim_no_aircraft
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sim_live_data,_sim_use_recording,_sim_router,_sim_setup_done,_sim_no_aircraft,_sim_location_estimated,_sim_data,_sim_time
     -sEXPORTED_RUNTIME_METHODS=stringToUTF8,lengthBytesUTF8
     --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html)
   set_target_properties(simulator PROPERTIES OUTPUT_NAME index SUFFIX ".html")

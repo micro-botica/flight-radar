@@ -13,6 +13,7 @@ This repository is the Flight Radar project by Maarten (@Remotev2) and Mick (@MV
 - Only use the hardware that is on the board itself. No extra sensors or modules.
 - Write code, comments, commit messages and documentation in English.
 - Do not use em dashes or en dashes in any text. Use a comma, colon or period instead.
+- @claude on GitHub cannot change `.github/workflows`. If a change there is needed in such a run, put the full file content in the pull request description and say where it must go, so the user can apply it by hand. This limit applies only to @claude on GitHub: a Claude Code session on Mick's or Maarten's own PC can change workflow files.
 
 ## Plain-language summary in every pull request
 
@@ -35,20 +36,11 @@ The UI runs in a simulator (`simulator/`) that is published as a browser preview
 
 ## Using @claude on GitHub
 
-Mention `@claude` in an issue, a PR comment or a PR review. The workflow in `.github/workflows/claude.yml` runs on the Claude subscription of whoever wrote the comment.
+Mention `@claude` in an issue, a PR comment or a PR review. The workflow in `.github/workflows/claude.yml` runs on the Claude subscription of whoever wrote the comment. How each of us adds a token is in README.md, section "Using @claude on GitHub".
 
-Each of us adds our own token once:
+## When a story is done, board tests and unverified work
 
-1. Install Claude Code and run `claude setup-token`. Log in with your own Claude account (Pro or Max).
-2. Copy the token that it prints.
-3. In this repository go to Settings > Secrets and variables > Actions > New repository secret.
-4. Name: `CLAUDE_TOKEN_MICK` (Mick) or `CLAUDE_TOKEN_MAARTEN` (Maarten). Paste the token and save.
-
-Secrets are write-only, so neither of us can see the other's token.
-
-## When a story is done, and board tests
-
-A story (issue) is done when everything that can be checked on a PC is checked: it builds in CI, the native tests pass and, for UI work, it looks right in the browser preview or the simulator. The pull request closes the story with `Closes #nr`.
+A story (issue) is done when everything that can be checked on a PC is checked: it builds in CI, the native tests pass and, for UI work, it looks right in the browser preview or the simulator.
 
 Checks that need the real board are not part of the story. They go into a board test task:
 
@@ -56,14 +48,17 @@ Checks that need the real board are not part of the story. They go into a board 
 - It lists the stories it belongs to under `## Hoort bij`, links its section in `docs/system-testing.md` and has a checklist under `## Checks`.
 - The project board view "Testen op het bord" shows these tasks in order.
 
-## Unverified work and documentation
-
 Claude has no memory between runs. Only what is in the repository or in an issue exists for the next run, so follow these rules whenever something could not be checked (no `pio run`, no board, no radio, no display):
 
-1. Document the open check in `docs/system-testing.md`: what to test, how to test it, the expected result and the board test task it belongs to.
+1. Every new feature, and every check that could not be done, gets an entry in `docs/system-testing.md` in the same pull request: what to test, how to test it, the expected result and the board test task it belongs to.
 2. Run `gh issue list --label testen-op-bord` first. If a task for that area exists, add the checks to its checklist and the story to `## Hoort bij`. Otherwise create a new task in the format above, with the next free `T` number. Never create duplicates.
 3. Update the related documentation (`README.md`, `docs/`) in the same pull request, so code and docs merge together.
 4. State in the pull request description what was and was not verified, and which board test task covers the rest.
 5. When a check is verified on the board, tick it in the task and remove it from the document. Close the task when all its checks pass.
-6. Every new feature gets an entry in `docs/system-testing.md` in the same pull request.
-7. Claude cannot change `.github/workflows`. If a change there is needed, put the full file content in the pull request description and say where it must go, so the user can apply it by hand.
+
+## Releases
+
+- `main` is always the next release. A release in testing has a branch `release/vX.Y`, such as `release/v0.1`. Only fixes for that release go there, through a pull request with that branch as base, and each fix is merged back into `main` (as in #210). The build and native tests also run for those pull requests (`.github/workflows/build.yml`).
+- The milestone of an issue says in which release it goes: see "Roadmap" in README.md. Work on issues of the next release first. Give a new issue the milestone of the release it belongs to, and ask Mick or Maarten when that is not clear. Board test tasks (`Tnn`) get no milestone; list them in the release issue instead.
+- Before a release, go through its release issue (title `Release vX.Y.Z`): the checklist and the board tests in it must be done, or moved to a later release by Mick or Maarten.
+- A release tag must be on `main` or on a `release/*` branch. `.github/workflows/release.yml` refuses other tags.
