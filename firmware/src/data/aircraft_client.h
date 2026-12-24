@@ -39,6 +39,10 @@ class AircraftClient {
   // limited.
   void retryNow();
 
+  // While paused no new request starts (a firmware update is coming in, #25).
+  // A request that is running finishes.
+  void setPaused(bool paused);
+
   // What the client is doing, for "Geen gegevens" on the radar (#14): the
   // state of the last attempt, the time until the next try and the quota of
   // the last answer (-1 when not reported).
@@ -86,5 +90,6 @@ class AircraftClient {
   bool fetching_ = false;             // Written by the task, read under lock_
   bool attempting_ = false;           // Written by the task, read under lock_
   bool retryRequested_ = false;       // Written by loop(), taken by the task, under lock_
+  bool paused_ = false;               // Written by loop(), read by the task, under lock_
   uint32_t fetchStart_ = 0;           // Written by the task, read under lock_
 };

@@ -95,6 +95,8 @@ volatile bool vsyncSeen = false;
 bool redrawStarted = false;
 uint32_t redrawReferenceUs = 0;
 
+bool touchStarted = false;
+
 lv_disp_draw_buf_t drawBuf;
 lv_disp_drv_t dispDrv;
 lv_indev_drv_t indevDrv;
@@ -424,7 +426,8 @@ bool displayInit() {
   dispDrv.draw_buf = &drawBuf;
   lv_disp_drv_register(&dispDrv);
 
-  if (!resetTouchController()) {
+  touchStarted = resetTouchController();
+  if (!touchStarted) {
     Serial.println("Display: touch reset failed, touch may not work");
   }
   lv_indev_drv_init(&indevDrv);
@@ -435,6 +438,8 @@ bool displayInit() {
 
   return true;
 }
+
+bool displayTouchStarted() { return touchStarted; }
 
 void displaySetBacklight(uint8_t percent) {
   if (percent > 100) {

@@ -183,7 +183,7 @@ Finished versions are on the [releases page](https://github.com/micro-botica/fli
 | File | Use | Address |
 |---|---|---|
 | `flight-radar-vX.Y.Z-full.bin` | New board, or start again from scratch. Erases saved Wi-Fi and location profiles | `0x0` |
-| `flight-radar-vX.Y.Z-update.bin` | Newer version on a board that already runs Flight Radar. Keeps the settings | `0x10000` |
+| `flight-radar-vX.Y.Z-update.bin` | Newer version on a board that already runs Flight Radar and was never updated over Wi-Fi (otherwise see [Going back to an older version](#going-back-to-an-older-version)). Keeps the settings | `0x10000` |
 
 To install:
 
@@ -196,13 +196,38 @@ A release never contains Wi-Fi details or API keys.
 
 ### Updating over Wi-Fi
 
-A board that already runs Flight Radar with update support can be updated without a cable:
+From v0.4.0 on, a board can be updated without a cable. The step to v0.4.0 itself still goes over USB, with `-update.bin` as above.
 
 1. Download `flight-radar-vX.Y.Z-update.bin` from the releases page.
-2. On a phone or computer on the same network, open `http://flightradar.local/update` (or **Firmware update** at the bottom of the profile page).
-3. Choose the file and tap **Install**. The screen stands still while the file is sent, then the board restarts with the new version. Wi-Fi and location profiles are kept.
+2. On a phone or computer on the same network, open `http://flightradar.local/update` (or **Firmware update** at the bottom of the profile page) and enter the PIN of the board.
+3. Choose the file and tap **Install**. The screen of the board shows "Nieuwe versie installeren" with the progress, then the board restarts. Wi-Fi and location profiles are kept; the browser has to log in again.
+4. Leave the board plugged in for another minute. It then checks the new version.
 
-The page refuses the `-full.bin` file and anything that is not firmware for this board; the running version stays in place when something goes wrong. Developers can also upload a local build from PlatformIO over Wi-Fi with `pio run -d firmware -e waveshare_s3_lcd_21_ota -t upload`. Like the profile page, updating has no login, so only use it on a network you trust.
+The board has two places for a version: it runs from one and writes the new version to the other. It only switches when the file is complete, undamaged and made for this chip, so after a wrong file or a broken connection the old version just keeps running.
+
+**Going back by itself.** A new version that came in over Wi-Fi is first on trial. It may stay when the display and the touch controller started and the main program ran for 30 seconds. Wi-Fi and internet do not count, so a router that is off does not undo an update. If the board restarts before that (a crash, or somebody pulls the plug), or the check still fails after 2 minutes, it starts the previous version again and the update page says so. A mistake that only shows later is not noticed: then go back by hand.
+
+Developers can send a local build the same way. The upload asks for the PIN, or takes it from the environment variable `FLIGHT_RADAR_PIN`:
+
+```
+pio run -d firmware -e waveshare_s3_lcd_21_ota -t upload
+```
+
+There is no other way in over the network. The page uses plain HTTP, so somebody who can read the traffic on your Wi-Fi can see the PIN.
+
+### Going back to an older version
+
+**Over Wi-Fi:** install the older `-update.bin` on the update page. Versions before v0.4.0 have no update page, so after going back to one of those you need the cable for the next update.
+
+**With the cable, after an update over Wi-Fi:** writing `-update.bin` to `0x10000` is not enough. That address is the first of the two places, while the board may be running from the second one, and then nothing seems to change. Use one of these:
+
+| Way | What to do | Settings |
+|---|---|---|
+| PlatformIO | Check out the tag of the version (`git checkout vX.Y.Z`) and run `pio run -d firmware -e waveshare_s3_lcd_21 -t upload`. This also makes the board start from the first place again | Kept |
+| [esptool](https://docs.espressif.com/projects/esptool/) 4 on the command line | First `esptool.py --chip esp32s3 erase_region 0xe000 0x2000`, which clears the choice of where to start, then `esptool.py --chip esp32s3 write_flash 0x10000 flight-radar-vX.Y.Z-update.bin` | Kept |
+| esptool-js in the browser | Write `flight-radar-vX.Y.Z-full.bin` to `0x0` | Erased: Wi-Fi, location profiles and PIN |
+
+The same goes for installing a newer version with the cable. The serial log shows the place the board started from: `Update: running from app0` is the first one, `app1` the second.
 
 ### Making a release
 

@@ -1,4 +1,5 @@
-// Firmware update over Wi-Fi: which files are accepted and release versions.
+// Firmware update over Wi-Fi: which files are accepted, when a new version may
+// stay, and release versions.
 #include <stdio.h>
 #include <string.h>
 
@@ -15,6 +16,7 @@ void appHeader(uint8_t* h) {
   h[0] = 0xE9;  // image magic
   h[1] = 6;     // segment count
   h[12] = 9;    // chip id: ESP32-S3
+  h[23] = 1;    // SHA-256 at the end
   h[32] = 0x32;  // app description magic 0xABCD5432, little endian
   h[33] = 0x54;
   h[34] = 0xCD;
@@ -22,19 +24,6 @@ void appHeader(uint8_t* h) {
 }
 
 }  // namespace
-
-static void testFileNames() {
-  puts("only the update file of a release (or a .bin build) is accepted");
-  CHECK(ota::checkFileName("flight-radar-v1.2.0-update.bin") == ota::Check::Ok);
-  CHECK(ota::checkFileName("firmware.bin") == ota::Check::Ok);
-  CHECK(ota::checkFileName("FIRMWARE.BIN") == ota::Check::Ok);
-  CHECK(ota::checkFileName("flight-radar-v1.2.0-full.bin") == ota::Check::FullImage);
-  CHECK(ota::checkFileName("flight-radar-v1.2.0-FULL.bin") == ota::Check::FullImage);
-  CHECK(ota::checkFileName("SHA256SUMS.txt") == ota::Check::NotBin);
-  CHECK(ota::checkFileName("") == ota::Check::NotBin);
-  CHECK(ota::checkFileName(nullptr) == ota::Check::NotBin);
-  CHECK(ota::checkFileName("bin") == ota::Check::NotBin);
-}
 
 static void testHeader() {
   puts("the header must be an ESP32-S3 app image");
@@ -55,6 +44,10 @@ static void testHeader() {
   CHECK(ota::checkHeader(h, sizeof(h)) == ota::Check::NotAnApp);
 
   appHeader(h);
+  h[23] = 0;  // No SHA-256
+  CHECK(ota::checkHeader(h, sizeof(h)) == ota::Check::NotAnApp);
+
+  appHeader(h);
   h[12] = 0;  // ESP32
   CHECK(ota::checkHeader(h, sizeof(h)) == ota::Check::WrongChip);
 }
@@ -72,8 +65,8 @@ static void testSize() {
 static void testErrorTexts() {
   puts("every rejection has a message");
   CHECK(std::string(ota::errorText(ota::Check::Ok)).empty());
-  const ota::Check bad[] = {ota::Check::NotBin,   ota::Check::FullImage, ota::Check::TooSmall,
-                            ota::Check::TooLarge, ota::Check::NotAnApp,  ota::Check::WrongChip};
+  const ota::Check bad[] = {ota::Check::TooSmall, ota::Check::TooLarge, ota::Check::NotAnApp,
+                            ota::Check::WrongChip};
   for (ota::Check c : bad) CHECK(!std::string(ota::errorText(c)).empty());
 }
 
@@ -113,26 +106,34 @@ static void testCompareVersions() {
   CHECK(cmp("v1.2.0-beta1", "v1.2.0-beta2") == -1);
 }
 
-static void testVersionFromFileName() {
-  puts("the version is read from a release file name");
-  std::string v;
-  CHECK(ota::versionFromFileName("flight-radar-v1.2.0-update.bin", v));
-  CHECK(v == "v1.2.0");
-  CHECK(ota::versionFromFileName("flight-radar-v0.2.0-beta1-update.bin", v));
-  CHECK(v == "v0.2.0-beta1");
-  CHECK(!ota::versionFromFileName("firmware.bin", v));
-  CHECK(!ota::versionFromFileName("flight-radar-v1.2.0-full.bin", v));
-  CHECK(!ota::versionFromFileName("flight-radar-v1.2.0-update (1).bin", v));
-  CHECK(!ota::versionFromFileName("flight-radar--update.bin", v));
-  CHECK(!ota::versionFromFileName(nullptr, v));
+static void testHealthCheck() {
+  puts("a new version stays after 30 s of running with display and touch");
+  using ota::HealthCheck;
+  HealthCheck good;
+  uint32_t now = 3000;
+  for (; now < 3000 + HealthCheck::kRunMs; now += 100) CHECK(!good.healthy(true, true, now));
+  CHECK(good.healthy(true, true, now));
+
+  HealthCheck noDisplay, noTouch;
+  for (now = 0; now <= HealthCheck::kDeadlineMs; now += 1000) {
+    CHECK(!noDisplay.healthy(false, true, now));
+    CHECK(!noTouch.healthy(true, false, now));
+  }
+
+  puts("a loop that stood still starts the count again");
+  HealthCheck stuck;
+  for (now = 0; now < 29000; now += 1000) CHECK(!stuck.healthy(true, true, now));
+  now += HealthCheck::kMaxGapMs + 1;
+  const uint32_t again = now;
+  for (; now < again + HealthCheck::kRunMs; now += 1000) CHECK(!stuck.healthy(true, true, now));
+  CHECK(stuck.healthy(true, true, now));
 }
 
 void runOtaTests() {
-  testFileNames();
   testHeader();
   testSize();
   testErrorTexts();
   testParseVersion();
   testCompareVersions();
-  testVersionFromFileName();
+  testHealthCheck();
 }

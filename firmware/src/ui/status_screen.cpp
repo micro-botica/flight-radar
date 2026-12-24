@@ -19,6 +19,8 @@ lv_obj_t* networkLabel = nullptr;
 lv_obj_t* attemptLabel = nullptr;
 lv_obj_t* explainLabel = nullptr;
 lv_obj_t* footerLabel = nullptr;
+lv_obj_t* progressArc = nullptr;
+lv_obj_t* percentLabel = nullptr;
 
 // Sets the label text only when it changed, so LVGL redraws nothing otherwise.
 void setText(lv_obj_t* label, const std::string& text) {
@@ -61,22 +63,28 @@ void spin(void* obj, int32_t angle) {
   lv_arc_set_angles(static_cast<lv_obj_t*>(obj), start, end);
 }
 
-void createSpinner(lv_obj_t* parent) {
-  spinner = lv_arc_create(parent);
-  lv_obj_remove_style_all(spinner);
+// The ring at the edge, in Vlak 2 with a piece in Accent.
+lv_obj_t* createRing(lv_obj_t* parent, int sweep) {
+  lv_obj_t* ring = lv_arc_create(parent);
+  lv_obj_remove_style_all(ring);
   const int size = 2 * theme::kStatusSpinnerRadius + theme::kStatusSpinnerWidth;
-  lv_obj_set_size(spinner, size, size);
-  lv_obj_center(spinner);
-  lv_obj_clear_flag(spinner, LV_OBJ_FLAG_CLICKABLE);
-  lv_arc_set_rotation(spinner, 270);  // 0 at the top
-  lv_arc_set_bg_angles(spinner, 0, 360);
-  lv_arc_set_angles(spinner, 0, theme::kStatusSpinnerSweep);
-  lv_obj_set_style_arc_width(spinner, theme::kStatusSpinnerWidth, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(spinner, theme::color(theme::kSurface2), LV_PART_MAIN);
-  lv_obj_set_style_arc_rounded(spinner, false, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(spinner, theme::kStatusSpinnerWidth, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(spinner, theme::color(theme::kAccent), LV_PART_INDICATOR);
-  lv_obj_set_style_arc_rounded(spinner, true, LV_PART_INDICATOR);
+  lv_obj_set_size(ring, size, size);
+  lv_obj_center(ring);
+  lv_obj_clear_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+  lv_arc_set_rotation(ring, 270);  // 0 at the top
+  lv_arc_set_bg_angles(ring, 0, 360);
+  lv_arc_set_angles(ring, 0, sweep);
+  lv_obj_set_style_arc_width(ring, theme::kStatusSpinnerWidth, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(ring, theme::color(theme::kSurface2), LV_PART_MAIN);
+  lv_obj_set_style_arc_rounded(ring, false, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(ring, theme::kStatusSpinnerWidth, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(ring, theme::color(theme::kAccent), LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(ring, true, LV_PART_INDICATOR);
+  return ring;
+}
+
+void createSpinner(lv_obj_t* parent) {
+  spinner = createRing(parent, theme::kStatusSpinnerSweep);
 
   lv_anim_t a;
   lv_anim_init(&a);
@@ -100,6 +108,20 @@ void buildConnecting(lv_obj_t* layer) {
                                    theme::kConnectingHelpY, theme::kConnectingHelpWidth);
   lv_label_set_text(help, "Dit duurt meestal een paar seconden");
   attemptLabel = createLabel(layer, theme::kFontSmall, theme::kMuted, theme::kConnectingAttemptY);
+}
+
+// Same places as "Verbinden met wifi". The ring stands still and fills up.
+void buildUpdating(lv_obj_t* layer) {
+  progressArc = createRing(layer, 0);
+  placeIcon(layer, WifiIcon::Connecting, theme::kConnectingIconY);
+  lv_obj_t* title =
+      createLabel(layer, theme::kFontTitle, theme::kTextWhite, theme::kConnectingTitleY);
+  lv_label_set_text(title, "Nieuwe versie installeren");
+  percentLabel =
+      createLabel(layer, theme::kFontCallsign, theme::kText2, theme::kConnectingNetworkY);
+  lv_obj_t* help = createTextBlock(layer, theme::kFontSmall, theme::kMuted,
+                                   theme::kConnectingHelpY, theme::kConnectingHelpWidth);
+  lv_label_set_text(help, "Laat de stekker erin. Het scherm start straks vanzelf opnieuw.");
 }
 
 void onRetry(lv_event_t*) {
@@ -168,12 +190,14 @@ void build(StatusKind kind, const std::string& apName, const std::string& passwo
   // of a deleted object).
   lv_obj_clean(layer);
   spinner = networkLabel = attemptLabel = explainLabel = footerLabel = nullptr;
+  progressArc = percentLabel = nullptr;
   lv_obj_set_style_bg_color(layer, theme::color(theme::kBackground), 0);
   switch (kind) {
     case StatusKind::None: break;
     case StatusKind::Setup: showSetupScreen(layer, apName, password, address); break;
     case StatusKind::Connecting: buildConnecting(layer); break;
     case StatusKind::NoWifi: buildNoWifi(layer); break;
+    case StatusKind::Updating: buildUpdating(layer); break;
   }
 }
 
@@ -198,6 +222,10 @@ void statusScreenUpdate(const StatusView& view, const std::string& apName,
     case StatusKind::NoWifi:
       setText(explainLabel, statuslogic::noWifiText(view));
       setText(footerLabel, statuslogic::lastConnectedText(view));
+      break;
+    case StatusKind::Updating:
+      lv_arc_set_end_angle(progressArc, static_cast<uint16_t>(view.percent * 360 / 100));
+      setText(percentLabel, statuslogic::percentText(view));
       break;
     default: break;
   }

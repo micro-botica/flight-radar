@@ -84,6 +84,13 @@ void AircraftClient::retryNow() {
   xSemaphoreGive(lock_);
 }
 
+void AircraftClient::setPaused(bool paused) {
+  if (lock_ == nullptr) return;
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  paused_ = paused;
+  xSemaphoreGive(lock_);
+}
+
 AircraftClient::Status AircraftClient::status() {
   Status out;
   if (lock_ == nullptr) {
@@ -138,8 +145,10 @@ void AircraftClient::run() {
     }
     if (!schedule_.due(millis(), target.lat, target.lon, target.rangeKm)) continue;
     xSemaphoreTake(lock_, portMAX_DELAY);
-    attempting_ = true;
+    const bool paused = paused_;
+    if (!paused) attempting_ = true;
     xSemaphoreGive(lock_);
+    if (paused) continue;
 
     const uint32_t start = millis();
     uint32_t retryAfterMs = 0;

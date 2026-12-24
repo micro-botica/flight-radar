@@ -1,240 +1,229 @@
 #include "ota_web.h"
 
-#include <ArduinoOTA.h>
-#include <ESPmDNS.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
 
 #include "data/profile_web.h"
+#include "data/update_guard.h"
+#include "data/web_pin.h"
 #include "fw_version.h"
 
 namespace {
 
-constexpr uint16_t kArduinoOtaPort = 3232;
-// Multipart framing around the file in the request: boundaries and part
-// headers. Generous, it only serves to refuse a far too large file early.
-constexpr size_t kMultipartOverhead = 4096;
-// Time for the success page to reach the browser before the restart.
+constexpr const char* kPath = "/update";
+// Give up when the sender is silent this long: a phone that left the Wi-Fi
+// does not close the connection.
+constexpr uint32_t kStallMs = 15000;
+// Time for the answer to reach the browser before the restart.
 constexpr uint32_t kRestartDelayMs = 1500;
+// Update needs one block of 4 kB, Wi-Fi and the screen need the rest.
+constexpr uint32_t kMinFreeHeap = 24 * 1024;
+constexpr uint32_t kMinBlock = 8 * 1024;
 
-void logProgress(int& lastPercent, size_t done, size_t total) {
-  if (total == 0) return;
-  int percent = static_cast<int>(done * 100 / total);
-  if (percent > 100) percent = 100;
-  if (percent / 10 == lastPercent / 10) return;
-  lastPercent = percent;
-  Serial.printf("OTA: %d%% (%u of %u bytes)\n", percent, (unsigned)done, (unsigned)total);
-}
+// Sends the file as the body of the request, with the progress in the page.
+// Asks for the page first: after a restart of the board the login is gone,
+// and it is better to find out before 1.5 MB is on its way.
+const char kScript[] =
+    "<script>"
+    "const f=document.getElementById('f'),b=document.getElementById('b'),"
+    "m=document.getElementById('m');"
+    "function say(t,bad){m.textContent=t;m.className=bad?'msg err':'msg';m.hidden=false}"
+    "function fail(t){say(t,true);b.disabled=false}"
+    "b.onclick=async()=>{const file=f.files[0];"
+    "if(!file){fail('Choose a file first.');return}"
+    "if(file.size>+b.dataset.max){fail('This file is too large for this board.');return}"
+    "b.disabled=true;say('Starting...');"
+    "try{const r=await fetch('/update',{redirect:'manual',cache:'no-store'});"
+    "if(!r.ok){location='/login?next=/update';return}}"
+    "catch(e){fail('The board does not answer.');return}"
+    "const x=new XMLHttpRequest();x.open('POST','/update');"
+    "x.setRequestHeader('Content-Type','application/octet-stream');"
+    "x.upload.onprogress=e=>say('Sending: '+Math.floor(100*e.loaded/e.total)+'%');"
+    "x.onload=()=>{if(x.status==401){location='/login?next=/update';return}"
+    "if(x.status!=200){fail(x.responseText);return}"
+    "say(x.responseText);setTimeout(()=>{location='/'},30000)};"
+    "x.onerror=()=>fail('The connection was lost. If the board does not restart by itself, "
+    "the old version is still there. Try again.');"
+    "x.send(file)}"
+    "</script>";
 
 }  // namespace
 
-void OtaWeb::update(WebServer& server, bool serverRunning, bool setupActive) {
-  setupActive_ = setupActive;
-  if (serverRunning && !attached_) attach(server);
+void OtaWeb::begin(WebServer& server) { server.addHandler(this); }
 
-  const bool wantArduinoOta = serverRunning && !setupActive;
-  if (wantArduinoOta && !arduinoOtaRunning_) startArduinoOta();
-  if (!wantArduinoOta && arduinoOtaRunning_) {
-    ArduinoOTA.end();
-    arduinoOtaRunning_ = false;
+bool OtaWeb::canHandle(HTTPMethod method, String uri) {
+  return uri == kPath && (method == HTTP_GET || method == HTTP_POST);
+}
+
+bool OtaWeb::canRaw(String uri) { return uri == kPath; }
+
+// The server calls this with RAW_START when the headers are in and before it
+// reads the body. We read the body here and then tell the server that it is
+// all in, so it goes straight to handle().
+void OtaWeb::raw(WebServer& server, String, HTTPRaw& raw) {
+  if (raw.status != RAW_START) return;
+  receive(server, raw);
+  raw.totalSize = SIZE_MAX;
+}
+
+bool OtaWeb::handle(WebServer& server, HTTPMethod method, String) {
+  const bool loggedIn = webPinAuthorized(server);
+  if (method == HTTP_GET) {
+    if (loggedIn) {
+      sendPage(server);
+    } else {
+      server.sendHeader("Location", String("/login?next=") + kPath);
+      server.send(303);
+    }
+    return true;
   }
-  if (arduinoOtaRunning_) ArduinoOTA.handle();
-
-  if (restartAt_ != 0 && (int32_t)(millis() - restartAt_) >= 0) {
+  // No answer from raw(): the request was a form, which is not used here.
+  if (code_ == 0) refuse(loggedIn ? 400 : 401, "Use the update page to install a file.");
+  const bool restart = code_ == 200;
+  server.send(code_, "text/plain; charset=utf-8", message_);
+  code_ = 0;
+  message_ = String();
+  if (restart) {
     Serial.println("OTA: restarting into the new firmware");
-    Serial.flush();
+    delay(kRestartDelayMs);
     ESP.restart();
   }
+  return true;
 }
 
-void OtaWeb::attach(WebServer& server) {
-  server.on("/update", HTTP_GET, [this, &server]() { handlePage(server); });
-  server.on(
-      "/update", HTTP_POST, [this, &server]() { handleDone(server); },
-      [this, &server]() { handleUpload(server); });
-  attached_ = true;
-}
-
-// PlatformIO upload over the network. mDNS is already running for the
-// profile web page under the same name, so ArduinoOTA only adds its service.
-void OtaWeb::startArduinoOta() {
-  ArduinoOTA.setHostname(ProfileWeb::kHostname);
-  ArduinoOTA.setPort(kArduinoOtaPort);
-  ArduinoOTA.setMdnsEnabled(false);
-  ArduinoOTA.onStart([]() { Serial.println("OTA: PlatformIO upload started"); });
-  ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
-    static int lastPercent = -1;
-    if (done == 0) lastPercent = -1;
-    logProgress(lastPercent, done, total);
-  });
-  ArduinoOTA.onEnd([]() { Serial.println("OTA: PlatformIO upload done, restarting"); });
-  ArduinoOTA.onError([](ota_error_t error) {
-    Serial.printf("OTA: PlatformIO upload failed, error %u\n", (unsigned)error);
-  });
-  ArduinoOTA.begin();
-  MDNS.enableArduino(kArduinoOtaPort);
-  arduinoOtaRunning_ = true;
-  Serial.printf("OTA: PlatformIO upload on %s.local port %u\n", ProfileWeb::kHostname,
-                (unsigned)kArduinoOtaPort);
-}
-
-void OtaWeb::handlePage(WebServer& server) {
+void OtaWeb::sendPage(WebServer& server) {
+  const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
   String body;
+  if (updateguard::rolledBack()) {
+    body += "<div class=\"msg err\">The last update did not work. The board went back to the "
+            "version before it.</div>";
+  }
   body += "<div class=\"card\"><div class=\"sub\">Installed version</div><strong>" +
           webEscape(FW_VERSION) + "</strong></div>";
-  if (setupActive_) {
-    body += "<div class=\"msg err\">Finish the setup on the board first.</div>";
-  }
   body +=
       "<p>Download <strong>flight-radar-vX.Y.Z-update.bin</strong> from the "
       "<a href=\"https://github.com/micro-botica/flight-radar/releases\" "
       "style=\"color:#4ade80\">releases page</a> and choose it here. Your Wi-Fi and "
       "location profiles are kept.</p>"
-      "<form method=\"post\" action=\"/update\" enctype=\"multipart/form-data\">"
       "<label>Firmware file</label>"
-      "<input type=\"file\" name=\"firmware\" accept=\".bin\" required>"
-      "<button class=\"primary\">Install</button><a class=\"btn\" href=\"/\">Cancel</a>"
-      "</form>"
-      "<p class=\"sub\">Sending takes up to a minute. The screen of the board stands "
-      "still meanwhile and the board restarts when it is done. Do not close this "
-      "page.</p>";
+      "<input type=\"file\" id=\"f\" accept=\".bin\">"
+      "<div id=\"m\" hidden></div>"
+      "<button class=\"primary\" id=\"b\" data-max=\"" +
+      String((unsigned)(target != nullptr ? target->size : 0)) +
+      "\">Install</button><a class=\"btn\" href=\"/\">Cancel</a>"
+      "<p class=\"sub\">Sending takes up to a minute. Keep this page open and the board "
+      "plugged in, also for a minute after it restarted: it then checks the new version, and "
+      "goes back to the old one when that does not work.</p>";
+  body += kScript;
   server.send(200, "text/html; charset=utf-8", webPage("Firmware update", body));
 }
 
-void OtaWeb::fail(ota::Check check) { fail(String(ota::errorText(check))); }
+bool OtaWeb::refuse(int code, const String& message) {
+  code_ = code;
+  message_ = message;
+  return false;
+}
 
-void OtaWeb::fail(const String& message) {
-  if (failed_) return;
-  failed_ = true;
-  error_ = message;
+size_t OtaWeb::readSome(WiFiClient& client, uint8_t* buffer, size_t size) {
+  const uint32_t start = millis();
+  while (millis() - start < kStallMs) {
+    if (client.available() > 0) {
+      const int n = client.read(buffer, size);
+      if (n > 0) return static_cast<size_t>(n);
+    }
+    if (!client.connected()) return 0;
+    delay(2);
+  }
+  return 0;
+}
+
+bool OtaWeb::receive(WebServer& server, HTTPRaw& raw) {
+  // First of all, before anything of the body is read. The connection closes
+  // after the answer, so nobody without the PIN can keep the board busy.
+  if (!webPinAuthorized(server)) {
+    Serial.println("OTA: upload without login refused");
+    return refuse(401, "Log in first.");
+  }
+  if (setupActive_) return refuse(409, "Finish the setup on the board first.");
+  // The other partition still holds the version to go back to.
+  if (updateguard::pending()) {
+    return refuse(409, "The board is still checking the version it just got. Try again in two "
+                       "minutes.");
+  }
+  const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
+  if (target == nullptr) return refuse(500, "This board has no room for an update.");
+  const int length = server.clientContentLength();
+  const size_t size = length > 0 ? static_cast<size_t>(length) : 0;
+  const ota::Check check = ota::checkSize(size, target->size);
+  if (check != ota::Check::Ok) return refuse(400, ota::errorText(check));
+
+  Serial.printf("OTA: receiving %u bytes for %s\n", (unsigned)size, target->label);
+  if (begin_) begin_();
+  WiFiClient client = server.client();
+  size_t left = size;
+  const String error = install(client, size, raw.buf, sizeof(raw.buf), left);
+  if (error.length() == 0) {
+    Serial.printf("OTA: %u bytes written\n", (unsigned)size);
+    code_ = 200;
+    message_ = "Installed. The board restarts now. This page goes back to the overview in half a "
+               "minute.";
+    return true;
+  }
   if (Update.isRunning()) Update.abort();
-  Serial.printf("OTA: upload refused: %s\n", message.c_str());
+  Serial.printf("OTA: upload refused: %s\n", error.c_str());
+  // Take in the rest of the file, otherwise the browser shows a broken
+  // connection instead of the reason.
+  while (left > 0) {
+    const size_t n = readSome(client, raw.buf, min(left, sizeof(raw.buf)));
+    if (n == 0) break;
+    left -= n;
+  }
+  if (failed_) failed_();
+  return refuse(400, error + " The board keeps running " + FW_VERSION + ".");
 }
 
-void OtaWeb::handleUpload(WebServer& server) {
-  HTTPUpload& up = server.upload();
-  switch (up.status) {
-    case UPLOAD_FILE_START: {
-      failed_ = false;
-      error_ = "";
-      fileVersion_ = "";
-      received_ = 0;
-      headerLen_ = 0;
-      lastPercent_ = -1;
-      expected_ = server.clientContentLength() > 0 ? (size_t)server.clientContentLength() : 0;
-      Serial.printf("OTA: receiving %s (%u bytes with form data)\n", up.filename.c_str(),
-                    (unsigned)expected_);
-      if (setupActive_) {
-        fail("Finish the setup on the board first.");
-        return;
-      }
-      const ota::Check name = ota::checkFileName(up.filename.c_str());
-      if (name != ota::Check::Ok) {
-        fail(name);
-        return;
-      }
-      const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
-      if (next == nullptr) {
-        fail("This board has no room for an update.");
-        return;
-      }
-      partitionSize_ = next->size;
-      if (expected_ > partitionSize_ + kMultipartOverhead) {
-        fail(ota::Check::TooLarge);
-        return;
-      }
-      std::string version;
-      if (ota::versionFromFileName(up.filename.c_str(), version)) {
-        fileVersion_ = version.c_str();
-        Serial.printf("OTA: from %s to %s\n", FW_VERSION, version.c_str());
-      }
-      return;
-    }
-
-    case UPLOAD_FILE_WRITE: {
-      if (failed_) return;
-      const uint8_t* data = up.buf;
-      size_t len = up.currentSize;
-      received_ += len;
-      if (ota::checkSize(received_, partitionSize_) == ota::Check::TooLarge) {
-        fail(ota::Check::TooLarge);
-        return;
-      }
-      // The first bytes decide whether this is an app for this board. Keep
-      // them until there are enough to check, then start writing.
-      if (headerLen_ < ota::kHeaderBytes) {
-        const size_t take = min(len, ota::kHeaderBytes - headerLen_);
-        memcpy(header_ + headerLen_, data, take);
-        headerLen_ += take;
-        data += take;
-        len -= take;
-        if (headerLen_ < ota::kHeaderBytes) return;
-        const ota::Check header = ota::checkHeader(header_, headerLen_);
-        if (header != ota::Check::Ok) {
-          fail(header);
-          return;
-        }
-        if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
-          fail(String("Could not start the update: ") + Update.errorString());
-          return;
-        }
-        if (Update.write(header_, headerLen_) != headerLen_) {
-          fail(String("Writing failed: ") + Update.errorString());
-          return;
-        }
-      }
-      if (len > 0 && Update.write(const_cast<uint8_t*>(data), len) != len) {
-        fail(String("Writing failed: ") + Update.errorString());
-        return;
-      }
-      logProgress(lastPercent_, received_, expected_);
-      return;
-    }
-
-    case UPLOAD_FILE_END: {
-      if (failed_) return;
-      if (headerLen_ < ota::kHeaderBytes) {
-        fail(ota::Check::TooSmall);
-        return;
-      }
-      // end(true): the image is complete even though its size was unknown.
-      // This also checks the image and marks it to start at the next boot.
-      if (!Update.end(true)) {
-        fail(String("The firmware file is damaged: ") + Update.errorString());
-        return;
-      }
-      Serial.printf("OTA: %u bytes written\n", (unsigned)received_);
-      return;
-    }
-
-    case UPLOAD_FILE_ABORTED:
-      fail("The upload was interrupted. Try again.");
-      return;
+String OtaWeb::install(WiFiClient& client, size_t size, uint8_t* buffer, size_t bufferSize,
+                       size_t& left) {
+  static const char* const kInterrupted = "The upload was interrupted.";
+  // The first bytes decide whether this is an app for this board.
+  size_t have = 0;
+  while (have < ota::kHeaderBytes) {
+    const size_t n = readSome(client, buffer + have, min(left, bufferSize - have));
+    if (n == 0) return kInterrupted;
+    have += n;
+    left -= n;
   }
-}
+  const ota::Check header = ota::checkHeader(buffer, have);
+  if (header != ota::Check::Ok) return ota::errorText(header);
 
-void OtaWeb::handleDone(WebServer& server) {
-  const bool ok = !failed_ && received_ > 0 && !Update.isRunning() && !Update.hasError();
-  String body;
-  if (ok) {
-    String version = fileVersion_.length() ? fileVersion_ : String("the new firmware");
-    body = "<div class=\"msg\">Update installed. The board now restarts with " +
-           webEscape(version) + ". This page goes back to the overview in 20 seconds.</div>"
-           "<meta http-equiv=\"refresh\" content=\"20;url=/\">";
-    server.send(200, "text/html; charset=utf-8", webPage("Firmware update", body));
-    restartAt_ = millis() + kRestartDelayMs;
-    if (restartAt_ == 0) restartAt_ = 1;
-  } else {
-    String message = error_.length() ? error_ : String("Choose a firmware file.");
-    body = "<div class=\"msg err\">" + webEscape(message) + "</div>"
-           "<p>Nothing was changed, the board keeps running " + webEscape(FW_VERSION) + ".</p>"
-           "<a class=\"btn primary\" href=\"/update\">Try again</a><a class=\"btn\" href=\"/\">Back</a>";
-    server.send(400, "text/html; charset=utf-8", webPage("Update failed", body));
-    if (Update.isRunning()) Update.abort();
+  uint32_t lowestHeap = ESP.getFreeHeap();
+  Serial.printf("OTA: free heap %u, largest block %u\n", (unsigned)lowestHeap,
+                (unsigned)ESP.getMaxAllocHeap());
+  if (lowestHeap < kMinFreeHeap || ESP.getMaxAllocHeap() < kMinBlock) {
+    return "The board has too little free memory now. Restart it and try again.";
   }
-  // Ready for the next request.
-  failed_ = false;
-  error_ = "";
-  received_ = 0;
-  headerLen_ = 0;
+  if (!Update.begin(size)) return String("Could not start: ") + Update.errorString() + ".";
+
+  int lastPercent = -1;
+  for (;;) {
+    if (Update.write(buffer, have) != have) {
+      return String("Writing failed: ") + Update.errorString() + ".";
+    }
+    lowestHeap = min(lowestHeap, ESP.getFreeHeap());
+    const int percent = static_cast<int>(static_cast<uint64_t>(size - left) * 100 / size);
+    if (percent != lastPercent) {
+      if (percent / 10 != lastPercent / 10) Serial.printf("OTA: %d%%\n", percent);
+      lastPercent = percent;
+      if (progress_) progress_(percent);
+    }
+    if (left == 0) break;
+    have = readSome(client, buffer, min(left, bufferSize));
+    if (have == 0) return kInterrupted;
+    left -= have;
+  }
+  Serial.printf("OTA: lowest free heap %u\n", (unsigned)lowestHeap);
+  // Checks the checksum and the SHA-256 of the image in flash, and only then
+  // makes it the one to start.
+  if (!Update.end()) return "The file is damaged. Download it again.";
+  return String();
 }

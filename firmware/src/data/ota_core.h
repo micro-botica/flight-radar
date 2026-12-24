@@ -1,9 +1,9 @@
 #pragma once
 
 // Pure rules for firmware updates over Wi-Fi (issue #25), free of Arduino so
-// they can be tested on a PC: which uploaded file is accepted, and what a
-// release version looks like. The web upload in ota_web.cpp uses them; an
-// automatic update from GitHub Releases (#62) can reuse the version parsing.
+// they can be tested on a PC: which uploaded file is accepted, when a new
+// version is good enough to keep, and what a release version looks like (for
+// the automatic update from GitHub Releases, #62).
 
 #include <stddef.h>
 #include <stdint.h>
@@ -14,8 +14,6 @@ namespace ota {
 
 enum class Check {
   Ok,
-  NotBin,      // File name does not end in .bin
-  FullImage,   // The -full.bin release file, which is meant for address 0x0
   TooSmall,    // Empty or shorter than an app header
   TooLarge,    // Does not fit in the update partition
   NotAnApp,    // Not an ESP32 app image (no image or app description magic)
@@ -28,33 +26,11 @@ constexpr size_t kHeaderBytes = 36;
 constexpr uint8_t kImageMagic = 0xE9;
 constexpr uint16_t kChipIdEsp32S3 = 9;
 constexpr uint32_t kAppDescMagic = 0xABCD5432;
+constexpr size_t kHashAppendedOffset = 23;
 
-inline bool endsWith(const std::string& s, const char* suffix) {
-  const std::string t(suffix);
-  return s.size() >= t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0;
-}
-
-inline std::string lower(const char* in) {
-  std::string out = in != nullptr ? in : "";
-  for (char& c : out) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  }
-  return out;
-}
-
-// The release has flight-radar-vX.Y.Z-update.bin (the app only) and
-// flight-radar-vX.Y.Z-full.bin (bootloader, partitions and app for address
-// 0x0). Only the app may be written to the update partition. A local build's
-// firmware.bin is accepted too.
-inline Check checkFileName(const char* name) {
-  const std::string n = lower(name);
-  if (!endsWith(n, ".bin")) return Check::NotBin;
-  if (endsWith(n, "-full.bin")) return Check::FullImage;
-  return Check::Ok;
-}
-
-// Checks the first kHeaderBytes of the upload. This also catches a renamed
-// full image: it starts with the bootloader, which has no app description.
+// Checks the first kHeaderBytes of the upload. This also catches the -full.bin
+// of a release, which is meant for address 0x0: it starts with the bootloader,
+// and that has no app description.
 inline Check checkHeader(const uint8_t* data, size_t len) {
   if (data == nullptr || len < kHeaderBytes) return Check::TooSmall;
   if (data[0] != kImageMagic) return Check::NotAnApp;
@@ -62,12 +38,14 @@ inline Check checkHeader(const uint8_t* data, size_t len) {
                          (static_cast<uint32_t>(data[34]) << 16) |
                          (static_cast<uint32_t>(data[35]) << 24);
   if (magic != kAppDescMagic) return Check::NotAnApp;
+  // Without the SHA-256 at the end a damaged file could pass as a good one.
+  if (data[kHashAppendedOffset] != 1) return Check::NotAnApp;
   const uint16_t chip = static_cast<uint16_t>(data[12] | (data[13] << 8));
   if (chip != kChipIdEsp32S3) return Check::WrongChip;
   return Check::Ok;
 }
 
-// Size of the file so far (or in total) against the free app partition.
+// Size of the file against the free app partition.
 inline Check checkSize(size_t size, size_t partitionSize) {
   if (size < kHeaderBytes) return Check::TooSmall;
   if (size > partitionSize) return Check::TooLarge;
@@ -78,12 +56,10 @@ inline Check checkSize(size_t size, size_t partitionSize) {
 inline const char* errorText(Check c) {
   switch (c) {
     case Check::Ok: return "";
-    case Check::NotBin: return "Choose a .bin file from the release.";
-    case Check::FullImage:
-      return "This is the -full.bin file. Choose the file that ends in -update.bin.";
     case Check::TooSmall: return "The file is empty or incomplete.";
     case Check::TooLarge: return "The file is too large for this board.";
-    case Check::NotAnApp: return "This is not a Flight Radar firmware file.";
+    case Check::NotAnApp:
+      return "This is not an update file. Choose the file that ends in -update.bin.";
     case Check::WrongChip: return "This firmware is for another chip.";
   }
   return "";
@@ -148,20 +124,32 @@ inline int compareVersions(const Version& a, const Version& b) {
   return a.pre < b.pre ? -1 : 1;
 }
 
-// The version in a release file name, for example "v1.2.0" from
-// "flight-radar-v1.2.0-update.bin". False for other names such as a local
-// build's firmware.bin.
-inline bool versionFromFileName(const char* name, std::string& out) {
-  const std::string prefix = "flight-radar-";
-  const std::string suffix = "-update.bin";
-  const std::string n = name != nullptr ? name : "";
-  if (n.size() <= prefix.size() + suffix.size()) return false;
-  if (n.compare(0, prefix.size(), prefix) != 0 || !endsWith(n, suffix.c_str())) return false;
-  const std::string v = n.substr(prefix.size(), n.size() - prefix.size() - suffix.size());
-  Version parsed;
-  if (!parseVersion(v, parsed)) return false;
-  out = v;
-  return true;
-}
+// Decides when a version that is on trial may stay: the display and the touch
+// controller started and the main loop kept running for a while. Wi-Fi and
+// internet do not count, because a router that is off says nothing about the
+// new version.
+class HealthCheck {
+ public:
+  static constexpr uint32_t kRunMs = 30000;
+  // A loop that stood still longer than this starts the count again.
+  static constexpr uint32_t kMaxGapMs = 5000;
+  // Not healthy this long after the start: back to the previous version.
+  static constexpr uint32_t kDeadlineMs = 120000;
+
+  // Call every loop. True when the version is good.
+  bool healthy(bool displayStarted, bool touchStarted, uint32_t nowMs) {
+    if (!running_ || nowMs - lastMs_ > kMaxGapMs) {
+      running_ = true;
+      sinceMs_ = nowMs;
+    }
+    lastMs_ = nowMs;
+    return displayStarted && touchStarted && nowMs - sinceMs_ >= kRunMs;
+  }
+
+ private:
+  bool running_ = false;
+  uint32_t sinceMs_ = 0;
+  uint32_t lastMs_ = 0;
+};
 
 }  // namespace ota

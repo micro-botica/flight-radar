@@ -630,6 +630,17 @@ StatusTracker statusTracker;
 bool simSetup = false;  // "Instellen" was tapped: the QR code is shown
 StatusView lastStatus;  // What the status layer shows, for the capture mode
 
+// A new version coming in over Wi-Fi (#25), started with the button under the
+// preview or SIM_UPDATE=1.
+constexpr uint32_t kSimUpdateMs = 12000;
+bool simUpdating = false;
+uint32_t simUpdateStartMs = 0;
+
+void simStartUpdate() {
+  simUpdating = true;
+  simUpdateStartMs = nowMs();
+}
+
 void simRetry() {
   statusTracker.retry();
   simWifi.retryNow();
@@ -661,6 +672,13 @@ void updateStatus() {
   const tm local = localNow();
   in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
   lastStatus = statusTracker.update(in, nowMs());
+  if (simUpdating) {
+    // On the board the screen goes away because it restarts.
+    const uint32_t ms = nowMs() - simUpdateStartMs;
+    lastStatus.kind = ms < kSimUpdateMs + 1500 ? StatusKind::Updating : StatusKind::None;
+    lastStatus.percent = ms < kSimUpdateMs ? static_cast<int>(ms * 100 / kSimUpdateMs) : 100;
+    if (lastStatus.kind == StatusKind::None) simUpdating = false;
+  }
   // Fixed fake password: on the board it is random for every start.
   statusScreenUpdate(lastStatus, "Radar-1A2B", "kmpxrqht", "4.3.2.1");
 }
@@ -916,6 +934,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE void sim_router(int on) { simWifiDriver.routerOn
 // starts again, as saveSetup() does on the board.
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_setup_done() { simFinishSetup(); }
 
+// Called by shell.html: a new version comes in over Wi-Fi (#25).
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_update() { simStartUpdate(); }
+
 // Called by shell.html when live data cannot be loaded: back to the recording.
 extern "C" EMSCRIPTEN_KEEPALIVE void sim_use_recording() {
   if (noAircraft) setNoAircraft(false);
@@ -1031,6 +1052,7 @@ int main(int, char**) {
   if (std::getenv("SIM_LOCATION_ESTIMATED") != nullptr) {
     radarSetLocationEstimated(true, "Postcode niet gevonden");
   }
+  if (std::getenv("SIM_UPDATE") != nullptr) simStartUpdate();
   if (std::getenv("SIM_NIGHT") != nullptr) setSimTime(SimTime::Night);
   if (const char* data = std::getenv("SIM_DATA")) {
     if (std::strcmp(data, "searching") == 0) setSimData(SimData::Searching);

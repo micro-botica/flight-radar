@@ -62,6 +62,8 @@ Add `SIM_NIGHT=1` to show the radar in night mode: the time is then 23:48. Only 
 
 Add `SIM_PROFILE_QR=1` to open the settings with the QR code to the profile page (#202). The code holds a made-up address, so scanning it opens nothing.
 
+Add `SIM_UPDATE=1` to start with the screen "Nieuwe versie installeren" (#25), which fills up in 12 seconds.
+
 Add `SIM_VERSION=1` to open the settings with the page "Over deze radar" (#63). The version and build date are fixed (`v0.2.0`, 24 december 2026), so pictures only change when the UI changes.
 
 Add `SIM_SWIPE=left` (or `right`, `up`, `down`) and `SIM_FRAMES=200` to drag across the screen first, so the screenshot shows where one swipe leads.

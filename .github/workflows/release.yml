@@ -159,7 +159,9 @@ jobs:
 
           **New board:** open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome or Edge, connect the board over USB-C and write \`flight-radar-$VERSION-full.bin\` to address \`0x0\`. This erases saved Wi-Fi and location profiles.
 
-          **Update, keeping your settings:** write \`flight-radar-$VERSION-update.bin\` to address \`0x10000\`.
+          **Update, keeping your settings:** write \`flight-radar-$VERSION-update.bin\` to address \`0x10000\`. If the board was ever updated over Wi-Fi, see [Going back to an older version](https://github.com/$GH_REPO#going-back-to-an-older-version) first.
+
+          **Update over Wi-Fi (from v0.4.0 on):** open \`http://flightradar.local/update\`, enter the PIN and choose \`flight-radar-$VERSION-update.bin\`.
 
           More details are in the [README](https://github.com/$GH_REPO#releases).
           NOTES

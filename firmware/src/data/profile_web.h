@@ -33,9 +33,9 @@ class ProfileWeb {
   // stops it when Wi-Fi is lost.
   void update(bool wifiConnected);
 
-  // The server, so other pages (firmware update) can add their routes.
+  // The server, so other pages (firmware update) can add their routes. Those
+  // check the login themselves, see webPinAuthorized().
   WebServer& server() { return server_; }
-  bool running() const { return running_; }
 
  private:
   void start();
