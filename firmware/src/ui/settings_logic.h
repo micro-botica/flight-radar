@@ -45,6 +45,13 @@ constexpr size_t kSettingsNameSize = 33;  // 32 bytes of UTF-8 plus the end
 constexpr int kNightStartMinute = 23 * 60;
 constexpr int kNightEndMinute = 7 * 60;
 
+// Whether night mode is on now: the switch is on, the local time is known and
+// inside the window, which runs past midnight. Unknown time means day.
+constexpr bool nightModeActive(bool nightAuto, bool timeKnown, int minuteOfDay) {
+  return nightAuto && timeKnown &&
+         (minuteOfDay >= kNightStartMinute || minuteOfDay < kNightEndMinute);
+}
+
 // What the settings screen edits. The screen starts from a copy of the saved
 // values when it opens and hands the result back when it closes.
 struct SettingsDraft {
@@ -136,7 +143,7 @@ inline void settingsNightText(char* out, size_t size) {
            kNightEndMinute / 60, kNightEndMinute % 60);
 }
 
-// Compares the saved values with the result of the screen. Profiles are
+// Compares the values the screen opened with (`saved`) and its result. Profiles are
 // compared by position; a draft with another number of profiles (the list
 // changed on the phone while the screen was open) changes no profile.
 inline SettingsChanges settingsDiff(const SettingsDraft& saved, const SettingsDraft& result) {

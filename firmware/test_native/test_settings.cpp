@@ -83,6 +83,30 @@ static void testNames() {
   CHECK(strcmp(nightText, "Van 23:00 tot 7:00") == 0);
 }
 
+static void testNightWindow() {
+  puts("settings: night mode between 23:00 and 7:00, only when on and the time is known");
+  CHECK(!nightModeActive(true, true, 22 * 60 + 59));
+  CHECK(nightModeActive(true, true, 23 * 60));
+  CHECK(nightModeActive(true, true, 23 * 60 + 59));
+  CHECK(nightModeActive(true, true, 0));
+  CHECK(nightModeActive(true, true, 6 * 60 + 59));
+  CHECK(!nightModeActive(true, true, 7 * 60));
+  CHECK(!nightModeActive(true, true, 14 * 60));
+  CHECK(!nightModeActive(false, true, 2 * 60));
+  CHECK(!nightModeActive(true, false, 0));  // Time unknown: day
+}
+
+static void testNightRings() {
+  puts("radar: at night only the rings at half and full range");
+  for (int i = 0; i < kRadarRingCount; i++) CHECK(radarRingVisible(i, false));
+  CHECK(!radarRingVisible(0, true));
+  CHECK(radarRingVisible(1, true));
+  CHECK(!radarRingVisible(2, true));
+  CHECK(radarRingVisible(3, true));
+  CHECK(!radarRingVisible(-1, false));
+  CHECK(!radarRingVisible(kRadarRingCount, false));
+}
+
 static SettingsDraft draftWith(int count, int active) {
   SettingsDraft d;
   d.profileCount = count;
@@ -195,6 +219,8 @@ void runSettingsTests() {
   testProfileCycle();
   testRange();
   testNames();
+  testNightWindow();
+  testNightRings();
   testDiff();
   testPacking();
   testNavigationToSettings();

@@ -19,10 +19,13 @@ lv_obj_t* dotsRow = nullptr;
 lv_obj_t* statusLayer = nullptr;
 Screen current = Screen::Radar;
 Screen settingsFrom = Screen::Radar;  // Main screen the settings were opened from
+bool night = false;
 
 lv_obj_t* screenObj(Screen s) { return screens[static_cast<int>(s)]; }
 
 void updateDots() {
+  const uint32_t activeColor = night ? theme::kNightDotActive : theme::kTextWhite;
+  const uint32_t inactiveColor = night ? theme::kNightDotInactive : theme::kInactive;
   const int active = navPageIndex(current);
   if (active < 0) {
     lv_obj_add_flag(dotsRow, LV_OBJ_FLAG_HIDDEN);
@@ -32,8 +35,7 @@ void updateDots() {
   for (int i = 0; i < kPageCount; i++) {
     const bool on = i == active;
     lv_obj_set_width(dots[i], on ? theme::kPageDotActiveWidth : theme::kPageDotHeight);
-    lv_obj_set_style_bg_color(
-        dots[i], theme::color(on ? theme::kTextWhite : theme::kInactive), 0);
+    lv_obj_set_style_bg_color(dots[i], theme::color(on ? activeColor : inactiveColor), 0);
   }
 }
 
@@ -176,6 +178,13 @@ void navGoTo(Screen screen) {
 }
 
 void navCloseSettings() { navGoTo(navAfterSettings(settingsFrom)); }
+
+void navSetNight(bool on) {
+  if (on == night) return;
+  night = on;
+  radarSetLabelMode(night ? RadarLabelMode::Night : RadarLabelMode::Day);
+  updateDots();
+}
 
 Screen navCurrent() { return current; }
 

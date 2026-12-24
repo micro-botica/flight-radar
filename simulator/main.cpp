@@ -70,17 +70,25 @@ constexpr uint32_t kCaptureStepMs = 20;
 
 uint32_t nowMs() { return virtualTime ? virtualMs : SDL_GetTicks(); }
 
-// Local time for the clock and the status screens: the PC's time, or in
-// capture mode a fixed afternoon that runs on with the virtual clock.
+// Which time it is in the simulator (#23): the PC's own time, an afternoon
+// (14:32) or a night (23:48), to see day and night mode at any moment. Chosen
+// with the buttons under the preview or SIM_NIGHT=1. Both run on.
+enum class SimTime { Real, Day, Night };
+SimTime simTime = SimTime::Real;
+uint32_t simTimeStartMs = 0;
+
+// Local time for the clock, night mode and the status screens: the PC's time,
+// or a fixed time that runs on. Capture mode always uses the afternoon.
 tm localNow() {
   tm local{};
-  if (virtualTime) {
+  if (virtualTime || simTime != SimTime::Real) {
+    const bool night = simTime == SimTime::Night;
     local.tm_year = 2026 - 1900;
     local.tm_mon = 5;  // June
     local.tm_mday = 16;
-    local.tm_hour = 14;
-    local.tm_min = 32;
-    local.tm_sec = static_cast<int>(virtualMs / 1000);
+    local.tm_hour = night ? 23 : 14;
+    local.tm_min = night ? 48 : 32;
+    local.tm_sec = static_cast<int>((nowMs() - simTimeStartMs) / 1000);
     local.tm_isdst = -1;
     std::mktime(&local);  // Normalizes the seconds and fills in the weekday
     return local;
@@ -214,10 +222,23 @@ float liveLon = 0.0f;
 constexpr uint32_t kMoveStepMs = 1000;  // Move the aircraft once per second
 constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
 
+// Mock location profiles and device settings for the settings screen (#58):
+// three places with their own range, kept in memory only. Brightness dims the
+// preview, as the backlight would on the board.
+struct SimProfile {
+  const char* name;
+  int rangeKm;
+};
+SimProfile simProfiles[] = {{"Thuis", 40}, {"Werk", 20}, {"Vakantiehuis", 80}};
+constexpr int kSimProfileCount = sizeof(simProfiles) / sizeof(simProfiles[0]);
+int simActiveProfile = 0;
+DeviceSettings simDevice;
+
 // "Empty sky" (#82): an empty list, so the radar shows "Geen vliegtuigen in
 // bereik". Chosen with the button under the preview, or SIM_NO_AIRCRAFT=1 on
 // the native simulator. "Bereik vergroten" works like on the board: one step
-// larger for this session, back to 40 km when another place is chosen.
+// larger for this session, back to the profile's range when another place is
+// chosen.
 bool noAircraft = false;
 int rangeKm = kRadarDefaultRangeKm;
 
@@ -307,7 +328,7 @@ void onRangeRequest(int nextRangeKm) {
 void setNoAircraft(bool on) {
   noAircraft = on;
   if (on) busySky = false;
-  rangeKm = kRadarDefaultRangeKm;
+  rangeKm = simProfiles[simActiveProfile].rangeKm;
   radarSetRange(rangeKm);
   startSearch(kSimFetchMs);
 }
@@ -427,17 +448,8 @@ void updateAircraft() {
   showAircraft(aircraftList);
 }
 
-// Mock location profiles and device settings for the settings screen (#58):
-// three places with their own range, kept in memory only. Brightness dims the
-// preview, as the backlight would on the board.
-struct SimProfile {
-  const char* name;
-  int rangeKm;
-};
-SimProfile simProfiles[] = {{"Thuis", 40}, {"Werk", 20}, {"Vakantiehuis", 80}};
-constexpr int kSimProfileCount = sizeof(simProfiles) / sizeof(simProfiles[0]);
-int simActiveProfile = 0;
-DeviceSettings simDevice;
+// What the settings screen opened with, as on the board.
+SettingsDraft simOpened;
 
 const char* activeProfileName() { return simProfiles[simActiveProfile].name; }
 
@@ -452,15 +464,14 @@ void simLoadSettings(SettingsDraft& d) {
   d.activeProfile = simActiveProfile;
   for (int i = 0; i < kSimProfileCount; i++) {
     settingsCopyName(simProfiles[i].name, d.names[i]);
-    d.rangeKm[i] = simProfiles[i].rangeKm;
+    d.rangeKm[i] = i == simActiveProfile ? rangeKm : simProfiles[i].rangeKm;
   }
   d.device = simDevice;
+  simOpened = d;
 }
 
 void simSettingsDone(const SettingsDraft& result) {
-  SettingsDraft saved;
-  simLoadSettings(saved);
-  const SettingsChanges changes = settingsDiff(saved, result);
+  const SettingsChanges changes = settingsDiff(simOpened, result);
   for (int i = 0; i < kSimProfileCount; i++) {
     if (changes.rangeChanged[i]) simProfiles[i].rangeKm = result.rangeKm[i];
   }
@@ -470,7 +481,8 @@ void simSettingsDone(const SettingsDraft& result) {
   // The aircraft stay those of the recording; only the range follows the
   // profile, like "Bereik vergroten" does.
   const int profileRange = simProfiles[simActiveProfile].rangeKm;
-  if (changes.any() && profileRange != rangeKm) onRangeRequest(profileRange);
+  const bool applies = changes.activeChanged || changes.rangeChanged[simActiveProfile];
+  if (applies && profileRange != rangeKm) onRangeRequest(profileRange);
 }
 
 // Mock data for the clock: the local time (see localNow()), a profile name and the
@@ -484,6 +496,12 @@ void updateClock() {
   data.webPin = "123456";  // Fixed fake PIN: hold the clock to see it
   clockScreenUpdate(data);
   radarSetClock(data);  // The time top right on the radar
+  navSetNight(nightModeActive(simDevice.nightAuto, data.timeValid, data.hour * 60 + data.minute));
+}
+
+void setSimTime(SimTime time) {
+  simTime = time;
+  simTimeStartMs = nowMs();
 }
 
 // Mock weather: half cloudy, with rain coming up in the forecast.
@@ -885,10 +903,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void sim_data(int mode) {
                          : SimData::Arrives);
 }
 
-// Called by shell.html for the "Day" and "Night" buttons: the radar in day
-// or night colors.
-extern "C" EMSCRIPTEN_KEEPALIVE void sim_night(int on) {
-  radarSetLabelMode(on != 0 ? RadarLabelMode::Night : RadarLabelMode::Day);
+// Called by shell.html for the "Time" buttons (#23): 0 the time of this
+// computer, 1 an afternoon, 2 a night. Night mode follows from it by the same
+// rule as on the board, and only when it is on in the settings.
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_time(int mode) {
+  setSimTime(mode == 1 ? SimTime::Day : mode == 2 ? SimTime::Night : SimTime::Real);
 }
 
 // Called by shell.html for the "Busy sky" button: kBusySkyCount aircraft in
@@ -961,7 +980,7 @@ int main(int, char**) {
   if (std::getenv("SIM_LOCATION_ESTIMATED") != nullptr) {
     radarSetLocationEstimated(true, "Postcode niet gevonden");
   }
-  if (std::getenv("SIM_NIGHT") != nullptr) radarSetLabelMode(RadarLabelMode::Night);
+  if (std::getenv("SIM_NIGHT") != nullptr) setSimTime(SimTime::Night);
   if (const char* data = std::getenv("SIM_DATA")) {
     if (std::strcmp(data, "searching") == 0) setSimData(SimData::Searching);
     if (std::strcmp(data, "postcode") == 0) setSimData(SimData::Postcode);

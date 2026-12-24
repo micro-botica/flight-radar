@@ -39,6 +39,9 @@ int rangeKm = kRadarDefaultRangeKm;
 RadarLabelMode labelMode = RadarLabelMode::Day;
 lv_obj_t* layers[kLayerCount] = {};
 lv_obj_t* ringLabels[kRadarRingCount] = {};
+lv_obj_t* rings[kRadarRingCount] = {};
+lv_obj_t* northLabel = nullptr;
+lv_obj_t* northArrow = nullptr;
 
 // Aircraft: a fixed pool of icon objects and callsign labels, created once and
 // moved on every update (no objects are created or deleted while running).
@@ -93,8 +96,11 @@ char noticeTitleText[48] = "";
 lv_obj_t* homeRing = nullptr;
 lv_obj_t* homeDot = nullptr;
 lv_obj_t* estimatedPill = nullptr;
+lv_obj_t* estimatedPin = nullptr;
+lv_obj_t* estimatedText = nullptr;
 lv_obj_t* noticeCard = nullptr;
 lv_obj_t* noticeTitle = nullptr;
+lv_obj_t* noticeBody = nullptr;
 
 // Edge info (style guide, "Radarscherm"): the aircraft count top left (a
 // moon at night) and the time top right, each centered in a 60 x 24 px box.
@@ -105,6 +111,13 @@ lv_obj_t* moonIcon = nullptr;
 lv_obj_t* countLabel = nullptr;
 lv_obj_t* timeLabel = nullptr;
 char timeText[8] = "--:--";
+
+bool isNight() { return labelMode == RadarLabelMode::Night; }
+
+// "Let op" (location estimated) by day, and dimmed at night as in 7g.
+lv_color_t warningColor() {
+  return theme::color(isNight() ? theme::kNoticeWarningNight : theme::kWarning);
+}
 
 // The radar is only decoration: nothing on it may take touches away from the
 // screen, which handles the swipe gestures.
@@ -168,6 +181,7 @@ void createNorth(lv_obj_t* parent) {
   lv_obj_set_style_text_color(n, theme::color(theme::kTextWhite), 0);
   lv_obj_align(n, LV_ALIGN_TOP_MID, 0, theme::kNorthLabelTopY);
   passTouches(n);
+  northLabel = n;
 
   // A box around the triangle that draws it in its own draw event.
   lv_obj_t* arrow = lv_obj_create(parent);
@@ -177,21 +191,24 @@ void createNorth(lv_obj_t* parent) {
                  theme::kNorthArrowTopY - 1);
   lv_obj_add_event_cb(arrow, drawNorthArrow, LV_EVENT_DRAW_MAIN, nullptr);
   passTouches(arrow);
+  northArrow = arrow;
 }
 
 int homeRingSize() { return estimated ? theme::kEstimatedHomeRingSize : theme::kHomeRingSize; }
 
-// Normal: white dot with a 20 px ring in Accent. Location estimated: dot and a
-// 46 px ring in Let op.
+// Normal: white dot with a 20 px ring in Accent, at night a grey dot without
+// ring. Location estimated: dot and a 46 px ring in Let op.
 void updateHome() {
   if (homeRing == nullptr) return;
   const int size = homeRingSize();
   lv_obj_set_size(homeRing, size, size);
   lv_obj_align(homeRing, LV_ALIGN_CENTER, 0, 0);
+  const bool night = isNight();
+  ui::setHidden(homeRing, night && !estimated);
   lv_obj_set_style_border_color(homeRing,
-                                theme::color(estimated ? theme::kWarning : theme::kAccent), 0);
-  lv_obj_set_style_bg_color(homeDot,
-                            theme::color(estimated ? theme::kWarning : theme::kTextWhite), 0);
+                                estimated ? warningColor() : theme::color(theme::kAccent), 0);
+  const uint32_t dot = night ? theme::kNightText : theme::kTextWhite;
+  lv_obj_set_style_bg_color(homeDot, estimated ? warningColor() : theme::color(dot), 0);
 }
 
 void createHome(lv_obj_t* parent) {
@@ -227,7 +244,8 @@ void updateLabels() {
     lv_label_set_text(label, buf);
     lv_obj_set_style_text_color(label, text, 0);
     lv_obj_set_style_bg_color(label, box, 0);
-    if (radarRingLabelVisible(i, radarEffectiveLabelMode(labelMode, estimated))) {
+    if (radarRingVisible(i, night) &&
+        radarRingLabelVisible(i, radarEffectiveLabelMode(labelMode, estimated))) {
       lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
     } else {
       lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
@@ -478,7 +496,7 @@ void drawPin(lv_event_t* e) {
   lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
   lv_area_t area;
   lv_obj_get_coords(obj, &area);
-  const lv_color_t color = theme::color(theme::kWarning);
+  const lv_color_t color = warningColor();
   const int w = theme::kEstimatedPinLineWidth;
   const lv_point_t center = {static_cast<lv_coord_t>(area.x1 + 8),
                              static_cast<lv_coord_t>(area.y1 + 7)};
@@ -523,7 +541,6 @@ void createLocationEstimated(lv_obj_t* parent) {
   lv_obj_set_size(estimatedPill, LV_SIZE_CONTENT, theme::kEstimatedPillHeight);
   lv_obj_set_style_pad_hor(estimatedPill, theme::kEstimatedPillPadX, 0);
   lv_obj_set_style_radius(estimatedPill, theme::kEstimatedPillHeight / 2, 0);
-  lv_obj_set_style_bg_color(estimatedPill, theme::color(theme::kWarningSurface), 0);
   lv_obj_set_style_bg_opa(estimatedPill, LV_OPA_COVER, 0);
   lv_obj_set_flex_flow(estimatedPill, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(estimatedPill, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
@@ -542,12 +559,13 @@ void createLocationEstimated(lv_obj_t* parent) {
   lv_obj_set_size(pin, theme::kEstimatedPinSize, theme::kEstimatedPinSize);
   lv_obj_add_event_cb(pin, drawPin, LV_EVENT_DRAW_MAIN, nullptr);
   passTouches(pin);
+  estimatedPin = pin;
 
   lv_obj_t* text = lv_label_create(estimatedPill);
   lv_obj_set_style_text_font(text, theme::kFontSmall, 0);
-  lv_obj_set_style_text_color(text, theme::color(theme::kWarning), 0);
   lv_label_set_text(text, "Locatie geschat");
   passTouches(text);
+  estimatedText = text;
 
   noticeCard = lv_obj_create(parent);
   lv_obj_remove_style_all(noticeCard);
@@ -556,7 +574,6 @@ void createLocationEstimated(lv_obj_t* parent) {
   lv_obj_set_style_pad_hor(noticeCard, theme::kEstimatedNoticePadX, 0);
   lv_obj_set_style_pad_ver(noticeCard, theme::kEstimatedNoticePadY, 0);
   lv_obj_set_style_radius(noticeCard, theme::kPanelRadius, 0);
-  lv_obj_set_style_bg_color(noticeCard, theme::color(theme::kSurface), 0);
   lv_obj_set_style_bg_opa(noticeCard, LV_OPA_COVER, 0);
   lv_obj_set_flex_flow(noticeCard, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(noticeCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
@@ -569,7 +586,6 @@ void createLocationEstimated(lv_obj_t* parent) {
   noticeTitle = lv_label_create(noticeCard);
   lv_obj_set_width(noticeTitle, textWidth);
   lv_obj_set_style_text_font(noticeTitle, theme::kFontButton, 0);
-  lv_obj_set_style_text_color(noticeTitle, theme::color(theme::kTextWhite), 0);
   lv_obj_set_style_text_align(noticeTitle, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_text(noticeTitle, noticeTitleText);
   passTouches(noticeTitle);
@@ -577,14 +593,13 @@ void createLocationEstimated(lv_obj_t* parent) {
   lv_obj_t* body = lv_label_create(noticeCard);
   lv_obj_set_width(body, textWidth);
   lv_obj_set_style_text_font(body, theme::kFontSmall, 0);
-  lv_obj_set_style_text_color(body, theme::color(theme::kText2), 0);
   lv_obj_set_style_text_align(body, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
   lv_label_set_text(body,
                     "Positie via internet, tot ca. 5 km nauwkeurig. "
                     "Pas de postcode aan op je telefoon.");
   passTouches(body);
-
+  noticeBody = body;
 }
 
 // Draws the moon: a disc with a smaller disc in the night background cut
@@ -670,6 +685,33 @@ void updateEdgeInfo() {
   lv_obj_set_pos(countLabel, theme::kCountBoxX + layout.textX,
                  radarCornerTop(theme::kCornerBoxY, theme::kCornerBoxHeight,
                                 lv_font_get_line_height(theme::kFontCorner)));
+}
+
+// The fixed parts of the radar in the day or night colors (style guide,
+// "Nachtmodus"). The sweep, ring labels, aircraft, edge info and the notices of
+// radar_notice.h choose their own colors when they are updated.
+void applyMode() {
+  if (rings[0] == nullptr) return;  // Not created yet
+  const bool night = isNight();
+  const lv_color_t background = theme::color(night ? theme::kNightBackground : theme::kBackground);
+  lv_obj_set_style_bg_color(lv_obj_get_parent(layers[0]), background, 0);
+  for (int i = 0; i < kRadarRingCount; i++) {
+    lv_obj_set_style_border_color(rings[i],
+                                  theme::color(night ? theme::kNightRing : theme::kLineStrong), 0);
+    ui::setHidden(rings[i], !radarRingVisible(i, night));
+  }
+  ui::setTextColor(northLabel, theme::color(night ? theme::kNightMuted : theme::kTextWhite));
+  ui::setHidden(northArrow, night);
+  updateHome();
+  // "Locatie geschat": the guide has no night version, so the night colors of
+  // the other notices are used.
+  lv_obj_set_style_bg_color(estimatedPill,
+                            night ? background : theme::color(theme::kWarningSurface), 0);
+  ui::setTextColor(estimatedText, warningColor());
+  lv_obj_invalidate(estimatedPin);
+  lv_obj_set_style_bg_color(noticeCard, night ? background : theme::color(theme::kSurface), 0);
+  ui::setTextColor(noticeTitle, theme::color(night ? theme::kNightText : theme::kTextWhite));
+  ui::setTextColor(noticeBody, theme::color(night ? theme::kNightMuted : theme::kText2));
 }
 
 void updateAircraft() {
@@ -804,13 +846,14 @@ void updateAircraft() {
 void radarCreate(lv_obj_t* screen) {
   for (int i = 0; i < kLayerCount; i++) layers[i] = createLayer(screen);
 
-  lv_obj_t* rings = radarLayer(RadarLayer::Rings);
+  lv_obj_t* ringLayer = radarLayer(RadarLayer::Rings);
   for (int i = 0; i < kRadarRingCount; i++) {
     const bool outer = i == kRadarRingCount - 1;
-    createRing(rings, theme::kRingRadius[i],
-               outer ? theme::kRingWidthOuter : theme::kRingWidthInner, theme::kLineStrong);
+    rings[i] = createRing(ringLayer, theme::kRingRadius[i],
+                          outer ? theme::kRingWidthOuter : theme::kRingWidthInner,
+                          theme::kLineStrong);
   }
-  createHome(rings);
+  createHome(ringLayer);
   createSweep(radarLayer(RadarLayer::Sweep));
   createRingLabels(radarLayer(RadarLayer::RingLabels));
   createNorth(radarLayer(RadarLayer::EdgeInfo));
@@ -818,6 +861,7 @@ void radarCreate(lv_obj_t* screen) {
   createLocationEstimated(radarLayer(RadarLayer::EdgeInfo));
   createEdgeInfo(radarLayer(RadarLayer::EdgeInfo));
   createAircraftPool();
+  applyMode();
   // One timer for the notices: the steps of the 7f aircraft (125 ms in the
   // day, every second tick at night) and the timing of 7f and the card.
   lv_timer_create(noticeTick, kRadarSearchStepMsDay, nullptr);
@@ -833,7 +877,9 @@ void radarSetRange(int km) {
 }
 
 void radarSetLabelMode(RadarLabelMode mode) {
+  if (mode == labelMode) return;
   labelMode = mode;
+  applyMode();
   if (sweep != nullptr) lv_obj_invalidate(sweep);  // Fans on or off, other color
   updateLabels();
   updateAircraft();

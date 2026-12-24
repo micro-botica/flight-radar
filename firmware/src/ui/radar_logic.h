@@ -78,6 +78,12 @@ constexpr bool radarRingLabelVisible(int ring, RadarLabelMode mode) {
   }
 }
 
+// Whether the line of ring 0 to 3 shows: all four by day, at night only the
+// rings at half range and full range (20 and 40 km at the 40 km range).
+constexpr bool radarRingVisible(int ring, bool night) {
+  return ring >= 0 && ring < kRadarRingCount && (!night || ring == 1 || ring == 3);
+}
+
 // Screen rectangle with inclusive corners, like lv_area_t.
 struct RadarRect {
   int x1;

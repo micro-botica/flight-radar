@@ -14,8 +14,8 @@ constexpr int kBrightnessDefault = 100;
 
 struct DeviceSettings {
   int brightness = kBrightnessDefault;  // Percent, kBrightnessMin to kBrightnessMax
-  // Night mode between 23:00 and 7:00 (issue #23). Only stored for now: night
-  // mode itself reads this setting once it is built.
+  // Night mode switches on by itself between 23:00 and 7:00 (issue #23, see
+  // nightModeActive() in ui/settings_logic.h).
   bool nightAuto = true;
 };
 
