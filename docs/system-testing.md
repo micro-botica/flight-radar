@@ -207,6 +207,8 @@ Radar, clock and weather are now pages side by side on one LVGL screen. While th
 | Pill slides along | Watch the page dots while dragging and when tapping a dot | The white pill slides between the dots with the finger, and in a short animation after a tap |
 | Smooth on the board | Drag between radar, clock and weather, also with many aircraft on the radar | The movement keeps up with the finger without clear stutter, and the picture does not shift sideways or show stripes (#173). If it stutters, note on which screen and how many aircraft were shown. |
 | Taps and up/down swipes | Tap an aircraft icon and the range button, swipe up and down on the radar, start a sideways drag on an icon | Taps and up/down swipes work as before; a sideways drag that starts on an icon moves the pages and does not count as a tap |
+| Notices on the radar | While "Geen gegevens", "Geen vliegtuigen in bereik" or "Locatie geschat" shows: drag sideways, also starting on the button or the pill, then tap the button | The notice moves along with the radar; the drag does not press the button, and a plain tap on it still works |
+| PIN on the clock | Hold a finger still on an empty part of the clock for about a second | The PIN shows, as before; a swipe does not show it |
 
 ## Radar background (issue #16)
 

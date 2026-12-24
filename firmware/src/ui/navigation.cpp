@@ -243,14 +243,15 @@ lv_obj_t* createScreen() {
   return scr;
 }
 
-// A page on the pager: display sized, transparent, and touches on empty parts
-// go to the pager (for the up and down swipes).
+// A page on the pager: display sized and transparent. It takes touches on its
+// empty parts, so the clock sees a long press (its PIN), and passes the up and
+// down swipes on to the pager.
 lv_obj_t* createPage(int index) {
   lv_obj_t* page = lv_obj_create(pager);
   lv_obj_remove_style_all(page);
   lv_obj_set_size(page, theme::kScreenSize, theme::kScreenSize);
   lv_obj_set_pos(page, 0, 0);
-  lv_obj_clear_flag(page, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(page, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(page, LV_OBJ_FLAG_GESTURE_BUBBLE);
   lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
@@ -377,6 +378,7 @@ void navGoTo(Screen screen) {
   if (screen == Screen::List) listScreenScrollToTop();  // Always open at the nearest
   lv_scr_load_anim(screenObj(screen), animFor(from, screen), kAnimMs, 0, false);
 }
+
 Screen navCurrent() { return current; }
 
 lv_obj_t* navStatusLayer() { return statusLayer; }
