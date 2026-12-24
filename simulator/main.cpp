@@ -29,6 +29,7 @@
 #include "ui/status_screen.h"
 #include "ui/sweep_logic.h"
 #include "ui/theme.h"
+#include "ui/version_page.h"
 #include "ui/weather_screen.h"
 
 #ifdef __EMSCRIPTEN__
@@ -959,6 +960,7 @@ int main(int, char**) {
   // Same UI as the firmware.
   navInit();
   radarOnRangeRequest(onRangeRequest);
+  versionPageSet("v0.2.0", "Dec 24 2026");  // Fixed, so pictures stay the same
   settingsScreenOnLoad(simLoadSettings);
   settingsScreenOnDone(simSettingsDone);
   settingsScreenOnBrightness(simSetBrightness);
@@ -995,6 +997,10 @@ int main(int, char**) {
   if (std::getenv("SIM_PROFILE_QR") != nullptr) {
     navGoTo(Screen::Settings);
     profileQrOpen();
+  }
+  if (std::getenv("SIM_VERSION") != nullptr) {
+    navGoTo(Screen::Settings);
+    versionPageOpen();
   }
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;

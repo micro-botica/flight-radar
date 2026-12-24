@@ -8,7 +8,8 @@
 // the location profile with arrows, the range of that profile (20, 40 or
 // 80 km), the brightness with minus and plus, night mode on or off, and
 // "Gereed". It opens with a swipe down from a main screen. The round button next
-// to "Gereed" shows the QR code to the profile page (profile_qr.h, #202).
+// to "Gereed" shows the QR code to the profile page (profile_qr.h, #202), the
+// one on the left the version of the firmware (version_page.h, #63).
 //
 // The screen edits a draft. When it opens it asks for the saved values
 // (settingsScreenOnLoad), and when it closes, with "Gereed" or a swipe up, it

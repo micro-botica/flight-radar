@@ -342,6 +342,18 @@ Which addresses become a link and the layout are covered by native tests (`profi
 | New address | Give the board another address in the router and let it reconnect, open the page again | The code leads to the new address |
 | No Wi-Fi | Switch the router off and open the page within 10 seconds | "Nog geen wifi" instead of a code; it appears by itself once Wi-Fi is back |
 
+## Version and build date (issue #63)
+
+The round "i" button left of "Gereed" on the settings screen opens "Over deze radar" with the version and the build date. The version is the Git tag for a release and `dev` for every other build. The date is the day the firmware was compiled (UTC for a release); a local build that reuses old files can show an older date.
+
+The texts and the layout are covered by native tests (`version_logic.h`, `test_version.cpp`). The look is checked in the browser preview, which always shows `v0.2.0` and 24 december 2026. Tracked in #115 (T01).
+
+| Check | How | Expected |
+|---|---|---|
+| Release | Flash a release, swipe down for the settings, tap the "i" button | The version is the tag of that release, the same as in the serial line `Flight Radar vX.Y.Z starting`, and the date is the day it was built |
+| Own build | Flash with `pio run -t upload` after a clean build, open the page | The version is `dev`, the date is today |
+| Open and close | Tap "Terug", open it again and swipe up | "Terug" goes back to the settings and keeps changes made there; a swipe up leaves the settings. The text is sharp, the "i" button is easy to hit and does not press "Gereed". |
+
 ## Night mode (issue #23)
 
 Between 23:00 and 7:00 local time the radar switches to its night version by itself, when "Nachtmodus" is on in the settings (the default). The time comes from the RTC or NTP; while it is unknown the radar stays in day mode. The look follows the style guide, "Nachtmodus", and `docs/design/schermen/nacht.png`: black background, only the rings and labels of 20 and 40 km (at the 40 km range), a grey N without the arrow, a grey home dot without its ring, only the sweep line at 14 s per revolution, 22 px icons in the night altitude colors, 3 callsigns, a moon instead of the count and dimmed page dots. The notices on the radar have their own night colors; "Locatie geschat" uses the same ones. The clock, weather, list and settings screens keep their day colors, because the style guide has no night version of them, and the backlight stays at the chosen brightness.

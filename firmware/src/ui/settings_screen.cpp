@@ -6,6 +6,7 @@
 #include "navigation.h"
 #include "profile_qr.h"
 #include "theme.h"
+#include "version_page.h"
 
 static_assert(kSettingsRowX * 2 + kSettingsRowWidth == theme::kScreenSize,
               "the settings rows must be centered");
@@ -21,7 +22,7 @@ using ui::setText;
 using ui::setTextColor;
 
 // The glyph a round button draws: no font has these, so they are lines.
-enum class Glyph { Left, Right, Minus, Plus, QrCode };
+enum class Glyph { Left, Right, Minus, Plus, QrCode, Info };
 
 SettingsDraft draft;
 SettingsLoadFn loadFn = nullptr;
@@ -91,7 +92,7 @@ void drawQrGlyph(lv_draw_ctx_t* ctx, lv_coord_t cx, lv_coord_t cy) {
   box(17, 17, 3, true);
 }
 
-// Chevron, minus or plus in white, 2 px lines, in the middle of the button.
+// Chevron, minus, plus or "i" in white, 2 px lines, in the middle of the button.
 void onDrawGlyph(lv_event_t* e) {
   lv_obj_t* obj = lv_event_get_target(e);
   const Glyph glyph = static_cast<Glyph>(intOf(e));
@@ -130,6 +131,11 @@ void onDrawGlyph(lv_event_t* e) {
       line(-kSign, 0, kSign, 0);
       break;
     case Glyph::QrCode: drawQrGlyph(ctx, cx, cy); break;
+    case Glyph::Info:
+      dsc.width = 3;
+      line(0, -8, 0, -7);
+      line(0, -2, 0, 8);
+      break;
   }
 }
 
@@ -226,6 +232,7 @@ void onNightClicked(lv_event_t*) {
 
 void onDoneClicked(lv_event_t*) { navCloseSettings(); }
 void onPhoneClicked(lv_event_t*) { profileQrOpen(); }
+void onInfoClicked(lv_event_t*) { versionPageOpen(); }
 
 void createProfileRow(lv_obj_t* screen) {
   lv_obj_t* label = createLabel(screen, theme::kFontSmall, theme::kMuted);
@@ -358,7 +365,10 @@ void settingsScreenCreate(lv_obj_t* screen) {
   createNightRow(screen);
   createDoneButton(screen);
   createRoundButton(screen, kSettingsPhoneX, kSettingsDoneY, Glyph::QrCode, onPhoneClicked);
-  profileQrCreate(screen);  // Last: it covers everything above
+  createRoundButton(screen, kSettingsInfoX, kSettingsDoneY, Glyph::Info, onInfoClicked);
+  // Last: these pages cover everything above.
+  profileQrCreate(screen);
+  versionPageCreate(screen);
   refresh();
 }
 
@@ -385,5 +395,6 @@ void settingsScreenOpen() {
 
 void settingsScreenClose() {
   profileQrClose();
+  versionPageClose();
   if (doneFn != nullptr) doneFn(draft);
 }
