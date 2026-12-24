@@ -60,6 +60,8 @@ Add `SIM_WIFI=off` to start with the Wi-Fi router off: after three failed attemp
 
 Add `SIM_NIGHT=1` to show the radar in night mode: the time is then 23:48. Only two rings, the sweep line without fans, no north arrow and a moon top left instead of the number of aircraft. Without it the PC's own time decides, so after 23:00 a screenshot shows night mode too.
 
+Add `SIM_PROFILE_QR=1` to open the settings with the QR code to the profile page (#202). The code holds a made-up address, so scanning it opens nothing.
+
 Add `SIM_SWIPE=left` (or `right`, `up`, `down`) and `SIM_FRAMES=200` to drag across the screen first, so the screenshot shows where one swipe leads.
 
 ## Images for the release notes

@@ -2,6 +2,8 @@
 #include <lvgl.h>
 #include <time.h>
 
+#include <string_view>
+
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
@@ -28,6 +30,8 @@
 #include "ui/display.h"
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
+#include "ui/profile_link_logic.h"
+#include "ui/profile_qr.h"
 #include "ui/radar_no_data_logic.h"
 #include "ui/radar_screen.h"
 #include "ui/settings_screen.h"
@@ -163,6 +167,21 @@ static void retryWifi() {
 
 static void openSetup() {
   if (!setupPortal.active()) setupPortal.begin(saveSetup);
+}
+
+static_assert(std::string_view(kProfilePageName).substr(0, sizeof("flightradar") - 1) ==
+                  ProfileWeb::kHostname,
+              "the name next to the QR code must be the name of the profile page");
+
+// The QR code to the profile page on the settings screen (#202) follows the
+// address of the board. The PIN of the page (#200) is not part of it.
+static void updateProfileLink() {
+  static uint32_t shown = 0;
+  const IPAddress ip = wifi.isConnected() ? WiFi.localIP() : IPAddress();
+  const uint32_t address = static_cast<uint32_t>(ip);
+  if (address == shown) return;
+  shown = address;
+  profileQrSetAddress(address != 0 ? ip.toString().c_str() : "");
 }
 
 static void updateStatus() {
@@ -490,6 +509,7 @@ void loop() {
   updateAircraft();
   updateClock();
   updateStatus();
+  updateProfileLink();
   displayUpdate();
   // A loop that takes this long makes the screen stutter (#190): log it, so
   // the board test can see what blocked.

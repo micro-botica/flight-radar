@@ -22,6 +22,7 @@
 #include "ui/clock_screen.h"
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
+#include "ui/profile_qr.h"
 #include "ui/radar_no_data_logic.h"
 #include "ui/radar_screen.h"
 #include "ui/settings_screen.h"
@@ -534,6 +535,7 @@ void updateWeather() {
 // answers at once, so screenshots show the radar; SIM_WIFI=on uses the
 // browser timing and SIM_WIFI=off starts with the router off.
 constexpr const char* kSimSsid = "Thuisnetwerk";
+constexpr const char* kSimAddress = "192.168.1.50";  // Made up, also in the QR code (#202)
 
 struct SimWifiDriver : WifiDriver {
   bool routerOn = true;
@@ -567,7 +569,7 @@ struct SimWifiDriver : WifiDriver {
     return connected;
   }
   int rssi() override { return -55; }
-  std::string localIp() override { return "192.168.1.50"; }
+  std::string localIp() override { return kSimAddress; }
   void log(const std::string& message) override { std::printf("%s\n", message.c_str()); }
 };
 
@@ -609,6 +611,7 @@ void updateStatus() {
   StatusInput in;
   in.setupActive = simSetup;
   in.wifi = simWifi.status();
+  profileQrSetAddress(simWifi.isConnected() ? kSimAddress : "");
   const tm local = localNow();
   in.minuteOfDay = local.tm_hour * 60 + local.tm_min;
   lastStatus = statusTracker.update(in, nowMs());
@@ -988,6 +991,10 @@ int main(int, char**) {
     if (std::strcmp(data, "noanswer") == 0) setSimData(SimData::NoAnswer);
     if (std::strcmp(data, "busy") == 0) setSimData(SimData::Busy);
     if (std::strcmp(data, "stops") == 0) setSimData(SimData::Stops);
+  }
+  if (std::getenv("SIM_PROFILE_QR") != nullptr) {
+    navGoTo(Screen::Settings);
+    profileQrOpen();
   }
   const char* frames = std::getenv("SIM_FRAMES");
   framesLeft = frames != nullptr ? std::atoi(frames) : 60;

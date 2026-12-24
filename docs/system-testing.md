@@ -328,6 +328,20 @@ The rules are covered by native tests (`settings_logic.h`, `model/device_setting
 | No needless writes | Open settings and close without changing anything, or change a value and change it back | No `Settings: saved` and no `Profiles` save in the serial log, and the picture does not jump (#173) |
 | Writes on change | Change only the brightness and tap "Gereed" | One `Settings: saved` line; the profiles are not written |
 
+## QR code to the profile page (issue #202)
+
+The round button next to "Gereed" on the settings screen opens "Profielen op je telefoon": a QR code with `http://<IP address of the board>`, the name `flightradar.local` for who would rather type, and where to find the PIN. The code holds the IP address because the board cannot know whether a phone finds `flightradar.local`. The PIN (#200) is not in the code, not on this page and not in the serial log: the web page asks for it as before.
+
+Which addresses become a link and the layout are covered by native tests (`profile_link_logic.h`, `test_profile_link.cpp`). The look is checked in the browser preview, where the address is made up. Tracked in #117 (T07).
+
+| Check | How | Expected |
+|---|---|---|
+| Open and close | Swipe down for the settings, tap the round button next to "Gereed", tap "Terug" | The page with the QR code covers the settings and goes back to them; changes made before are still there. A swipe up on the page leaves the settings. |
+| Scan | Scan the code with an iPhone and an Android phone on the same Wi-Fi, also at 10% brightness | The phone offers `http://` with the address of the board, and opens the PIN page |
+| PIN | Enter the PIN from the clock (hold a finger on it) | The profiles open. The PIN is not on the QR page, not in the link and not in the serial log. |
+| New address | Give the board another address in the router and let it reconnect, open the page again | The code leads to the new address |
+| No Wi-Fi | Switch the router off and open the page within 10 seconds | "Nog geen wifi" instead of a code; it appears by itself once Wi-Fi is back |
+
 ## Night mode (issue #23)
 
 Between 23:00 and 7:00 local time the radar switches to its night version by itself, when "Nachtmodus" is on in the settings (the default). The time comes from the RTC or NTP; while it is unknown the radar stays in day mode. The look follows the style guide, "Nachtmodus", and `docs/design/schermen/nacht.png`: black background, only the rings and labels of 20 and 40 km (at the 40 km range), a grey N without the arrow, a grey home dot without its ring, only the sweep line at 14 s per revolution, 22 px icons in the night altitude colors, 3 callsigns, a moon instead of the count and dimmed page dots. The notices on the radar have their own night colors; "Locatie geschat" uses the same ones. The clock, weather, list and settings screens keep their day colors, because the style guide has no night version of them, and the backlight stays at the chosen brightness.
