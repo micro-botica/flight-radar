@@ -18,6 +18,13 @@ int main() {
   runStatusTests();
   runListTests();
   runDetailTests();
+  runProfileTests();
+  runWebPinTests();
+  runDisplayTests();
+  runLocationTests();
+  runFetchHealthTests();
+  runBackgroundTests();
+  runNoDataTests();
   if (failures) {
     printf("%d check(s) failed\n", failures);
     return 1;

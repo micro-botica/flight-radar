@@ -33,7 +33,6 @@ constexpr int kDetailTileY = 192;
 constexpr int kDetailTileWidth = 153;
 constexpr int kDetailTileHeight = 92;
 constexpr int kDetailTileGap = 10;
-constexpr int kDetailTileRadius = 14;
 constexpr int kDetailTilePadX = 14;
 constexpr int kDetailTileLabelY = 10;      // Inter 15, Gedempt
 constexpr int kDetailTileValueY = 28;      // Space Grotesk 26 with the unit next to it

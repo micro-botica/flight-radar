@@ -1,8 +1,17 @@
 # Stijlgids Modern (Flight Radar display)
 
-Versie 5, 23 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
+Versie 6, 24 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerking Modern". Scherm: rond IPS, 480 x 480 px, middelpunt (240, 240), 0,11 mm per pixel.
 
-## Wat is er veranderd sinds versie 4
+## Wat is er veranderd sinds versie 5
+
+- Nieuwe pogingen: 10 s, 30 s, 60 s en dan steeds 2 min (was 30 s, 60 s, 2 min). Begint opnieuw bij 10 s zodra het ophalen gelukt is.
+- "Geen antwoord" geldt ook bij een foutcode of een onleesbaar antwoord. De foutcode voor te veel aanvragen (429) hoort bij "Te druk".
+- De grenzen van 30 s (grijs) en 60 s (weg) blijven. Ze passen bij elke 10 s ophalen. Wordt dat ooit minder dan eens per 15 s, maak ze dan 2 en 4 keer die tussentijd.
+- De zin over de titel van 7d in 19 px vervalt. De titel is bij alle meldingen 20 px.
+- Limiet zonder antwoord: 8 s in plaats van 20 s, voor de hele poging samen (verbinden, beveiligde verbinding en antwoord). Kan een poging niet op tijd worden afgebroken, dan toont het scherm na 8 s toch 7g.
+- 7f: "Dit duurt langer dan normaal" verschijnt na 4 s in plaats van 8 s.
+
+## Wat is er veranderd in versie 5 (ten opzichte van versie 4)
 
 - Nieuwe sectie "Meldingen op de radar" met teksten, maten, kleuren en regels voor 7d, 7f en 7g samen.
 - Nieuwe melding 7f "Vliegtuigen zoeken" en nieuwe melding 7g "Geen gegevens", allebei met een nachtversie.
@@ -156,7 +165,7 @@ Drie meldingen onder het thuispunt. Ze staan op dezelfde plek en wisselen elkaar
 |---|---|---|
 | 7f Vliegtuigen zoeken | Er zijn nog geen gegevens: na het opstarten, na een andere locatie of ander bereik, of zolang de postcode wordt opgezocht. Pas na 0,8 s wachten | Zodra er gegevens zijn, maar minstens 1 s na het verschijnen |
 | 7d Geen vliegtuigen in bereik | Ophalen gelukt, maar er vliegt niets binnen het bereik | Zodra er een vliegtuig in bereik is |
-| 7g Geen gegevens | Ophalen mislukt of 20 s geen antwoord, en er staan geen vliegtuigen (meer) op de radar | Zodra ophalen weer lukt |
+| 7g Geen gegevens | Ophalen mislukt of 8 s geen antwoord (de hele poging samen: verbinden, beveiligde verbinding en antwoord; ook als de poging niet op tijd kan worden afgebroken), en er staan geen vliegtuigen (meer) op de radar | Zodra ophalen weer lukt |
 
 - Nooit meer dan één melding tegelijk. Volgorde: geen wifi (7c, eigen scherm), dan 7g, 7f, "Postcode niet gevonden" (het vlak van 7e) en als laatste 7d. De pil "Locatie geschat" bovenaan is een label en mag blijven staan.
 - Opflitsen voorkomen: in de eerste 0,8 s is de radar leeg zonder melding. Komen de gegevens in die tijd, dan verschijnt 7f niet. Staat 7f er wel, dan wachten de vliegtuigen tot die 1 s voorbij is.
@@ -170,11 +179,12 @@ Drie meldingen onder het thuispunt. Ze staan op dezelfde plek en wisselen elkaar
 | 30 tot 60 s | Vliegtuigen, callsigns en het aantal worden Gedempt (nacht: `#4A5462`) |
 | Na 60 s | Vliegtuigen verdwijnen en 7g verschijnt |
 
-Een verkeersvliegtuig legt in 30 s ongeveer 7 km af, dat is 30 px bij een bereik van 40 km. Haalt de firmware minder dan eens per 15 s gegevens op, maak de grenzen dan 2 en 4 keer die tussentijd.
+Een verkeersvliegtuig legt in 30 s ongeveer 7 km af, dat is 30 px bij een bereik van 40 km. De grenzen passen bij elke 10 s ophalen. Haalt de firmware ooit minder dan eens per 15 s gegevens op, maak de grenzen dan 2 en 4 keer die tussentijd.
 
 ### Nieuwe pogingen
 
-- Wachttijd: 30 s, dan 60 s, daarna steeds 2 min. Begint opnieuw bij 30 s zodra het ophalen gelukt is.
+- Wachttijd: 10 s, dan 30 s, dan 60 s, daarna steeds 2 min. Begint opnieuw bij 10 s zodra het ophalen gelukt is.
+- "Geen antwoord" geldt ook bij een foutcode of een onleesbaar antwoord. De foutcode voor te veel aanvragen (429) hoort bij "Te druk".
 - Bij te veel aanvragen: de wachttijd die de dienst opgeeft. Geeft hij niets op, dan 2 min.
 - Tijdens een poging blijft 7g staan. Hij wisselt niet naar 7f.
 
@@ -185,9 +195,9 @@ Een verkeersvliegtuig legt in 30 s ongeveer 7 km af, dat is 30 px bij een bereik
 | 7d | Geen vliegtuigen in bereik | Binnen 40 km is het stil | Bereik vergroten |
 | 7f, postcode | Vliegtuigen zoeken | Postcode opzoeken | geen |
 | 7f, gegevens | Vliegtuigen zoeken | Binnen 40 km | geen |
-| 7f, na 8 s | Vliegtuigen zoeken | Dit duurt langer dan normaal | geen |
+| 7f, na 4 s | Vliegtuigen zoeken | Dit duurt langer dan normaal | geen |
 | 7g, wifi maar geen internet | Geen gegevens | Geen internet, opnieuw over 30 s | Opnieuw |
-| 7g, dienst niet bereikbaar | Geen gegevens | Geen antwoord, opnieuw over 2 min | Opnieuw |
+| 7g, dienst niet bereikbaar, foutcode of onleesbaar antwoord | Geen gegevens | Geen antwoord, opnieuw over 2 min | Opnieuw |
 | 7g, te veel aanvragen | Geen gegevens | Te druk, opnieuw over 2 min | geen, want extra vragen maakt het erger |
 | 7g, tijdens een poging | Geen gegevens | Bezig met nieuwe poging | Opnieuw, uitgeschakeld |
 
@@ -209,8 +219,6 @@ Posities zijn het midden van het onderdeel ten opzichte van het midden van het s
 | Knop | 0 | 136 | 48 px hoog, radius 24, rand 2 px, Inter 600 16 px. Breedte: 7d 176 px, 7g 130 px |
 | Lijn van 7f | 0 | 136 | 156 x 2 px |
 | Vliegtuigje van 7f | -78 tot 74 | 136 | Radaricoon, 22 px, koers 90° |
-
-De titel van 7d staat op het canvas in 19 px. Gebruik in de firmware 20 px, net als bij de andere twee.
 
 Tekenvolgorde: het vlak ligt boven de ringen en de sweep. De melding ligt daar weer boven.
 

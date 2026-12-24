@@ -20,11 +20,24 @@ void listScreenCreate(lv_obj_t* screen);
 // listScreenCreate(): the list is then shown when the screen is built.
 void listScreenSetAircraft(const Aircraft* list, int count, int rangeKm);
 
+// Empties the list and goes back to "no data yet": no rows and no "Geen
+// vliegtuigen in de buurt", because nothing is known about the sky. Used when
+// the data is thrown away (another place) or too old (issue #14).
+void listScreenClear();
+
+// "Geen gegevens" (issue #14): fetching the aircraft fails. An empty list then
+// shows "Geen gegevens" and no number next to the title, instead of 0
+// (listCountKnown()). Cheap to call every loop.
+void listScreenSetNoData(bool failing);
+
+// No new data for a while: icons, callsigns and the count in Gedempt, like on
+// the radar (radarSetStale()). Cheap to call every loop.
+void listScreenSetStale(bool stale);
+
 // Jumps back to the first row. Navigation calls this when the list opens.
 void listScreenScrollToTop();
 
-// Called with the aircraft of a row when that row is tapped. Meant to open
-// the detail card (issue #20). Not connected yet: without a callback a tap
-// does nothing.
+// Called with the aircraft of a row when that row is tapped. Navigation opens
+// the detail card with it (issue #20); without a callback a tap does nothing.
 using ListSelectFn = void (*)(const Aircraft& aircraft);
 void listOnSelect(ListSelectFn fn);

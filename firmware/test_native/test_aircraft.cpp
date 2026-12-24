@@ -173,22 +173,114 @@ static void testAircraftFetch() {
   CHECK(requestPath(52.4386f, 4.8133f, 40) == "/api/v2/lat/52.4386/lon/4.8133/dist/22");
   CHECK(requestPath(-33.9f, 151.2f, 20) == "/api/v2/lat/-33.9000/lon/151.2000/dist/11");
 
+  using fetchhealth::State;
   Schedule s;
   CHECK(s.due(0, 52.4f, 4.8f, 40));  // First fetch right away
-  s.fetched(1000, 52.4f, 4.8f, 40, true);
+  s.fetched(1000, 52.4f, 4.8f, 40, State::Ok);
   CHECK(!s.due(1000 + kIntervalMs - 1, 52.4f, 4.8f, 40));
   CHECK(s.due(1000 + kIntervalMs, 52.4f, 4.8f, 40));
-  CHECK(s.due(2000, 52.4f, 4.8f, 80));     // New range: at once
-  CHECK(s.due(2000, 52.5f, 4.8f, 40));     // New place: at once
-  CHECK(!s.due(2000, 52.405f, 4.8f, 40));  // Same postcode, rounding
-  s.fetched(5000, 52.4f, 4.8f, 40, false);
-  CHECK(s.waitMs() == kRetryMs);
-  CHECK(!s.due(5000 + kIntervalMs, 52.4f, 4.8f, 40));
-  CHECK(s.due(5000 + kRetryMs, 52.4f, 4.8f, 40));
+  CHECK(!s.due(2000, 52.4f, 4.8f, 80));    // New range, but within kMinGapMs
+  CHECK(s.due(1000 + kMinGapMs, 52.4f, 4.8f, 80));  // New range: at once
+  CHECK(s.due(1000 + kMinGapMs, 52.5f, 4.8f, 40));  // New place: at once
+  CHECK(!s.due(5000, 52.405f, 4.8f, 40));  // Same postcode, rounding
+  s.fetched(5000, 52.4f, 4.8f, 40, State::Unreachable);
+  CHECK(s.waitMs() == kRetryBaseMs);
+  CHECK(!s.due(5000 + kRetryBaseMs - 1, 52.4f, 4.8f, 40));
+  CHECK(s.due(5000 + kRetryBaseMs, 52.4f, 4.8f, 40));
+  CHECK(s.retryInMs(5000 + 4000) == kRetryBaseMs - 4000);
+  s.fetched(20000, 52.4f, 4.8f, 40, State::ServerError);
+  CHECK(s.waitMs() == 30000);  // Second step (style guide version 6)
+  // Rate limited: a new place does not get around the wait.
+  s.fetched(30000, 52.4f, 4.8f, 40, State::RateLimited, 120000);
+  CHECK(s.waitMs() == 120000);
+  CHECK(!s.due(30000 + kMinGapMs, 52.5f, 4.8f, 40));
+  CHECK(s.due(30000 + 120000, 52.5f, 4.8f, 40));
   // millis() wraps after 49 days: the difference still works.
-  s.fetched(0xFFFFF000u, 52.4f, 4.8f, 40, true);
+  s.fetched(0xFFFFF000u, 52.4f, 4.8f, 40, State::Ok);
   CHECK(!s.due(0x00000100u, 52.4f, 4.8f, 40));
   CHECK(s.due(0xFFFFF000u + kIntervalMs, 52.4f, 4.8f, 40));
+
+  // Retries: 10 s, 30 s, 60 s and then every 2 minutes, without jitter;
+  // a success starts again at 10 s.
+  {
+    Schedule r;
+    uint32_t t = 0;
+    const uint32_t expected[] = {10000, 30000, 60000, 120000, 120000, 120000};
+    for (uint32_t want : expected) {
+      r.fetched(t, 52.4f, 4.8f, 40, State::Unreachable, 0, 0xFFFFFFFFu);
+      CHECK(r.waitMs() == want);
+      t += r.waitMs();
+    }
+    r.fetched(t, 52.4f, 4.8f, 40, State::Ok);
+    CHECK(r.waitMs() == kIntervalMs);
+    r.fetched(t + kIntervalMs, 52.4f, 4.8f, 40, State::BadData, 0, 12345);
+    CHECK(r.waitMs() == 10000);
+    // 429 without Retry-After waits 2 minutes (style guide version 6), with
+    // Retry-After what the server asks, but never shorter than a minute or
+    // the retry step.
+    r.fetched(t + 30000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);  // Step 2: 30 s
+    CHECK(r.waitMs() == kRateLimitNoHintMs);
+    CHECK(r.waitMs() == 120000);
+    r.fetched(t + 200000, 52.4f, 4.8f, 40, State::RateLimited, 90000, 0);  // Step 3: 60 s
+    CHECK(r.waitMs() == 90000);
+    r.fetched(t + 400000, 52.4f, 4.8f, 40, State::Ok);
+    r.fetched(t + 410000, 52.4f, 4.8f, 40, State::RateLimited, 5000, 0);  // Step 1: 10 s
+    CHECK(r.waitMs() == fetchhealth::kRateLimitMinMs);
+  }
+
+  // "Opnieuw": the next attempt starts at once, but not within kMinGapMs of
+  // the previous one and not while rate limited.
+  {
+    Schedule r;
+    r.retryNow();  // Before the first request: nothing to do
+    CHECK(r.due(0, 52.4f, 4.8f, 40));
+    r.fetched(1000, 52.4f, 4.8f, 40, State::Unreachable);
+    r.fetched(11000, 52.4f, 4.8f, 40, State::Unreachable);  // Now 30 s
+    CHECK(!r.due(12000, 52.4f, 4.8f, 40));
+    CHECK(r.retryInMs(12000) == 29000);
+    r.retryNow();
+    CHECK(r.retryInMs(12000) == 1000);  // Rest of kMinGapMs
+    CHECK(!r.due(12000, 52.4f, 4.8f, 40));
+    CHECK(r.due(11000 + kMinGapMs, 52.4f, 4.8f, 40));
+    r.fetched(14000, 52.4f, 4.8f, 40, State::Unreachable);  // Failed again: 60 s
+    CHECK(r.waitMs() == 60000);
+    CHECK(!r.due(14000 + kMinGapMs, 52.4f, 4.8f, 40));  // The retry was used
+    r.fetched(80000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);
+    r.retryNow();
+    CHECK(!r.due(80000 + kMinGapMs, 52.4f, 4.8f, 40));
+    CHECK(r.retryInMs(80000 + kMinGapMs) == 120000 - kMinGapMs);
+  }
+
+  // Wi-Fi back: ask again at once, unless the server asked us to wait.
+  {
+    using fetchhealth::State;
+    Schedule s;
+    CHECK(s.reconnected(500) == State::Idle);  // First start
+    CHECK(s.due(500, 52.4f, 4.8f, 40));
+    s.fetched(1000, 52.4f, 4.8f, 40, State::Unreachable);
+    CHECK(s.reconnected(4000) == State::Idle);
+    CHECK(s.due(4000, 52.4f, 4.8f, 40));
+    s.fetched(5000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);
+    CHECK(s.reconnected(8000) == State::RateLimited);
+    CHECK(!s.due(8000, 52.4f, 4.8f, 40));
+    CHECK(s.reconnected(5000 + kRateLimitNoHintMs) == State::Idle);  // The wait is over
+  }
+
+  // No HTTP answer: no internet when the name could not be looked up or the
+  // weather service cannot be reached either.
+  CHECK(noAnswerState(true, true) == State::NoInternet);
+  CHECK(noAnswerState(false, false) == State::NoInternet);
+  CHECK(noAnswerState(false, true) == State::Unreachable);
+
+  // The radar may say "Geen vliegtuigen in bereik" only with a list and
+  // while fetching works.
+  CHECK(radarHasData(true, State::Ok));
+  CHECK(!radarHasData(false, State::Ok));
+  CHECK(!radarHasData(true, State::NoNetwork));
+  CHECK(!radarHasData(true, State::RateLimited));
+  CHECK(!radarHasData(true, State::BadData));
+  CHECK(!radarHasData(true, State::NoInternet));
+  CHECK(radarHasData(true, State::Idle));
 
   // Same place within about 1 km (rounding of the same postcode).
   CHECK(samePlace(52.4f, 4.8f, 52.405f, 4.795f));
@@ -200,14 +292,21 @@ static void testAircraftPlaceWatch() {
   puts("aircraft of the old place are cleared when the place changes");
   using namespace aircraftfetch;
   PlaceWatch w;
-  CHECK(!w.changed(false, 0.0f, 0.0f));         // Still no location: nothing to clear
-  CHECK(w.changed(true, 52.44f, 4.81f));        // First location
-  CHECK(!w.changed(true, 52.44f, 4.81f));       // Same place: keep the aircraft
-  CHECK(!w.changed(true, 52.445f, 4.805f));     // Rounding of the same postcode
-  CHECK(w.changed(true, 52.49f, 4.66f));        // Other profile, other place: clear
-  CHECK(!w.changed(true, 52.49f, 4.66f));       // Only once
-  CHECK(w.changed(false, 0.0f, 0.0f));          // Profile without location: clear
-  CHECK(w.changed(true, 52.49f, 4.66f));        // Location back: clear (still empty)
+  CHECK(!w.changed(false, 0.0f, 0.0f, 40));         // Still no location: nothing to clear
+  CHECK(w.changed(true, 52.44f, 4.81f, 40));        // First location
+  CHECK(!w.changed(true, 52.44f, 4.81f, 40));       // Same place: keep the aircraft
+  CHECK(!w.changed(true, 52.445f, 4.805f, 40));     // Rounding of the same postcode
+  CHECK(w.changed(true, 52.49f, 4.66f, 40));        // Other profile, other place: clear
+  CHECK(!w.changed(true, 52.49f, 4.66f, 40));       // Only once
+  CHECK(w.changed(false, 0.0f, 0.0f, 40));          // Profile without location: clear
+  CHECK(w.changed(true, 52.49f, 4.66f, 40));        // Location back: clear (still empty)
+  CHECK(w.changed(true, 52.49f, 4.66f, 80));        // Same place, other range: clear
+  CHECK(!w.changed(true, 52.49f, 4.66f, 80));       // Only once
+
+  // A list for another range is not for this radar.
+  CHECK(sameTarget(52.4f, 4.8f, 40, 52.405f, 4.795f, 40));
+  CHECK(!sameTarget(52.4f, 4.8f, 40, 52.4f, 4.8f, 80));
+  CHECK(!sameTarget(52.4f, 4.8f, 40, 52.5f, 4.8f, 40));
 }
 
 static void testFakeAircraftSource() {

@@ -31,9 +31,11 @@ int itemCount = 0;
 char selected[sizeof(Aircraft::icao)] = {};
 int selectedIndex = -1;
 bool isOpen = false;
+bool stale = false;  // No new data for a while: aircraft colors in Gedempt
 
 // What the drawn parts show, so they only redraw when it changes.
 int shownBand = -1;
+bool shownStale = false;
 int shownTrackDeg = -1;
 
 lv_obj_t* card = nullptr;
@@ -48,6 +50,11 @@ lv_obj_t* trackArrow = nullptr;
 lv_obj_t* prevButton = nullptr;
 lv_obj_t* nextButton = nullptr;
 lv_obj_t* positionLabel = nullptr;
+
+// Altitude color of the shown aircraft, or Gedempt when its data is old.
+lv_color_t bandColor(int band) {
+  return theme::color(stale ? theme::kMuted : theme::kAltitudeDay[band]);
+}
 
 lv_coord_t centerX(const lv_area_t& a) { return (a.x1 + a.x2 + 1) / 2; }
 lv_coord_t centerY(const lv_area_t& a) { return (a.y1 + a.y2 + 1) / 2; }
@@ -127,7 +134,7 @@ void onDrawIcon(lv_event_t* e) {
   lv_area_t a;
   lv_obj_get_coords(lv_event_get_target(e), &a);
   iconDrawAircraft(lv_event_get_draw_ctx(e), centerX(a), centerY(a), kDetailIconSize, 45.0f,
-                   theme::color(theme::kAltitudeDay[shownBand]));
+                   bandColor(shownBand));
 }
 
 // Arc along the top edge in the altitude color, in two parts with a gap
@@ -138,7 +145,7 @@ void onDrawArc(lv_event_t* e) {
   lv_draw_arc_dsc_init(&dsc);
   dsc.width = kDetailArcWidth;
   dsc.rounded = 1;
-  dsc.color = theme::color(theme::kAltitudeDay[shownBand]);
+  dsc.color = bandColor(shownBand);
   const lv_point_t center = {theme::kCenter, theme::kCenter};
   const uint16_t r = kDetailArcRadius + kDetailArcWidth / 2;  // LVGL takes the outer radius
   lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
@@ -159,13 +166,13 @@ void refresh() {
   DetailTexts t;
   detailTextsFor(items[selectedIndex], t);
   setText(callsignLabel, t.callsign);
+  setTextColor(callsignLabel, theme::color(stale ? theme::kMuted : theme::kTextWhite));
   setText(airlineLabel, t.airline);
   setText(subtitleLabel, t.subtitle);
   setText(valueLabels[kTileAltitude], t.altitude);
   setText(subLabels[kTileAltitude], t.trend);
-  setTextColor(subLabels[kTileAltitude], t.trendColored
-                                             ? theme::color(theme::kAltitudeDay[t.band])
-                                             : theme::color(theme::kMuted));
+  setTextColor(subLabels[kTileAltitude],
+               t.trendColored ? bandColor(t.band) : theme::color(theme::kMuted));
   setText(valueLabels[kTileSpeed], t.speed);
   setText(subLabels[kTileSpeed], t.knots);
   setText(valueLabels[kTileDistance], t.distance);
@@ -173,8 +180,9 @@ void refresh() {
   setText(valueLabels[kTileTrack], t.track);
   setText(subLabels[kTileTrack], t.trackDirection);
 
-  if (t.band != shownBand) {
+  if (t.band != shownBand || stale != shownStale) {
     shownBand = t.band;
+    shownStale = stale;
     lv_obj_invalidate(arcObj);
     lv_obj_invalidate(iconObj);
   }
@@ -268,7 +276,7 @@ lv_obj_t* createTile(Tile tile, const char* label, const char* unit) {
   lv_obj_set_pos(box, kDetailTileX + col * (kDetailTileWidth + kDetailTileGap),
                  kDetailTileY + row * (kDetailTileHeight + kDetailTileGap));
   lv_obj_set_size(box, kDetailTileWidth, kDetailTileHeight);
-  lv_obj_set_style_radius(box, kDetailTileRadius, 0);
+  lv_obj_set_style_radius(box, theme::kCardRadius, 0);
   lv_obj_set_style_bg_color(box, theme::color(theme::kSurface), 0);
   lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
 
@@ -307,6 +315,9 @@ void detailCardCreate(lv_obj_t* parent) {
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  // LVGL objects pass gestures on to their parent by default. The card pages
+  // on them itself, and they must not reach the screens below.
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_GESTURE_BUBBLE);
   lv_obj_add_event_cb(card, onGesture, LV_EVENT_GESTURE, nullptr);
   lv_obj_add_flag(card, LV_OBJ_FLAG_HIDDEN);
 
@@ -380,5 +391,11 @@ void detailCardSetAircraft(const Aircraft* list, int count, int rangeKm) {
   const int total = listCollect(list, count, rangeKm, idx, kDetailMaxAircraft);
   itemCount = total < kDetailMaxAircraft ? total : kDetailMaxAircraft;
   for (int i = 0; i < itemCount; i++) items[i] = list[idx[i]];
+  refresh();
+}
+
+void detailCardSetStale(bool value) {
+  if (value == stale) return;  // Called every loop by the firmware
+  stale = value;
   refresh();
 }

@@ -14,7 +14,8 @@
 //
 // The card lies over the whole screen, above the page dots and below the
 // status screens. It follows the chosen aircraft by its ICAO address as new
-// data arrives, and closes by itself when that aircraft is gone.
+// data arrives, and closes by itself when that aircraft is gone (also when old
+// aircraft are taken off the radar because no new data comes in).
 
 // Builds the card inside `parent` (lv_layer_top()), hidden. Called once by
 // navInit().
@@ -33,3 +34,7 @@ bool detailCardIsOpen();
 // often: only texts that changed are redrawn. Safe to call before
 // detailCardCreate().
 void detailCardSetAircraft(const Aircraft* list, int count, int rangeKm);
+
+// No new data for a while: the arc, icon, callsign and trend in Gedempt, like
+// the aircraft on the radar (radarSetStale()). Cheap to call every loop.
+void detailCardSetStale(bool stale);
