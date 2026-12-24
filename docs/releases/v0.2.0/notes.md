@@ -41,7 +41,7 @@ Met `SHA256SUMS.txt` kun je controleren of een bestand goed is gedownload. Meer 
 - Voor v0.2.0 is nog geen test op het bord vastgelegd. De nieuwe onderdelen zijn alleen op de computer gecontroleerd. Dat geldt ook voor de oplossingen voor de scheurende lijn ([#205](https://github.com/micro-botica/flight-radar/issues/205)) en het haperende beeld tijdens het ophalen ([#190](https://github.com/micro-botica/flight-radar/issues/190)).
 - Bij het testen van v0.1.0 duurde het eerste verbinden met wifi soms ongeveer 25 seconden ([#92](https://github.com/micro-botica/flight-radar/issues/92)).
 - Instellen met de telefoon is alleen met Android getest, nog niet met iPhone of Windows ([#99](https://github.com/micro-botica/flight-radar/issues/99)).
-- Het scherm met de QR-code is nog in het Engels ([#79](https://github.com/micro-botica/flight-radar/issues/79)).
+- Het scherm met de QR-code is nog in het Engels ([#218](https://github.com/micro-botica/flight-radar/issues/218)).
 - De lijst stopt onnatuurlijk na een snelle veeg ([#192](https://github.com/micro-botica/flight-radar/issues/192)).
 
 <!-- GitHub adds the list of merged pull requests below this line (--generate-notes). -->
