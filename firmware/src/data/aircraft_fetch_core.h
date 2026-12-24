@@ -56,20 +56,30 @@ inline bool samePlace(float lat1, float lon1, float lat2, float lon2) {
   return fabsf(lat1 - lat2) <= 0.01f && fabsf(lon1 - lon2) <= 0.01f;
 }
 
-// Remembers the place the aircraft on screen belong to. When the active
-// profile moves to another place, or loses its location, the aircraft of the
-// old place must go at once instead of staying until the next fetch.
+// True when a list that was fetched for one place and range can be shown for
+// the other. A list for a smaller range would claim that nothing flies
+// further away, so the range counts too.
+inline bool sameTarget(float lat1, float lon1, int rangeKm1, float lat2, float lon2, int rangeKm2) {
+  return rangeKm1 == rangeKm2 && samePlace(lat1, lon1, lat2, lon2);
+}
+
+// Remembers the place and range the aircraft on screen belong to. When the
+// active profile moves to another place or range, or loses its location, the
+// old aircraft must go at once instead of staying until the next fetch (style
+// guide, "Andere locatie of ander bereik").
 class PlaceWatch {
  public:
-  // Returns true when (hasLocation, lat, lon) is another place than at the
-  // previous call. The first call compares against "no location".
-  bool changed(bool hasLocation, float lat, float lon) {
-    const bool moved =
-        hasLocation != has_ || (hasLocation && !samePlace(lat, lon, lat_, lon_));
+  // Returns true when (hasLocation, lat, lon, rangeKm) is another place or
+  // range than at the previous call. The first call compares against "no
+  // location".
+  bool changed(bool hasLocation, float lat, float lon, int rangeKm) {
+    const bool moved = hasLocation != has_ ||
+                       (hasLocation && !sameTarget(lat, lon, rangeKm, lat_, lon_, rangeKm_));
     if (moved) {
       has_ = hasLocation;
       lat_ = lat;
       lon_ = lon;
+      rangeKm_ = rangeKm;
     }
     return moved;
   }
@@ -78,6 +88,7 @@ class PlaceWatch {
   bool has_ = false;
   float lat_ = 0.0f;
   float lon_ = 0.0f;
+  int rangeKm_ = 0;
 };
 
 // Whether the radar may treat the list on screen as the real sky
@@ -125,12 +136,21 @@ class Schedule {
   // "Opnieuw" on the radar: fetch again as soon as the server allows.
   void retryNow() { schedule_.retryNow(); }
 
+  // Wi-Fi is back: ask again at once. Returns the state until that attempt
+  // ends. Waiting for Wi-Fi was no failed attempt, so the radar shows
+  // "Vliegtuigen zoeken" and not "Geen gegevens" (#174), unless the server
+  // still wants us to wait.
+  fetchhealth::State reconnected(uint32_t now) {
+    schedule_.retryNow();
+    return schedule_.rateLimited(now) ? fetchhealth::State::RateLimited : fetchhealth::State::Idle;
+  }
+
   uint32_t waitMs() const { return schedule_.waitMs(); }
   uint32_t retryInMs(uint32_t now) const { return schedule_.retryInMs(now); }
 
  private:
   bool changed(float lat, float lon, int rangeKm) const {
-    return !samePlace(lat, lon, lat_, lon_) || rangeKm != rangeKm_;
+    return !sameTarget(lat, lon, rangeKm, lat_, lon_, rangeKm_);
   }
 
   fetchhealth::Schedule schedule_{kPolicy};

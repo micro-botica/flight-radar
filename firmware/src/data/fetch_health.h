@@ -223,6 +223,9 @@ class Schedule {
     }
   }
 
+  // The server asked us to wait (429 or an empty quota) and that wait still runs.
+  bool rateLimited(uint32_t now) const { return rateLimited_ && retryInMs(now) > 0; }
+
   // Delay after the last request, and the time left until the next one.
   uint32_t waitMs() const { return wait_; }
   uint32_t retryInMs(uint32_t now) const {

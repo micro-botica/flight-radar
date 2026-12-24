@@ -22,6 +22,14 @@ void WeatherClient::update(bool wifiConnected, bool hasLocation, float lat, floa
     if (callback_) callback_(weather_);
   }
   applyResult(lat, lon);
+  // The weather of the old place must not show under the new profile name
+  // while the background task fetches the new one.
+  if (hasLocation && weather_.valid &&
+      !weathercore::samePlace(lat, lon, weatherLat_, weatherLon_)) {
+    weather_ = Weather();
+    Serial.println("Weather: other place, old weather cleared");
+    if (callback_) callback_(weather_);
+  }
   if (fetcher_.busy(bgjobs::Kind::Weather)) return;  // The answer is not in yet
   if (!hasLocation) {
     setState(fetchhealth::State::Idle, now);
@@ -55,6 +63,8 @@ void WeatherClient::applyResult(float lat, float lon) {
     return;
   }
   weather_ = r.weather;
+  weatherLat_ = r.lat;
+  weatherLon_ = r.lon;
   Serial.printf("Weather: %.1f C, code %d, wind %s %d Bft, rain %d%%\n", weather_.temperatureC,
                 weather_.weatherCode, weather::windDirectionText(weather_.windDirectionDeg),
                 weather::beaufort(weather_.windSpeedMs), weather_.precipitationChance);

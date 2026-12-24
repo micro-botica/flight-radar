@@ -35,6 +35,18 @@ static void testNoDataFailing() {
   CHECK(radarFetchFailing(State::Idle, 8000));  // The very first attempt
 }
 
+static void testNoDataStartup() {
+  puts("no data: the first attempt after Wi-Fi connects is not a failure");
+  aircraftfetch::Schedule schedule;
+  RadarFetchStatus f;
+  f.state = schedule.reconnected(1000);  // Was NoNetwork while connecting
+  f.attempting = true;
+  f.fetchingForMs = 1200;
+  CHECK(!radarNoDataView(f).failing);  // "Vliegtuigen zoeken" shows
+  f.fetchingForMs = 8000;
+  CHECK(radarNoDataView(f).failing);
+}
+
 static void testNoDataCountdown() {
   puts("no data: countdown per second under 1 min, whole minutes rounded up from 1 min");
   char text[16];
@@ -179,6 +191,7 @@ static void testNoDataNotice() {
 void runNoDataTests() {
   testNoDataReason();
   testNoDataFailing();
+  testNoDataStartup();
   testNoDataCountdown();
   testNoDataView();
   testNoDataCountdownFollowsRetries();

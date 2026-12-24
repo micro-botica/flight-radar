@@ -12,7 +12,6 @@ constexpr uint32_t kTaskStackBytes = 12 * 1024;  // TLS needs a large stack
 constexpr UBaseType_t kTaskPriority = 1;         // Same as loop(), below Wi-Fi
 constexpr uint32_t kPollMs = 250;                // How often the task checks the schedule
 constexpr size_t kMaxBodyBytes = 512 * 1024;     // Far above the ~100 kB of a busy 80 km answer
-constexpr int32_t kProbeTimeoutMs = 3000;        // Connect to the other server, see below
 
 // "Geen internet" or "Geen antwoord" (#14): when adsb.fi gave no answer at
 // all, try to open a connection to the weather service, which the board uses
@@ -20,7 +19,7 @@ constexpr int32_t kProbeTimeoutMs = 3000;        // Connect to the other server,
 // internet is down rather than adsb.fi.
 bool otherServerReachable() {
   WiFiClient probe;
-  const bool ok = probe.connect(weathercore::kHost, 443, kProbeTimeoutMs) == 1;
+  const bool ok = probe.connect(weathercore::kHost, 443, fetchbudget::kProbeConnectMs) == 1;
   probe.stop();
   return ok;
 }
@@ -40,9 +39,14 @@ void AircraftClient::setTarget(bool wifiConnected, bool hasLocation, float lat, 
   if (lock_ == nullptr) return;
   xSemaphoreTake(lock_, portMAX_DELAY);
   const bool active = wifiConnected && hasLocation;
-  // A list that was fetched for another place is stale: drop it, so the
-  // radar never shows the aircraft of the previous place.
-  if (!active || !aircraftfetch::samePlace(lat, lon, target_.lat, target_.lon)) hasNew_ = false;
+  // A list that was fetched for another place or range is stale: drop it, so
+  // the radar never shows the aircraft of the previous place, or an empty sky
+  // for a range that was not asked yet.
+  if (!active || !aircraftfetch::sameTarget(lat, lon, rangeKm, target_.lat, target_.lon,
+                                            target_.rangeKm)) {
+    hasNew_ = false;
+  }
+  if (active) leaveNoNetwork(millis());
   target_.active = active;
   target_.wifi = wifiConnected;
   target_.lat = lat;
@@ -94,6 +98,13 @@ void AircraftClient::setState(fetchhealth::State state, uint32_t now) {
   if (changed) Serial.printf("Aircraft: state %s\n", fetchhealth::stateName(state));
 }
 
+// Wi-Fi is back: "no network" is over at once, not only after the first
+// attempt. Otherwise every start would show "Geen gegevens" first (#174).
+void AircraftClient::leaveNoNetwork(uint32_t now) {
+  if (health_.state() != fetchhealth::State::NoNetwork) return;
+  health_.set(schedule_.reconnected(now), now);
+}
+
 void AircraftClient::taskMain(void* self) { static_cast<AircraftClient*>(self)->run(); }
 
 void AircraftClient::run() {
@@ -106,6 +117,7 @@ void AircraftClient::run() {
     // the minimum gap). Ignored while rate limited.
     const bool retry = retryRequested_ && target.active;
     if (retry) schedule_.retryNow();
+    if (target.active) leaveNoNetwork(millis());
     retryRequested_ = false;
     xSemaphoreGive(lock_);
     if (retry) Serial.println("Aircraft: retry requested");
@@ -135,10 +147,11 @@ void AircraftClient::run() {
 
     if (answer == State::Ok) {
       xSemaphoreTake(lock_, portMAX_DELAY);
-      // The place may have changed while the request ran: then this list
-      // belongs to the old place and is thrown away.
+      // The place or range may have changed while the request ran: then this
+      // list belongs to the old one and is thrown away.
       const bool current =
-          target_.active && aircraftfetch::samePlace(target_.lat, target_.lon, target.lat, target.lon);
+          target_.active && aircraftfetch::sameTarget(target_.lat, target_.lon, target_.rangeKm,
+                                                      target.lat, target.lon, target.rangeKm);
       if (current) {
         ready_.count = work_.count;
         ready_.total = work_.total;
@@ -149,7 +162,7 @@ void AircraftClient::run() {
       xSemaphoreGive(lock_);
       if (changed) Serial.printf("Aircraft: state %s\n", fetchhealth::stateName(scheduled));
       if (!current) {
-        Serial.println("Aircraft: location changed during the fetch, list dropped");
+        Serial.println("Aircraft: location or range changed during the fetch, list dropped");
         continue;
       }
       Serial.printf("Aircraft: %u in %d km (%u in the answer), %lu ms, free heap %u\n",
@@ -204,6 +217,9 @@ fetchhealth::State AircraftClient::fetch(const Target& target, AircraftList& out
   }
   if (code <= 0 && code != HttpsGet::kErrorTooLarge && code != HttpsGet::kErrorBusy) {
     Serial.printf("Aircraft: HTTP %d after %lu ms\n", code, (unsigned long)request.elapsedMs());
+    if (!fetchbudget::probeFits(request.elapsedMs())) {
+      return aircraftfetch::noAnswerState(false, true);
+    }
     const bool other = otherServerReachable();
     Serial.printf("Aircraft: weather service %s\n", other ? "reachable" : "not reachable either");
     return aircraftfetch::noAnswerState(false, other);

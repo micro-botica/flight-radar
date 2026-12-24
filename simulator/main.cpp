@@ -637,9 +637,10 @@ const CaptureStep kCaptureScript[] = {
     doStep([] { navGoTo(Screen::Radar); }),
     waitStep(1000),
 
-    // Empty sky: "Geen vliegtuigen in bereik".
+    // Empty sky: "Geen vliegtuigen in bereik". "Vliegtuigen zoeken" shows
+    // first (kSimFetchMs, and at least 1 s), so wait until it is gone.
     doStep([] { setNoAircraft(true); }),
-    waitStep(1500),
+    waitStep(3000),
     shotStep("no-aircraft"),
     doStep([] { setNoAircraft(false); }),
     waitStep(1500),

@@ -29,6 +29,19 @@ constexpr uint32_t kStageMs = 2000;
 // started: it could not finish anyway.
 constexpr uint32_t kMinStartMs = 3000;
 
+// An aircraft attempt without an answer also checks whether the internet works,
+// with a connection to another server. The name lookup of that check can take
+// kDnsMaxMs, so it only runs when the whole attempt then still ends within
+// kTotalMs (issue #190). A refused or silent connection is known in time (at
+// most kStageMs). Later failures got through to the server or its name
+// server, so the internet worked and no check is needed.
+constexpr uint32_t kTotalMs = 20000;
+constexpr uint32_t kDnsMaxMs = 15000;
+constexpr uint32_t kProbeConnectMs = 2500;
+inline bool probeFits(uint32_t elapsedMs) {
+  return elapsedMs + kDnsMaxMs + kProbeConnectMs <= kTotalMs;
+}
+
 // Counts down from the start of an attempt. Works across the wrap of millis().
 class Deadline {
  public:

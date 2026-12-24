@@ -25,8 +25,8 @@ class AircraftClient {
 
   // Call from loop(). The client only fetches while Wi-Fi is up and the
   // active profile has coordinates. A new location or range triggers a
-  // fetch right away. A list for the previous location that was not taken
-  // yet, or that was still being fetched, is dropped.
+  // fetch right away. A list for the previous location or range that was not
+  // taken yet, or that was still being fetched, is dropped.
   void setTarget(bool wifiConnected, bool hasLocation, float lat, float lon, int rangeKm);
 
   // Copies the newest list into `out` and returns true when a fetch finished
@@ -70,14 +70,15 @@ class AircraftClient {
   fetchhealth::State fetch(const Target& target, AircraftList& out, uint32_t& retryAfterMs,
                            fetchhealth::Quota& quota);
   void setState(fetchhealth::State state, uint32_t now);
+  void leaveNoNetwork(uint32_t now);  // Call with lock_ held
 
   SemaphoreHandle_t lock_ = nullptr;
   Target target_;              // Written by loop(), read by the task
   AircraftList ready_;         // Written by the task, read by loop()
   bool hasNew_ = false;
   AircraftList work_;          // Only used by the task
-  aircraftfetch::Schedule schedule_;  // Only used by the task
-  fetchhealth::Health health_;        // Written by the task, read under lock_
+  aircraftfetch::Schedule schedule_;  // Changed under lock_
+  fetchhealth::Health health_;        // Changed and read under lock_
   fetchhealth::Quota quota_;          // Written by the task, read under lock_
   bool fetching_ = false;             // Written by the task, read under lock_
   bool attempting_ = false;           // Written by the task, read under lock_

@@ -34,6 +34,14 @@ static void testDeadline() {
   CHECK(!overdue(false, 60000));
   CHECK(!overdue(true, 7999));
   CHECK(overdue(true, 8000));
+
+  // The internet check after a failed connection keeps the whole attempt
+  // within 20 s, also with the slowest name lookup.
+  CHECK(kTotalMs == 20000);
+  CHECK(probeFits(0));
+  CHECK(probeFits(kStageMs + 200));  // A connection that timed out
+  CHECK(!probeFits(kAttemptMs));
+  CHECK(!probeFits(14000));  // A slow name lookup before it
 }
 
 static void testStageTimeouts() {

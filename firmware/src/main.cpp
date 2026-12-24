@@ -288,9 +288,9 @@ static void updateAircraft() {
 #else
   const iplocation::Home home = currentHome();
   // Another place (new profile, new postcode, or the postcode replacing the
-  // estimate): the old aircraft go at once.
+  // estimate) or another range: the old aircraft go at once.
   static aircraftfetch::PlaceWatch place;
-  if (place.changed(home.valid, home.lat, home.lon)) {
+  if (place.changed(home.valid, home.lat, home.lon, rangeKm)) {
     clearAircraft();
     aircraftHealth.forget();
   }

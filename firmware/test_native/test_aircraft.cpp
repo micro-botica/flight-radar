@@ -236,6 +236,21 @@ static void testAircraftFetch() {
     CHECK(r.retryInMs(80000 + kMinGapMs) == 120000 - kMinGapMs);
   }
 
+  // Wi-Fi back: ask again at once, unless the server asked us to wait.
+  {
+    using fetchhealth::State;
+    Schedule s;
+    CHECK(s.reconnected(500) == State::Idle);  // First start
+    CHECK(s.due(500, 52.4f, 4.8f, 40));
+    s.fetched(1000, 52.4f, 4.8f, 40, State::Unreachable);
+    CHECK(s.reconnected(4000) == State::Idle);
+    CHECK(s.due(4000, 52.4f, 4.8f, 40));
+    s.fetched(5000, 52.4f, 4.8f, 40, State::RateLimited, 0, 0);
+    CHECK(s.reconnected(8000) == State::RateLimited);
+    CHECK(!s.due(8000, 52.4f, 4.8f, 40));
+    CHECK(s.reconnected(5000 + kRateLimitNoHintMs) == State::Idle);  // The wait is over
+  }
+
   // No HTTP answer: no internet when the name could not be looked up or the
   // weather service cannot be reached either.
   CHECK(noAnswerState(true, true) == State::NoInternet);
@@ -262,14 +277,21 @@ static void testAircraftPlaceWatch() {
   puts("aircraft of the old place are cleared when the place changes");
   using namespace aircraftfetch;
   PlaceWatch w;
-  CHECK(!w.changed(false, 0.0f, 0.0f));         // Still no location: nothing to clear
-  CHECK(w.changed(true, 52.44f, 4.81f));        // First location
-  CHECK(!w.changed(true, 52.44f, 4.81f));       // Same place: keep the aircraft
-  CHECK(!w.changed(true, 52.445f, 4.805f));     // Rounding of the same postcode
-  CHECK(w.changed(true, 52.49f, 4.66f));        // Other profile, other place: clear
-  CHECK(!w.changed(true, 52.49f, 4.66f));       // Only once
-  CHECK(w.changed(false, 0.0f, 0.0f));          // Profile without location: clear
-  CHECK(w.changed(true, 52.49f, 4.66f));        // Location back: clear (still empty)
+  CHECK(!w.changed(false, 0.0f, 0.0f, 40));         // Still no location: nothing to clear
+  CHECK(w.changed(true, 52.44f, 4.81f, 40));        // First location
+  CHECK(!w.changed(true, 52.44f, 4.81f, 40));       // Same place: keep the aircraft
+  CHECK(!w.changed(true, 52.445f, 4.805f, 40));     // Rounding of the same postcode
+  CHECK(w.changed(true, 52.49f, 4.66f, 40));        // Other profile, other place: clear
+  CHECK(!w.changed(true, 52.49f, 4.66f, 40));       // Only once
+  CHECK(w.changed(false, 0.0f, 0.0f, 40));          // Profile without location: clear
+  CHECK(w.changed(true, 52.49f, 4.66f, 40));        // Location back: clear (still empty)
+  CHECK(w.changed(true, 52.49f, 4.66f, 80));        // Same place, other range: clear
+  CHECK(!w.changed(true, 52.49f, 4.66f, 80));       // Only once
+
+  // A list for another range is not for this radar.
+  CHECK(sameTarget(52.4f, 4.8f, 40, 52.405f, 4.795f, 40));
+  CHECK(!sameTarget(52.4f, 4.8f, 40, 52.4f, 4.8f, 80));
+  CHECK(!sameTarget(52.4f, 4.8f, 40, 52.5f, 4.8f, 40));
 }
 
 static void testFakeAircraftSource() {

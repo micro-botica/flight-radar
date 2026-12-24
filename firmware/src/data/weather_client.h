@@ -42,6 +42,8 @@ class WeatherClient {
 
   BackgroundFetcher& fetcher_;
   Weather weather_;
+  float weatherLat_ = 0.0f;  // The place weather_ belongs to
+  float weatherLon_ = 0.0f;
   fetchhealth::Health health_;
   weathercore::Schedule schedule_;
   ChangeCallback callback_;
