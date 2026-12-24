@@ -52,7 +52,10 @@ The portal logic (access point name, access point password, QR payload, scan lis
 | Portal address | Watch the serial log at start | `Setup portal: Radar-XXXX at http://4.3.2.1/, with a password` (#160). The password itself never appears in the serial log (#196) |
 | Portal opens by itself | After joining, wait a few seconds | Setup page opens automatically (or a "Sign in to network" notification appears) on iOS and Android (#160). If not, browsing to `http://4.3.2.1` works. |
 | Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
-| Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates |
+| Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates. While the board is still scanning the page says `Looking for Wi-Fi networks` and shows the list by itself |
+| List right after "Geen wifi" | On `Geen wifi`, wait until the countdown reaches 0 and tap `Instellen` within a second. Do this three times | The list is never empty. Serial shows `Setup portal: N networks found` and no `Loop: blocked` of several seconds |
+| Scan again | Tap `Scan again` | The waiting page shows, then a new list within about 15 s. If the phone lost the connection, it works again after joining `Radar-XXXX` |
+| No network chosen | Tap `Next` without choosing | `Choose a network first.` and the page stays on step 1 |
 | Step 2 password | Type a password, toggle show | Text and dots toggle |
 | Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
 | Step 4 and connect | Save | Done page shows, AP stops, radar connects to the chosen Wi-Fi |

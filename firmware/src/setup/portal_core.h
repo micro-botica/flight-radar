@@ -168,6 +168,61 @@ inline std::vector<PortalNetwork> cleanScan(std::vector<PortalNetwork> in) {
   return out;
 }
 
+// Keeps track of a scan for the network list. The scan runs in the background,
+// so the screen and the setup page keep working. A scan that finds nothing or
+// fails is tried again: right after "Instellen" the Wi-Fi manager may still be
+// scanning, and switching the access point on can cut that scan short.
+class PortalScan {
+ public:
+  static constexpr int kMaxAttempts = 3;
+  // With a phone connected a scan took 8.4 s on the board.
+  static constexpr uint32_t kTimeoutMs = 12000;
+  static constexpr uint32_t kRetryMs = 1000;  // When the scan did not start
+
+  // A new search. The caller starts a scan when update() asks for it.
+  void begin() {
+    active_ = true;
+    attempts_ = 0;
+    started_ = false;
+    waitMs_ = 0;
+  }
+  void stop() { active_ = false; }
+  bool active() const { return active_; }
+
+  // True when a scan must start now; call started() with the outcome.
+  bool shouldStart(uint32_t nowMs) const {
+    return active_ && !started_ && (attempts_ == 0 || nowMs - sinceMs_ >= waitMs_);
+  }
+  void started(bool ok, uint32_t nowMs) {
+    attempts_++;
+    sinceMs_ = nowMs;
+    started_ = ok;
+    waitMs_ = kRetryMs;
+    if (!ok && attempts_ >= kMaxAttempts) active_ = false;
+  }
+
+  // `found` is the number of networks, or negative while there is no result.
+  // True when the result can be read: then the search is over.
+  bool finished(int found, uint32_t nowMs) {
+    if (!active_ || !started_) return false;
+    if (found < 0 && nowMs - sinceMs_ < kTimeoutMs) return false;
+    if (found <= 0 && attempts_ < kMaxAttempts) {
+      started_ = false;  // Again
+      sinceMs_ = nowMs;
+      return false;
+    }
+    active_ = false;
+    return found >= 0;
+  }
+
+ private:
+  bool active_ = false;
+  bool started_ = false;
+  int attempts_ = 0;
+  uint32_t sinceMs_ = 0;
+  uint32_t waitMs_ = 0;
+};
+
 inline std::string trim(const std::string& s) {
   size_t b = s.find_first_not_of(" \t\r\n");
   if (b == std::string::npos) return "";

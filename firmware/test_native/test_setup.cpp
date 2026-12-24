@@ -130,6 +130,76 @@ static void testPortalPageEscapes() {
   CHECK(portal::donePage("A&B").find("A&amp;B") != std::string::npos);
 }
 
+static void testPortalPageNetworks() {
+  puts("setup: Next needs a network, Scan again is always there");
+  const std::string empty = portal::setupPage({}, "");
+  CHECK(empty.find("No networks found.") != std::string::npos);
+  CHECK(empty.find("chosen()\">Next") == std::string::npos);
+  CHECK(empty.find("/?rescan=1") != std::string::npos);
+  const std::string list = portal::setupPage({{"Home", -50}}, "");
+  CHECK(list.find("No networks found.") == std::string::npos);
+  CHECK(list.find("chosen()\">Next") != std::string::npos);
+  CHECK(list.find("/?rescan=1") != std::string::npos);
+  // The waiting page reloads the list, without asking for another scan.
+  const std::string wait = portal::scanPage("Radar-0001");
+  CHECK(wait.find("content=\"3;url=/\"") != std::string::npos);
+  CHECK(wait.find("rescan") == std::string::npos);
+  CHECK(wait.find("Radar-0001") != std::string::npos);
+}
+
+static void testPortalScan() {
+  puts("setup: the network scan runs in the background and tries again");
+  portal::PortalScan s;
+  CHECK(!s.active() && !s.shouldStart(0) && !s.finished(3, 0));
+  // Normal: start, wait, result.
+  s.begin();
+  CHECK(s.active() && s.shouldStart(1000));
+  s.started(true, 1000);
+  CHECK(!s.shouldStart(1000));
+  CHECK(!s.finished(-1, 9400));  // 8.4 s on the board with a phone connected
+  CHECK(s.finished(4, 9401) && !s.active());
+
+  // A scan that was cut short finds nothing: again after a second.
+  s.begin();
+  s.started(true, 1000);
+  CHECK(!s.finished(0, 2000) && s.active());
+  CHECK(!s.shouldStart(2999) && s.shouldStart(3000));
+  s.started(true, 3000);
+  CHECK(s.finished(2, 5000) && !s.active());
+
+  // Really nothing: an empty list after three scans.
+  s.begin();
+  for (int i = 0; i < 2; i++) {
+    s.started(true, 0);
+    CHECK(!s.finished(0, 100));
+  }
+  s.started(true, 0);
+  CHECK(s.finished(0, 100) && !s.active());
+
+  // No answer in time, three times: over, without a result to read. Also
+  // over the wrap of the millisecond counter.
+  s.begin();
+  for (int i = 0; i < 2; i++) {
+    s.started(true, 0xFFFFFF00u);
+    CHECK(!s.finished(-2, 0xFFFFFF00u + 11999));
+    CHECK(!s.finished(-2, 0xFFFFFF00u + 12000) && s.active());
+  }
+  s.started(true, 0xFFFFFF00u);
+  CHECK(!s.finished(-2, 0xFFFFFF00u + 12000) && !s.active());
+
+  // The scan does not even start.
+  s.begin();
+  s.started(false, 0);
+  CHECK(!s.shouldStart(999) && s.shouldStart(1000));
+  s.started(false, 1000);
+  s.started(false, 2000);
+  CHECK(!s.active());
+
+  s.begin();
+  s.stop();
+  CHECK(!s.active() && !s.shouldStart(0));
+}
+
 static void testPortalAddress() {
   CHECK(portal::ipToString(portal::kApIp) == "4.3.2.1");
   const uint8_t ip[4] = {192, 168, 4, 1};
@@ -163,6 +233,8 @@ void runSetupTests() {
   testPortalPostcode();
   testPortalValidate();
   testPortalPageEscapes();
+  testPortalPageNetworks();
+  testPortalScan();
   testPortalAddress();
   testPortalProbePaths();
 }

@@ -28,7 +28,8 @@ class SetupPortal {
   void handleRoot();
   void handleSave();
   void handleRedirect();
-  void refreshScan();
+  void updateScan();
+  void sendPage(int code, const std::string& html);
 
   bool active_ = false;
   std::string apName_;
