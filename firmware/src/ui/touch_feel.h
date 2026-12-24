@@ -15,8 +15,8 @@ namespace ui {
 // feels like a sudden brake. 5 % halves it in about 400 ms: a fast flick
 // glides about 1.3 s instead of 0.8 s and slows down evenly, close to a phone
 // (iOS loses about 6 % per 30 ms). Lists without elastic overscroll still
-// stop dead at the first and last row. Page swipes and taps do not use this value: they are gestures and
-// clicks, and no screen uses scroll snapping.
+// stop dead at the first and last row. Page swipes and taps do not use this
+// value, and no screen uses scroll snapping.
 constexpr lv_coord_t kScrollThrowPercent = 5;
 
 inline void applyTouchFeel(lv_indev_drv_t* drv) {
