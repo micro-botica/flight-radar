@@ -564,6 +564,7 @@ On the board the sweep line sometimes broke into pieces: parts of the line lagge
 | Sweep in one piece | Watch the radar for a few minutes, in the day mode, with and without aircraft (80 km range at a busy time) | The sweep line and its fans stay one straight, connected shape; no part lags behind |
 | Rest of the screen | Swipe between radar, clock, weather and list, open the settings and a detail card | Everything draws as before: no stripes, no wrong colors, touch reacts as fast as before |
 | No shift (issue #173) | Leave the board on the radar for an hour | The picture never jumps sideways |
+| No shift while connecting (issue #226) | Press RESET five times and watch `Verbinden met wifi` until the radar appears. Also finish the setup on the phone once. Tracked in #92 (T04). | The picture stays still. If it still jumps, note the last serial line before the jump. |
 
 If the sweep still tears now and then: a redraw only stays in one piece when LVGL renders it within about one frame (23 ms). Note how often it happens and how many aircraft are in range.
 

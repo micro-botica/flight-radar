@@ -15,6 +15,10 @@
 class ArduinoWifiDriver : public WifiDriver {
  public:
   void init() override {
+    // The profiles hold the networks. Without this the Wi-Fi library keeps its
+    // own copy in flash, and a flash write can make the picture jump (#226).
+    // Only works before the first WiFi.mode().
+    WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);  // WifiManager handles reconnecting
     // After WiFi.mode(), which creates the event loop. Once: init() runs
