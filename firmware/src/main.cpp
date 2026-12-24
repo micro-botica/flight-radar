@@ -435,7 +435,9 @@ static void updateAircraft() {
 static void updateWeather() {
   const Profile* p = profiles.active();
   const iplocation::Home home = currentHome();
-  weatherClient.update(wifi.isConnected(), home.valid, home.lat, home.lon);
+  // When the aircraft work again after a failure, the weather tries early (#236).
+  weatherClient.update(wifi.isConnected(), home.valid, home.lat, home.lon,
+                       aircraftClient.status().state);
   WeatherScreenData data;
   data.profileName = p != nullptr ? p->name.c_str() : "";
   data.weather = weatherClient.weather();

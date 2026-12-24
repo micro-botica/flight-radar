@@ -450,8 +450,9 @@ The request, the parsing of the Open-Meteo answer, the retry schedule, Beaufort,
 |---|---|---|
 | Values match | Compare with open-meteo.com or a weather app for the same place | Temperature, wind and weather type roughly match |
 | Every 15 minutes | Leave the board on for 35 minutes | A new `Weather:` line about every 15 minutes, not more often |
-| No internet | Block internet on the router | `Weather: state server unreachable` and `Weather: fetch failed (server unreachable), retry in 60 s`, then about 120 s, 240 s and so on up to 900 s (each up to a quarter shorter, at random; #14). No crash. |
-| Back online | Unblock internet | The next retry succeeds and the interval is 15 minutes again |
+| No internet | Block internet on the router | `Weather: state server unreachable` and `Weather: fetch failed (server unreachable), retry in 10 s`, then about 20 s, 40 s, 80 s and so on up to 900 s (each up to a quarter shorter, at random; #14, #236). The weather only asks when it is due, so with weather on screen the first failure can take up to 15 minutes. No crash. |
+| First attempt fails | Connect through a phone hotspot and reboot, a few times if needed, until the first weather request fails (`Weather: HTTP -1`) | The weather comes in within about 10 s after that failure: by the retry, or sooner with `Weather: aircraft work again, early attempt` when the aircraft work (#236) |
+| Back online | Reboot with internet blocked and wait until the weather waits 80 s or more, then unblock internet | At the first good `Aircraft:` line after the failure: `Weather: aircraft work again, early attempt` and a few seconds later the weather, without waiting for the retry (#236). After that the interval is 15 minutes again. The only exception: a second recovery within 2 minutes waits until those 2 minutes are over. |
 | No coordinates yet | Finish first-time setup and watch serial | No weather fetch until `Profile 0: ... is at ...` appears, then the first fetch |
 | Pause in the UI | Swipe during a weather fetch | The fetch runs in the background task since #190: swiping and the sweep do not pause. See "Fetching in the background (issue #190)". |
 
@@ -516,7 +517,7 @@ What the radar shows while the data is missing ("Geen gegevens", grey and disapp
 | Back online | Unblock internet | At the next retry the aircraft come back, `Aircraft: state ok`, then every 10 s again |
 | Wi-Fi down | Switch the router off | `Aircraft: state no network` and `Weather: state no network` once, no requests, no crash. Aircraft turn grey after 30 s and go after 60 s; "Geen wifi" covers the radar. When the router is back, fetching starts again by itself (see also T04). |
 | Empty sky while failing | With an empty radar ("Geen vliegtuigen in bereik" visible), block internet | The message disappears at the first failed fetch, because an empty radar no longer means nothing flies |
-| Weather kept | Block internet for less than 2 hours | The weather screen keeps the last weather |
+| Weather kept | Wait until the weather is on screen, then block internet for at least 20 minutes and less than 2 hours (do not reboot) | The weather screen keeps the last weather, also after `Weather: fetch failed` |
 | Weather too old | Block internet for more than 2 hours (or note it during a long outage) | `Weather: no new weather for 120 min, cleared`; the weather screen shows `--°` and `Weer wordt opgehaald` |
 | Postcode lookup | Finish first-time setup with internet blocked | `Profile 0: postcode lookup failed, retry in 30 s`, then about 60, 120 s and so on up to 600 s; after unblocking the next try finds the coordinates |
 

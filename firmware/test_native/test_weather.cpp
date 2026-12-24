@@ -85,7 +85,7 @@ static void testWeather() {
   CHECK(strcmp(weather::description(81), "Regenbuien") == 0);
   CHECK(strcmp(weather::description(42), "Onbekend") == 0);
 
-  // Schedule: right away, then every 15 min; retries 1, 2, 4 ... 15 min.
+  // Schedule: right away, then every 15 min; retries 10, 20, 40 s ... 15 min.
   using fetchhealth::State;
   Schedule s;
   CHECK(s.due(1000, 52.0f, 5.0f));
@@ -94,20 +94,134 @@ static void testWeather() {
   CHECK(s.due(1000 + kIntervalMs, 52.0f, 5.0f));
   CHECK(s.due(1000 + kMinGapMs, 52.5f, 5.0f));  // new location: fetch now
   s.fetched(5000, 52.0f, 5.0f, State::Unreachable);
-  CHECK(s.waitMs() == 60000);
+  CHECK(s.waitMs() == 10000);
   s.fetched(5000, 52.0f, 5.0f, State::ServerError);
-  CHECK(s.waitMs() == 120000);
-  for (int i = 0; i < 6; i++) s.fetched(5000, 52.0f, 5.0f, State::Unreachable);
-  CHECK(s.waitMs() == kIntervalMs);
+  CHECK(s.waitMs() == 20000);
+  for (uint32_t wait = 40000; wait < kIntervalMs; wait *= 2) {
+    s.fetched(5000, 52.0f, 5.0f, State::Unreachable);
+    CHECK(s.waitMs() == wait);
+  }
+  for (int i = 0; i < 3; i++) {
+    s.fetched(5000, 52.0f, 5.0f, State::Unreachable);
+    CHECK(s.waitMs() == kIntervalMs);
+  }
   s.fetched(5000, 52.0f, 5.0f, State::Ok);
   s.fetched(5000, 52.0f, 5.0f, State::BadData);
-  CHECK(s.waitMs() == 60000);  // retry delay starts over after a success
+  CHECK(s.waitMs() == 10000);  // retry delay starts over after a success
   // Jitter shortens a delay by at most a quarter.
-  s.fetched(5000, 52.0f, 5.0f, State::BadData, 0, 7000);
-  CHECK(s.waitMs() == 120000 - 7000);
+  s.fetched(5000, 52.0f, 5.0f, State::BadData, 0, 3000);
+  CHECK(s.waitMs() == 20000 - 3000);
   Schedule wrap;
   wrap.fetched(0xFFFFF000u, 52.0f, 5.0f, State::Ok);
   CHECK(!wrap.due(0x00001000u, 52.0f, 5.0f));  // millis() wrapped, 8 s later
+}
+
+// Early attempt when the aircraft work again after a failure (issue #236).
+static void testWeatherEarlyAttempt() {
+  using namespace weathercore;
+  using fetchhealth::State;
+  constexpr float kLat = 52.0f;
+  constexpr float kLon = 5.0f;
+  puts("weather: early attempt when the aircraft work again");
+
+  // The whole sequence, also when millis() wraps at any point in it.
+  const uint32_t starts[] = {1000u, 0xFFFFFFFFu, 0xFFFFFFFFu - 1000u, 0xFFFFFFFFu - 100000u,
+                             0xFFFFFFFFu - 200000u};
+  for (const uint32_t t : starts) {
+    Schedule s;
+    for (int i = 0; i < 6; i++) s.fetched(t, kLat, kLon, State::Unreachable);
+    CHECK(s.waitMs() == 320000);
+    CHECK(!s.aircraftState(t + 100, State::Ok));  // Never failed: no recovery
+    CHECK(!s.aircraftState(t + 200, State::NoInternet));
+    CHECK(!s.aircraftState(t + 300, State::Idle));  // Wi-Fi is back, no answer yet
+    CHECK(s.aircraftState(t + 1000, State::Ok));
+    CHECK(!s.aircraftState(t + 1100, State::Ok));  // Once per recovery
+    CHECK(!s.due(t + kMinGapMs - 1, kLat, kLon));
+    CHECK(s.due(t + kMinGapMs, kLat, kLon));
+
+    // It fails: the backoff goes on, and a second recovery has to wait.
+    s.fetched(t + 3000, kLat, kLon, State::Unreachable);
+    CHECK(s.waitMs() == 640000);
+    CHECK(!s.aircraftState(t + 4000, State::Unreachable));
+    CHECK(!s.aircraftState(t + 5000, State::Ok));
+    CHECK(!s.due(t + 1000 + kEarlyGapMs - 1, kLat, kLon));
+    CHECK(!s.aircraftState(t + 1000 + kEarlyGapMs - 1, State::Ok));
+    CHECK(s.aircraftState(t + 1000 + kEarlyGapMs, State::Ok));
+    CHECK(s.due(t + 1000 + kEarlyGapMs, kLat, kLon));
+
+    // It works: back to every 15 minutes, a recovery changes nothing.
+    const uint32_t ok = t + 2000 + kEarlyGapMs;
+    s.fetched(ok, kLat, kLon, State::Ok);
+    s.aircraftState(ok + 1000, State::Unreachable);
+    CHECK(!s.aircraftState(ok + 11000, State::Ok));
+    CHECK(!s.due(ok + kIntervalMs - 1, kLat, kLon));
+    CHECK(s.due(ok + kIntervalMs, kLat, kLon));
+
+    // After good weather the next outage gets its early attempt at once.
+    s.fetched(ok + 20000, kLat, kLon, State::Unreachable);
+    s.aircraftState(ok + 21000, State::Unreachable);
+    CHECK(s.aircraftState(ok + 22000, State::Ok));
+  }
+
+  // Aircraft that fail again while the early attempt waits: not tried.
+  Schedule gone;
+  gone.fetched(1000, kLat, kLon, State::Unreachable);
+  gone.aircraftState(2000, State::Unreachable);
+  CHECK(gone.aircraftState(3000, State::Ok));
+  for (int i = 0; i < 7; i++) gone.fetched(4000, kLat, kLon, State::Unreachable);
+  gone.aircraftState(5000, State::Unreachable);
+  CHECK(!gone.aircraftState(6000, State::Ok));
+  gone.aircraftState(7000, State::Unreachable);
+  CHECK(!gone.aircraftState(3000 + kEarlyGapMs, State::Unreachable));
+  CHECK(!gone.due(3000 + kEarlyGapMs, kLat, kLon));
+
+  // A 429 of the weather service is never shortened, with or without
+  // Retry-After, also not when the recovery was still waiting.
+  Schedule limited;
+  limited.fetched(1000, kLat, kLon, State::RateLimited);
+  CHECK(limited.waitMs() == kRateLimitNoHintMs);
+  limited.fetched(1000, kLat, kLon, State::RateLimited, 3600000);
+  CHECK(limited.waitMs() == 3600000);
+  for (uint32_t now = 2000; now < 1000 + 3600000; now += 10000) {
+    limited.aircraftState(now, State::Unreachable);
+    CHECK(!limited.aircraftState(now + 100, State::Ok));
+    CHECK(!limited.due(now + 100, kLat, kLon));
+  }
+  CHECK(limited.due(1000 + 3600000, kLat, kLon));
+
+  // Flapping aircraft for an hour while the weather keeps failing: never
+  // more than one early attempt per kEarlyGapMs on top of the backoff.
+  Schedule flap;
+  int requests = 0;
+  int early = 0;
+  for (uint32_t now = 0; now < 3600000; now += 1000) {
+    const bool failing = (now / 10000) % 2 == 0;
+    if (flap.aircraftState(now, failing ? State::Unreachable : State::Ok)) early++;
+    if (flap.due(now, kLat, kLon)) {
+      requests++;
+      flap.fetched(now, kLat, kLon, State::Unreachable);
+    }
+  }
+  CHECK(early >= 20 && early <= 30);
+  CHECK(requests <= early + 10);
+}
+
+// The last weather stays on screen for 2 hours without internet: failed
+// attempts do not make it older or newer.
+static void testWeatherKept() {
+  using fetchhealth::State;
+  puts("weather: kept for 2 hours without internet");
+  const uint32_t starts[] = {1000u, 0xFFFFFFFFu - 3600000u};
+  for (const uint32_t ok : starts) {
+    fetchhealth::Health h;
+    h.set(State::Ok, ok);
+    for (uint32_t age = 60000; age < weathercore::kStaleMs; age += 60000) {
+      h.set(age % 120000 == 0 ? State::Unreachable : State::NoNetwork, ok + age);
+      CHECK(h.fresh(ok + age, weathercore::kStaleMs));
+    }
+    CHECK(h.fresh(ok + weathercore::kStaleMs - 1, weathercore::kStaleMs));
+    CHECK(!h.fresh(ok + weathercore::kStaleMs, weathercore::kStaleMs));
+  }
 }
 
 static void testWeatherLogic() {
@@ -153,5 +267,7 @@ static void testWeatherLogic() {
 
 void runWeatherTests() {
   testWeather();
+  testWeatherEarlyAttempt();
+  testWeatherKept();
   testWeatherLogic();
 }
