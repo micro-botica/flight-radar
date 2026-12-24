@@ -13,7 +13,7 @@
 // - The PIN has six digits. It is made once with esp_random() and kept in NVS
 //   in its own namespace, so it survives restarts and profile changes. It is
 //   never written to the serial log; the clock screen shows it on a long
-//   press.
+//   press. The user can choose another PIN on the profile page (#238).
 // - A browser that entered the right PIN gets a session cookie (HttpOnly,
 //   random token). The tokens live in RAM: a login lasts 30 days or until the
 //   board restarts, whichever comes first. Up to four browsers at once.
@@ -38,10 +38,18 @@ class WebPin {
   bool authorized(WebServer& server) const;
 
   // Result of a PIN typed in the login form.
-  enum class Login { Ok, Wrong, Locked, Invalid };
+  using Login = webpin::PinCheck;
   // Checks the PIN. On Ok it adds the Set-Cookie header to the response, so
   // send the response (a redirect) right after.
   Login login(WebServer& server, const String& pin);
+  // Replaces the PIN (#238). Asks for the current PIN too: a login lasts 30
+  // days, so a phone that lies around or a copied cookie must not be enough to
+  // take over the PIN. Wrong ones count for the same limit as the login form.
+  // On Ok the new PIN is in flash and works at once, all logins have ended and
+  // the browser of this request got a new one: like login(), it adds the
+  // Set-Cookie header. The caller checks authorized() first.
+  webpin::PinChange change(WebServer& server, const String& current, const String& wanted,
+                           const String& repeated);
   // Ends the login of the current request and clears its cookie.
   void logout(WebServer& server);
 
@@ -49,6 +57,8 @@ class WebPin {
   uint32_t secondsLeft() const { return limiter_.secondsLeft(millis()); }
 
  private:
+  // Logs the browser of the current request in and adds the cookie.
+  void startSession(WebServer& server);
   bool tokenFromRequest(WebServer& server, std::string& token) const;
 
   std::string pin_;

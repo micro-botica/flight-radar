@@ -48,7 +48,7 @@ Ideas for later are listed as optional milestones on the [project board](https:/
 
 Once the radar is on your Wi-Fi, open `http://flightradar.local` on a phone on the same network (or use the IP address from the serial log). There you can add, edit, activate and delete location profiles. The active profile cannot be deleted.
 
-The page asks for the six-digit PIN of the board once per phone or browser. To see the PIN, hold your finger on the clock screen of the board for a moment: the PIN replaces the date for 30 seconds. The PIN is made once per board and stays the same; a browser stays logged in for 30 days or until the board restarts. After five wrong PINs nobody can try for 60 seconds. See `docs/system-testing.md` for what is still to be verified on the board.
+The page asks for the six-digit PIN of the board once per phone or browser. To see the PIN, hold your finger on the clock screen of the board for a moment: the PIN replaces the date for 30 seconds. The board makes a random PIN once and keeps it. With "Change PIN" at the bottom of the overview you choose your own six digits; easy ones such as 000000 and 123456 are refused, and other phones and browsers have to log in again. A browser stays logged in for 30 days or until the board restarts. After five wrong PINs nobody can try for 60 seconds. See `docs/system-testing.md` for what is still to be verified on the board.
 
 ## Hardware
 
