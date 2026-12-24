@@ -565,19 +565,14 @@ static void testRadarNoticeChoice() {
 }
 
 static void testRadarSearchTiming() {
-  puts("radar notices: 7f waits 0.8 s, stays 1 s, slow after 4 s");
-  // Data within 0.8 s: 7f never appears.
+  puts("radar notices: 7f shows at once, stays 1 s, slow after 4 s");
+  // Data from the start: 7f never appears.
   RadarSearch s;
-  s.update(false, 0, 1000);
-  CHECK(!s.shown());
-  s.update(false, 0, 1799);
-  CHECK(!s.shown() && !s.holding());
-  s.update(true, 4, 1799);
+  s.update(true, 4, 1000);
   CHECK(!s.shown() && !s.holding());
 
-  // No data for 0.8 s: 7f appears and stays at least 1 s, also with data.
+  // No data: 7f appears at once and stays at least 1 s, also with data.
   s = RadarSearch();
-  s.update(false, 0, 1000);
   s.update(false, 0, 1800);
   CHECK(s.shown() && !s.holding());
   s.update(true, 4, 2000);  // Data after 0.2 s of 7f: the aircraft wait
@@ -589,7 +584,6 @@ static void testRadarSearchTiming() {
 
   // Data, but nothing in range: same timing, then 7d (not waiting any more).
   s = RadarSearch();
-  s.update(false, 0, 0);
   s.update(false, 0, 900);
   CHECK(s.shown());
   s.update(true, 0, 1000);
@@ -599,9 +593,11 @@ static void testRadarSearchTiming() {
 
   // A new place or range: the data is thrown away, 7f starts over.
   s.update(false, 0, 5000);
+  CHECK(s.shown() && !s.holding());
+  s.update(true, 4, 5999);
+  CHECK(s.shown() && s.holding());
+  s.update(true, 4, 6000);
   CHECK(!s.shown());
-  s.update(false, 0, 5800);
-  CHECK(s.shown());
 
   // Aircraft still on the radar while there is no data (fetch failing):
   // no 7f over the aircraft.
@@ -622,8 +618,10 @@ static void testRadarSearchTiming() {
   // Wraps around with the millisecond counter.
   s = RadarSearch();
   s.update(false, 0, 0xFFFFFF00u);
-  s.update(false, 0, 0x00000300u);  // 0x400 ms later
+  s.update(true, 4, 0x00000200u);  // 768 ms later
   CHECK(s.shown());
+  s.update(true, 4, 0x00000300u);  // 1024 ms later
+  CHECK(!s.shown());
 
   char text[48];
   radarSearchLineText(RadarSearchLine::Postcode, 40, text, sizeof(text));
