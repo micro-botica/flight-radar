@@ -1,6 +1,8 @@
 // Version page (#63): the texts and their place on the screen.
 #include <string.h>
 
+#include <initializer_list>
+
 #include "../include/fw_version.h"
 #include "../src/ui/settings_logic.h"
 #include "../src/ui/version_logic.h"
