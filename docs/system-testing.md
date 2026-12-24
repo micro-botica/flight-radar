@@ -172,6 +172,38 @@ The rules for the new PIN, the check of the current PIN with the shared limit on
 
 Choices: the form asks for the current PIN, because a login lasts 30 days and a phone that lies around or a copied cookie should not be enough to take over the PIN. Who is at home can always read it on the clock. Wrong ones count for the same limit as the login page. The browser that changed the PIN gets a new cookie, so a copy of the old one stops working too. Other sites cannot send the form: the session cookie is `SameSite=Strict`, as for the other actions, and they do not know the current PIN. Not covered, as for the login page: over plain HTTP someone who can read the Wi-Fi traffic can read the PIN, so it should not be a code that is used elsewhere.
 
+## Firmware update over Wi-Fi (issue #25)
+
+Built with `pio run`; the file checks and the health check are covered by native tests (`test_ota.cpp`), the upload script was run against a mock server on a PC. Nothing ran on the board yet. Needs the board on Wi-Fi, a phone or PC on the same network and two release files (or two local builds with a different `FW_VERSION`). The board must first get a version with this feature over USB. Tracked in #178 (T14).
+
+| Check | How | Expected |
+|---|---|---|
+| Update from a release | Open `http://flightradar.local/update`, choose the `-update.bin` of a newer release, tap **Install**. Keep the serial log | The page shows the progress. Serial: `OTA: receiving ... bytes for app1`, a line per 10 %, `lowest free heap`, `bytes written`, then `Flight Radar <new> starting` and `Update: running from app1, new version on trial`. After about 30 s `Update: this version works, approved`. Profiles, Wi-Fi and PIN are kept |
+| Second update | Update once more | The same, now `for app0` and `running from app0` |
+| Picture during an update | Watch the display while a file is sent, with the range at 80 km | "Nieuwe versie installeren" with a ring that fills up. Writing to flash holds up the memory of the picture, so it may shift or flicker for a moment. Write down how bad it is, and that the picture is right again after the restart and after a refused file |
+| Memory | The `OTA: free heap` and `lowest free heap` lines of an update at 80 km | Never below about 20,000 bytes, no restart during the update |
+| PIN | Open `/update` in a private window. Then, without a login: `curl -i -H "Content-Type: application/octet-stream" --data-binary @firmware.bin http://flightradar.local/update` | The page goes to the PIN page. curl gets `401` or a closed connection at once, serial shows `OTA: upload without login refused` and no `receiving`. The screen does not change |
+| Wrong files | Upload the `-full.bin`, `SHA256SUMS.txt`, and an `-update.bin` with the last part cut off or a byte changed in the middle | A clear message on the page each time, the radar comes back, no restart. After RESET still the old version |
+| Interrupted upload | Close the page halfway. Again, now switch off the Wi-Fi of the phone halfway. Again, now pull the plug of the board halfway | The radar is back at once, or after 15 s without Wi-Fi on the phone. Always still the old version, and a new upload works |
+| A version that crashes | Build with `abort();` right after `updateguard::begin();` in `setup()` and install it over Wi-Fi | One failed start, then the previous version by itself. Serial: `Update: the last update was undone`. The update page says that the last update did not work |
+| A version that hangs | Build with `for (;;) delay(1000);` at the start of `loop()` and install it over Wi-Fi | After 2 minutes `Update: this version does not work, going back to the previous one` and the previous version starts |
+| No Wi-Fi after an update | Install a good version and switch the router off as soon as the board restarts | `Update: this version works, approved` all the same, and the new version stays |
+| Upload while on trial | Upload again within 30 s after an update | "The board is still checking the version it just got", and not "The connection was lost" |
+| PlatformIO over Wi-Fi | `pio run -d firmware -e waveshare_s3_lcd_21_ota -t upload` from a PC on the same network, once with a wrong PIN | Asks for the PIN, installs, the board restarts with the new build. A wrong PIN installs nothing. If `flightradar.local` does not resolve, set `FLIGHT_RADAR_HOST` to the IP address |
+| Not during setup | Start the setup (QR code) from "Geen wifi" and open the update page if it can still be reached | Uploads are refused with "Finish the setup on the board first" |
+| Back with the cable | After one update over Wi-Fi (`running from app1`): `erase_region` and `write_flash` with esptool as in the README. Again after another update over Wi-Fi, now with `pio run ... -t upload` | The version from the cable starts, `Update: running from app0`. Wi-Fi, profiles and PIN are kept |
+
+What is known about going back by itself, from the files of Arduino core 2.0.17 (not from the board):
+
+- Proven: rollback is on. `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` is set in the prebuilt configuration, and the code of the prebuilt `bootloader_qio_80m.elf` does it: a new version (state 0) becomes "on trial" (state 1) at its first start, and one that is still on trial at the next start becomes "aborted" (state 4) and is skipped.
+- Proven: the bootloader in the `-full.bin` of v0.1.0 and v0.2.0 is byte for byte the one of this build. Boards that got one of those, or a local build over USB, have it. A `-update.bin` and an update over Wi-Fi never replace the bootloader. A board with a bootloader from something else needs `-full.bin` or `pio run ... -t upload` once.
+- Proven: the core approves every new version before `setup()`, unless the app defines `verifyRollbackLater()`. `update_guard.cpp` does, so without that file a crash in `setup()` would not be undone.
+- Not proven: all of it on the real board. That is what the checks above are for.
+
+Limits: somebody on the network without the PIN can still keep the board busy with an unfinished form request to any page, because the core reads a form before our code runs. That is not new and cannot install anything. A version that passes the check and fails later stays. Older versions (before v0.4.0) approve themselves, so they are never undone. Any app for the ESP32-S3 is accepted, also one that is not Flight Radar: the file has no mark to see the difference. Whether touch really works is not part of the check, only that its reset worked, because the controller sleeps between touches.
+
+Choices: the PIN is checked when the headers of the upload are in, before the body is read. Another site cannot send an upload: the session cookie is `SameSite=Strict`, as for the other actions. ArduinoOTA is not used, so there is no second way in with its own password; PlatformIO uses the page. The file is the plain body of the request and not a form, because the form reader of the core waits forever for a sender that went silent.
+
 ## Postcode lookup (issue #70)
 
 The request path and the parsing of the PDOK answer are covered by native tests (`geocoder_core.h`). `geocoder.cpp` and its use in `profile_web.cpp` and `main.cpp` were not compiled or run: no `pio` and no board or network were available. Tracked in #109 (T08).

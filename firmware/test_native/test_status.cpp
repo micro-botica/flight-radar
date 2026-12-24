@@ -32,6 +32,14 @@ static void testNothingBeforeBeginOrWhenConnected() {
   CHECK(t.update(wifiIn(WifiState::Connected, "home"), 100).kind == StatusKind::None);
 }
 
+static void testUpdatingText() {
+  puts("the update screen shows a percentage");
+  StatusView v;
+  CHECK(statuslogic::percentText(v) == "0%");
+  v.percent = 100;
+  CHECK(statuslogic::percentText(v) == "100%");
+}
+
 static void testSetupWins() {
   puts("the setup portal always shows the setup screen");
   StatusTracker t;
@@ -199,6 +207,7 @@ static void testRemembersLastConnectedTime() {
 
 void runStatusTests() {
   testNothingBeforeBeginOrWhenConnected();
+  testUpdatingText();
   testSetupWins();
   testSetupStartsOver();
   testConnectingAtStart();

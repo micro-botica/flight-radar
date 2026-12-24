@@ -16,6 +16,7 @@ int main() {
   runRadarTests();
   runAircraftTests();
   runStatusTests();
+  runOtaTests();
   runListTests();
   runDetailTests();
   runSettingsTests();

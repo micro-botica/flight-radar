@@ -12,6 +12,10 @@ constexpr int kDisplayHeight = 480;
 // Returns false if the panel or the LVGL draw buffers could not be set up.
 bool displayInit();
 
+// True when displayInit() reset the touch controller. It does not say that the
+// controller answers: that sleeps between touches.
+bool displayTouchStarted();
+
 // Sets the backlight brightness, 0 (off) to 100 (full).
 void displaySetBacklight(uint8_t percent);
 

@@ -1,6 +1,7 @@
 #pragma once
 
-// Pure rules for the status screens (setup, connecting to Wi-Fi, no Wi-Fi),
+// Pure rules for the status screens (setup, connecting to Wi-Fi, no Wi-Fi, a
+// firmware update),
 // free of LVGL so they can be tested on a PC. StatusTracker decides which
 // status screen to show from the Wi-Fi state; the texts on the screens are
 // built by the functions in statuslogic.
@@ -12,7 +13,8 @@
 
 #include "../data/wifi_manager.h"
 
-enum class StatusKind { None, Setup, Connecting, NoWifi };
+// StatusTracker never chooses Updating: the firmware update (#25) shows it.
+enum class StatusKind { None, Setup, Connecting, NoWifi, Updating };
 
 struct StatusInput {
   bool setupActive = false;  // The setup portal (QR code) is running
@@ -28,6 +30,7 @@ struct StatusView {
   bool retrying = false;         // NoWifi: a new attempt is running right now
   uint32_t retryInMs = 0;        // NoWifi: time until the next attempt
   int lastConnectedMinute = -1;  // Minute of day of the last connection, -1 if none
+  int percent = 0;               // Updating: how much of the new version is in
 };
 
 class StatusTracker {
@@ -110,6 +113,8 @@ inline std::string attemptText(const StatusView& v) {
   snprintf(buf, sizeof(buf), "Poging %d van %d", v.attempt, StatusTracker::kMaxAttempts);
   return buf;
 }
+
+inline std::string percentText(const StatusView& v) { return std::to_string(v.percent) + "%"; }
 
 // Explanation on "Geen wifi", two short lines.
 inline std::string noWifiText(const StatusView& v) {

@@ -5,7 +5,8 @@
 #include "status_logic.h"
 
 // Status screens on the status layer of the navigation (navStatusLayer()):
-// first-time setup (QR code), "Verbinden met wifi" and "Geen wifi". Call
+// first-time setup (QR code), "Verbinden met wifi", "Geen wifi" and "Nieuwe
+// versie installeren" (#25). Call
 // statusScreenUpdate() every loop with the view from StatusTracker; it builds
 // the screen when the kind changes, updates the texts, and shows or hides the
 // layer. Call navInit() first.

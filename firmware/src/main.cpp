@@ -17,11 +17,13 @@
 #include "data/fetch_health.h"
 #include "data/geocoder.h"
 #include "data/ip_location.h"
+#include "data/ota_web.h"
 #include "data/profile_store.h"
 #include "data/profile_web.h"
 #include "data/settings_store.h"
 #include "data/time_sync.h"
 #include "data/tls_memory.h"
+#include "data/update_guard.h"
 #include "data/web_pin.h"
 #include "data/weather_client.h"
 #include "data/wifi_manager.h"
@@ -48,6 +50,7 @@ static WifiManager wifi(wifiDriver, wifiClock);
 static ProfileStore profiles;
 static WebPin webPin;  // PIN for the web pages (#200)
 static ProfileWeb profileWeb(profiles, webPin);
+static OtaWeb otaWeb;  // Firmware update over Wi-Fi (#25)
 static TimeSync timeSync;
 // Postcode lookup, IP location and weather, in a task of their own (#190).
 static BackgroundFetcher backgroundFetcher;
@@ -159,6 +162,7 @@ static geocoder::Result postcodeResult[PROFILE_MAX_COUNT] = {};
 
 static SetupPortal setupPortal;
 static bool showSetup = false;
+static bool displayStarted = false;
 static StatusTracker statusTracker;
 
 // The result of the first-time setup becomes the first location profile.
@@ -214,6 +218,32 @@ static void updateStatus() {
   statusScreenUpdate(statusTracker.update(in, millis()), setupPortal.apName(),
                      setupPortal.password(), setupPortal.address());
 }
+
+// A new version comes in over Wi-Fi (#25). The loop stands still until it is
+// in, so no weather, postcode or IP lookup starts either. The aircraft have
+// their own task: stop that, and wait for a request that is still running,
+// which holds the memory of a TLS connection.
+static void showUpdate(int percent) {
+  if (!displayStarted) return;
+  StatusView view;
+  view.kind = StatusKind::Updating;
+  view.percent = percent;
+  statusScreenUpdate(view, "", "", "");
+  lv_refr_now(nullptr);  // Only draws, a touch does nothing meanwhile
+}
+
+static void onUpdateBegin() {
+  aircraftClient.setPaused(true);
+  showUpdate(0);
+  const uint32_t start = millis();
+  while (aircraftClient.status().fetchingForMs > 0 &&
+         millis() - start < fetchbudget::kAttemptMs) {
+    delay(20);
+  }
+}
+
+// The status screen goes away by itself in updateStatus().
+static void onUpdateFailed() { aircraftClient.setPaused(false); }
 
 // Looks up the coordinates of profiles that have a postcode but no
 // coordinates yet (for example the one from first-time setup). After a
@@ -464,6 +494,7 @@ void setup() {
     Serial.println("PSRAM: not found");
   }
 
+  updateguard::begin();
   tlsReserveMemory();
   aircraftList = allocateList<AircraftList>(1);
   if (aircraftList == nullptr) Serial.println("Aircraft: no memory for the list");
@@ -491,7 +522,12 @@ void setup() {
     wifi.begin();
   }
 
-  if (!displayInit()) {
+  otaWeb.onBegin(onUpdateBegin);
+  otaWeb.onProgress(showUpdate);
+  otaWeb.onFailed(onUpdateFailed);
+  otaWeb.begin(profileWeb.server());
+  displayStarted = displayInit();
+  if (!displayStarted) {
     Serial.println("Display init failed");
     return;
   }
@@ -529,6 +565,7 @@ void loop() {
   timeSync.update(wifi.isConnected());
   // The active profile follows the connected network.
   profiles.onWifiChanged(wifi.isConnected() ? String(wifi.status().ssid.c_str()) : String());
+  otaWeb.setSetupActive(setupPortal.active());
   profileWeb.update(wifi.isConnected());
   resolveCoordinates(wifi.isConnected());
   updateLocation();
@@ -538,6 +575,7 @@ void loop() {
   updateStatus();
   updateProfileLink();
   displayUpdate();
+  updateguard::update(displayStarted, displayTouchStarted());
   // A loop that takes this long makes the screen stutter (#190): log it, so
   // the board test can see what blocked.
   const uint32_t loopMs = millis() - loopStart;

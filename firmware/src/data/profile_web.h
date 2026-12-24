@@ -8,6 +8,11 @@
 #include "data/profile_store.h"
 #include "data/web_pin.h"
 
+// Escapes text for HTML, and builds a full page in the style of this web
+// page. Shared with the firmware update page (ota_web.cpp).
+String webEscape(const String& in);
+String webPage(const String& title, const String& body);
+
 // Web page on the device to manage the location profiles from a phone.
 // Reachable on the local network at http://flightradar.local (or the IP
 // address). Starts once Wi-Fi is connected.
@@ -27,6 +32,10 @@ class ProfileWeb {
   // Call regularly from loop(). Starts the server when Wi-Fi comes up and
   // stops it when Wi-Fi is lost.
   void update(bool wifiConnected);
+
+  // The server, so other pages (firmware update) can add their routes. Those
+  // check the login themselves, see webPinAuthorized().
+  WebServer& server() { return server_; }
 
  private:
   void start();

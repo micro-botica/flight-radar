@@ -34,7 +34,8 @@ De beelden komen uit de simulator, met opgenomen vliegtuigen boven Zaandam. Op h
 Je hebt geen PlatformIO nodig. Open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome of Edge, sluit het bord aan met USB-C, klik op **Connect** en kies het bord. Zie je het bord niet, houd dan BOOT ingedrukt, druk op RESET en laat BOOT los.
 
 - **Nieuw bord, of helemaal opnieuw beginnen:** schrijf `flight-radar-vX.Y.Z-full.bin` naar adres `0x0`. Dit wist opgeslagen wifi en locaties. Na RESET toont het bord een QR-code om wifi en je locatie in te stellen.
-- **Bijwerken, instellingen blijven bewaard:** schrijf `flight-radar-vX.Y.Z-update.bin` naar adres `0x10000` op een bord waar Flight Radar al op draait.
+- **Bijwerken, instellingen blijven bewaard:** schrijf `flight-radar-vX.Y.Z-update.bin` naar adres `0x10000` op een bord waar Flight Radar al op draait. Is het bord al eens via wifi bijgewerkt, dan is dit niet genoeg: zie [Going back to an older version](https://github.com/micro-botica/flight-radar#going-back-to-an-older-version).
+- **Bijwerken via wifi (vanaf v0.4.0):** open `http://flightradar.local/update`, vul de pincode in en kies `flight-radar-vX.Y.Z-update.bin`. Laat het bord daarna nog een minuut aan staan.
 
 Met `SHA256SUMS.txt` kun je controleren of een bestand goed is gedownload. Meer uitleg staat in de [README](https://github.com/micro-botica/flight-radar#releases).
 
