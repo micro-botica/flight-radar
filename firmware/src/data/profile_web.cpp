@@ -3,6 +3,7 @@
 #include <ESPmDNS.h>
 
 #include "data/geocoder.h"
+#include "data/postcode.h"
 #include "data/profile_core.h"
 
 namespace {
@@ -24,21 +25,10 @@ String esc(const String& in) {
   return out;
 }
 
-// Dutch postcode: 4 digits and 2 letters, with an optional space.
-// Normalised to "1234 AB".
+// Normalised to "1234 AB". False when it is not a Dutch postcode.
 bool normalisePostcode(const String& in, String& out) {
-  String s;
-  for (size_t i = 0; i < in.length(); i++) {
-    if (in[i] != ' ') s += (char)toupper(in[i]);
-  }
-  if (s.length() != 6) return false;
-  for (int i = 0; i < 4; i++) {
-    if (!isDigit(s[i])) return false;
-  }
-  if (s[0] == '0') return false;
-  if (!isAlpha(s[4]) || !isAlpha(s[5])) return false;
-  out = s.substring(0, 4) + " " + s.substring(4);
-  return true;
+  out = postcode::normalize(in.c_str()).c_str();
+  return out.length() > 0;
 }
 
 const char kStyle[] =
@@ -267,7 +257,7 @@ void ProfileWeb::handleEdit() {
   if (editing) body += "<input type=\"hidden\" name=\"i\" value=\"" + String(index) + "\">";
   body += "<label>Name</label><input name=\"name\" maxlength=\"24\" required value=\"" +
           esc(p.name) + "\">";
-  body += "<label>Postcode</label><input name=\"postcode\" maxlength=\"7\" "
+  body += "<label>Postcode</label><input name=\"postcode\" maxlength=\"20\" "
           "placeholder=\"1234 AB\" required value=\"" + esc(p.postcode) + "\">";
   body += "<label>Range</label><select name=\"range\">";
   for (uint8_t r : PROFILE_RANGES_KM) {

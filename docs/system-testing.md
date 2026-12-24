@@ -76,11 +76,15 @@ The portal logic (access point name, access point password, QR payload, scan lis
 | Portal on Windows | Join `Radar-XXXX` from a Windows laptop | The browser opens the setup page, or Windows shows "Action needed" that opens it (#160) |
 | Step 1 scan list | Open the page | Networks sorted by signal, with bars and dBm, no duplicates. While the board is still scanning the page says `Looking for Wi-Fi networks` and shows the list by itself |
 | List right after "Geen wifi" | On `Geen wifi`, wait until the countdown reaches 0 and tap `Instellen` within a second. Do this three times | The list is never empty. Serial shows `Setup portal: N networks found` and no `Loop: blocked` of several seconds |
-| Step 2 password | Type a password, toggle show | Text and dots toggle |
-| Step 3 and validation | Enter a bad postcode, then a good one | Error shown for bad, accepted for good |
+| Step 2 password | Type a password, toggle show. Also try one of 5 characters | Text and dots toggle. The short one stays at step 2 with `The password must be 8 to 63 characters.` (#237) |
+| Enter key of the phone | In step 2 type the password and press Enter, Go or Done on the phone keyboard | The page goes to step 3 or stays at step 2. It never shows a postcode message there (#237) |
+| Bad postcode | In step 3 enter `99 ZZ` and tap Save, on Android and iPhone | `Enter a valid postcode, like 1234 AB.` directly below the postcode, at once and still at step 3. Back shows the password and the chosen network, still filled in (#237) |
+| Good postcode | Enter `9999 ZZ` with an extra space in front or in the middle, or let the phone fill it in, and tap Save | Accepted (#237) |
 | Name that exists (#233) | With a profile `Thuis` on the board, tap `Instellen` on `Geen wifi` and save again with the name `Thuis` | The new profile is called `Thuis 2` on the settings screen and on the profile page. The first `Thuis` keeps its name |
 | Survives reboot | Reset the board | It connects without showing the portal |
 | Wrong password | Save a wrong password | After three failed attempts `Geen wifi` appears and `Instellen` opens the setup again (#79). Known gap: saving the same network again adds a second profile, and the old one with the wrong password is still tried first. Fix the password on the profile page (radar.local) instead, or erase the NVS namespace `setup`. |
+
+Postcode refused in the board test of `v0.2.0-beta3` (#237): what was typed is not known. `9999 ZZ` itself was accepted by that code. An extra space (the field held 7 characters, so the last letter was cut off), a no-break space or invisible character, and pressing Enter in the password field (which sent the form without a postcode) all gave this message in Chromium with the old page. The new page accepts or prevents all of these. The page logic was run in desktop Chromium against the real C++ page and validation, including the page after a mistake found by the board: that one keeps network, postcode and name, and asks for the password again. On the board you normally do not see that page, because the browser finds the mistake first. Not checked: the captive portal browsers of Android and iOS.
 
 Setup data is stored in NVS namespace `setup` as a temporary measure until the postcode lookup and profile editing land. It is saved as the first location profile (#69).
 
@@ -123,6 +127,7 @@ Not built or run yet: no `pio run` and no board were available. Needs the board,
 | Build | `cd firmware && pio run` | Build succeeds with `profile_web` (WebServer, ESPmDNS) |
 | Overview | Add two profiles | Each card shows name, postcode, range and Wi-Fi name. The active one is marked. |
 | Add | Tap Add profile, fill in, save | Profile appears. A bad postcode, empty name or invalid range shows an error. |
+| Spaces in the postcode | Edit a profile and put an extra space in front of the postcode, save | Saved, and shown as `1234 AB` without the extra space (#237) |
 | Edit | Edit a profile, leave the password empty | Changes are saved and the old password is kept. The password is never shown in the page. |
 | Delete | Tap Delete on an inactive profile, confirm | Confirmation page first. Profile is gone after confirming. |
 | Name that exists (#233) | Add a profile with the name of another one, once with other capitals (`thuis`) | It is saved with a number: `Thuis 2`, then `thuis 3` |
