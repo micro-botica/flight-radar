@@ -17,8 +17,13 @@ namespace weathercore {
 
 constexpr const char* kHost = "api.open-meteo.com";
 constexpr uint32_t kIntervalMs = 15UL * 60UL * 1000UL;  // normal refresh
-constexpr uint32_t kRetryMinMs = 60UL * 1000UL;         // first retry after a failure
+constexpr uint32_t kRetryMinMs = 10UL * 1000UL;         // first retry after a failure
 constexpr uint32_t kMinGapMs = 2UL * 1000UL;            // never two requests closer together
+// After a 429 without Retry-After, the same as for the aircraft.
+constexpr uint32_t kRateLimitNoHintMs = 2UL * 60UL * 1000UL;
+// At most one early attempt (see Schedule::aircraftState()) per this time, as
+// long as the weather keeps failing.
+constexpr uint32_t kEarlyGapMs = 2UL * 60UL * 1000UL;
 // The weather on screen is kept this long after the last good fetch; after
 // that it is cleared and the screen shows its "no weather yet" texts.
 constexpr uint32_t kStaleMs = 2UL * 60UL * 60UL * 1000UL;
@@ -163,10 +168,11 @@ inline Result parseResponse(const std::string& json, Weather& out) {
 }
 
 // When to fetch: every kIntervalMs; after a failure an exponential backoff
-// from kRetryMinMs up to kIntervalMs (with jitter, and honouring Retry-After
-// on a 429); at once for a new location, but never two requests within
+// from kRetryMinMs up to kIntervalMs (about 10 s, 20 s, 40 s, ... 15 min, with
+// jitter, and honouring Retry-After on a 429); at once for a new location, but never two requests within
 // kMinGapMs and never while rate limited.
-constexpr fetchhealth::Policy kPolicy = {kIntervalMs, kRetryMinMs, kIntervalMs, kMinGapMs};
+constexpr fetchhealth::Policy kPolicy = {kIntervalMs, kRetryMinMs, kIntervalMs, kMinGapMs,
+                                         nullptr,     0,           kRateLimitNoHintMs};
 
 // About 1 km: smaller changes are rounding of the same postcode. Also used to
 // drop an answer that arrives after the location changed (issue #190).
@@ -186,6 +192,35 @@ class Schedule {
     lat_ = lat;
     lon_ = lon;
     schedule_.fetched(now, result, waitHintMs, random);
+    earlyWanted_ = false;
+    if (result == fetchhealth::State::Ok) earlyUsed_ = false;
+  }
+
+  // Tells how fetching the aircraft goes (issue #236). Call often, but not
+  // while a weather request runs: a recovery during that request then counts
+  // after its result is known. When the aircraft work again after a failure,
+  // the internet is back, so weather that failed is tried again without
+  // waiting for the backoff. That happens at most once per kEarlyGapMs, so
+  // aircraft that come and go cause no burst of weather requests, and never
+  // while the weather service asked us to wait (429). The backoff itself
+  // goes on. Returns true when an early attempt was scheduled.
+  bool aircraftState(uint32_t now, fetchhealth::State state) {
+    if (fetchhealth::isFailure(state)) {
+      aircraftFailed_ = true;
+      earlyWanted_ = false;
+      return false;
+    }
+    if (state != fetchhealth::State::Ok) return false;  // Idle: no attempt yet
+    if (aircraftFailed_) {
+      aircraftFailed_ = false;
+      earlyWanted_ = schedule_.failures() > 0 && !schedule_.rateLimited(now);
+    }
+    if (!earlyWanted_ || (earlyUsed_ && now - earlyAt_ < kEarlyGapMs)) return false;
+    earlyWanted_ = false;
+    earlyUsed_ = true;
+    earlyAt_ = now;
+    schedule_.retryNow();
+    return true;
   }
 
   uint32_t waitMs() const { return schedule_.waitMs(); }
@@ -196,6 +231,10 @@ class Schedule {
 
   fetchhealth::Schedule schedule_{kPolicy};
   bool started_ = false;
+  bool aircraftFailed_ = false;  // The aircraft failed and did not work since
+  bool earlyWanted_ = false;     // The aircraft are back, the early attempt has to wait
+  bool earlyUsed_ = false;       // An early attempt was made since the last good weather
+  uint32_t earlyAt_ = 0;         // When that was
   float lat_ = 0.0f;
   float lon_ = 0.0f;
 };

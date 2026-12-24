@@ -9,7 +9,8 @@ class BackgroundFetcher;
 
 // Fetches the weather for the active location from Open-Meteo: right away
 // for a new location, then every 15 minutes, with an exponential backoff
-// after a failure (issue #14). The last good weather stays available when a
+// after a failure (issue #14) and one early attempt when the aircraft work
+// again after a failure (issue #236). The last good weather stays available when a
 // fetch fails, for at most weathercore::kStaleMs; then it is cleared.
 //
 // The request itself runs in the background task (issue #190): update()
@@ -22,8 +23,10 @@ class WeatherClient {
   explicit WeatherClient(BackgroundFetcher& fetcher) : fetcher_(fetcher) {}
 
   // Call from loop(). hasLocation is false while the active profile has no
-  // coordinates yet. Returns at once.
-  void update(bool wifiConnected, bool hasLocation, float lat, float lon);
+  // coordinates yet. `aircraft` is the state of the aircraft fetch
+  // (AircraftClient::status()). Returns at once.
+  void update(bool wifiConnected, bool hasLocation, float lat, float lon,
+              fetchhealth::State aircraft);
 
   // Last successfully fetched weather (valid == false before the first one).
   const Weather& weather() const { return weather_; }
