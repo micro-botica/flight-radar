@@ -26,6 +26,7 @@ void SetupPortal::begin(DoneCallback onDone) {
   onDone_ = onDone;
   finished = false;
 
+  WiFi.persistent(false);  // no flash writes, see ArduinoWifiDriver::init()
   WiFi.mode(WIFI_AP_STA);  // STA stays on so we can scan while in AP mode
   uint8_t mac[6];
   WiFi.macAddress(mac);

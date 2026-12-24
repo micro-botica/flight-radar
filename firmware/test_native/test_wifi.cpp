@@ -26,17 +26,44 @@ struct FakeDriver : WifiDriver {
   int currentRssi = -50;
   int scansStarted = 0;
   std::string lastSsid, lastPassword;
+  int joins = 0;
+  int lastScanIndex = -99;
+  WifiJoinFailure failure;  // what the chip reports next
+  bool associated = false;
+  bool scanDeleted = false;
+  std::vector<std::string> logs;
+
+  bool logged(const std::string& text) const {
+    for (const auto& line : logs) {
+      if (line.find(text) != std::string::npos) return true;
+    }
+    return false;
+  }
 
   void init() override {}
   void disconnect() override { connected = false; }
-  void startScan() override { scansStarted++; }
+  void startScan() override {
+    scansStarted++;
+    scanDeleted = false;
+  }
   int scanComplete() override {
     return scanRunning ? kScanRunning : (int)air.size();
   }
   std::string scanSsid(int i) override { return air[i].ssid; }
   int scanRssi(int i) override { return air[i].rssi; }
-  void scanDelete() override {}
-  void connect(const std::string& ssid, const std::string& pw) override {
+  int scanChannel(int) override { return 6; }
+  void scanDelete() override { scanDeleted = true; }
+  WifiJoinFailure takeJoinFailure() override {
+    WifiJoinFailure f = failure;
+    failure = {};
+    return f;
+  }
+  std::string reasonName(int reason) override { return "NAME" + std::to_string(reason); }
+  bool isAssociated() override { return associated; }
+  void connect(const std::string& ssid, const std::string& pw, int scanIndex) override {
+    CHECK(scanIndex == kAnyAccessPoint || !scanDeleted);  // needs the results
+    joins++;
+    lastScanIndex = scanIndex;
     lastSsid = ssid;
     lastPassword = pw;
     if (autoJoin) connected = true;
@@ -44,7 +71,7 @@ struct FakeDriver : WifiDriver {
   bool isConnected() override { return connected; }
   int rssi() override { return currentRssi; }
   std::string localIp() override { return "192.168.1.50"; }
-  void log(const std::string&) override {}
+  void log(const std::string& message) override { logs.push_back(message); }
 };
 
 struct Fixture {
@@ -268,7 +295,155 @@ static void testRetryNowAndCountdown() {
   CHECK(f.wifi.status().retryInMs == WifiManager::kMinRetryMs);
 }
 
+// A fixture that is joining "home", with a join that does not succeed.
+struct JoiningFixture : Fixture {
+  JoiningFixture() {
+    driver.autoJoin = false;
+    driver.air = {{"home", -80}, {"stranger", -30}, {"home", -55}};
+    wifi.setNetworks({{"home", "hp"}});
+    wifi.begin();
+    wifi.update();
+  }
+  void fail(int reason, bool retrying = false) {
+    driver.failure = {reason, retrying};
+    wifi.update();
+  }
+  void wait(uint32_t ms) {
+    clock.now += ms;
+    wifi.update();
+  }
+};
+
+static void testJoinsStrongestAccessPoint() {
+  puts("joins the strongest access point of a network with several");
+  JoiningFixture f;
+  CHECK(f.driver.joins == 1);
+  CHECK(f.driver.lastScanIndex == 2);
+  CHECK(f.driver.scanDeleted);
+  CHECK(f.driver.logged("2 of this network in range"));
+}
+
+static void testRejoinsAfterReportedFailure() {
+  puts("a reported failure starts a new join after 1 s, not after the timeout");
+  JoiningFixture f;
+  f.clock.now += 300;
+  f.fail(2);
+  CHECK(f.driver.logged("WiFi: join 1 failed after 300 ms, reason 2 (NAME2)"));
+  CHECK(f.wifi.status().state == WifiState::Connecting);
+  f.wait(WifiManager::kRejoinDelayMs - 1);
+  CHECK(f.driver.joins == 1);
+  f.driver.autoJoin = true;
+  f.wait(1);
+  CHECK(f.driver.joins == 2);
+  CHECK(f.driver.lastScanIndex == WifiDriver::kAnyAccessPoint);
+  CHECK(f.driver.lastSsid == "home");
+  CHECK(f.driver.lastPassword == "hp");
+  f.wifi.update();
+  CHECK(f.wifi.isConnected());
+  CHECK(f.wifi.status().reconnects == 0);  // still the first attempt
+}
+
+static void testRejoinsStayWithinTheAttempt() {
+  puts("repeated failures keep the attempt at 15 s");
+  JoiningFixture f;
+  for (int i = 0; i < 15; i++) {
+    f.fail(2);
+    CHECK(f.wifi.status().state == WifiState::Connecting);
+    f.wait(WifiManager::kRejoinDelayMs);
+  }
+  CHECK(f.driver.joins == 16);
+  f.wait(1);
+  CHECK(f.wifi.status().state == WifiState::Disconnected);
+  CHECK(f.driver.logged("connect timed out, joins 16, last reason 2 (NAME2), not joined"));
+  CHECK(f.driver.scansStarted == 1);
+}
+
+static void testLeavesLibraryRetryAlone() {
+  puts("does not disturb the join that the Wi-Fi library starts itself");
+  JoiningFixture f;
+  f.fail(2, true);
+  f.wait(5000);
+  CHECK(f.driver.joins == 1);
+  f.fail(2);  // that one failed as well: now it is up to us
+  CHECK(f.driver.logged("join 2 failed"));
+  f.wait(WifiManager::kRejoinDelayMs);
+  CHECK(f.driver.joins == 2);
+}
+
+static void testWrongPasswordEndsEarly() {
+  puts("a wrong password gets two joins per attempt, then the backoff");
+  for (int reason : {15, 202, 204}) {
+    JoiningFixture f;
+    f.fail(reason);
+    f.wait(WifiManager::kRejoinDelayMs);
+    CHECK(f.driver.joins == 2);
+    CHECK(f.wifi.status().state == WifiState::Connecting);
+    f.fail(reason);
+    CHECK(f.wifi.status().state == WifiState::Disconnected);
+    CHECK(f.wifi.status().retryInMs == WifiManager::kMinRetryMs);
+    f.wait(WifiManager::kMinRetryMs - 1);
+    CHECK(f.driver.joins == 2);
+    CHECK(f.driver.scansStarted == 1);
+    f.wait(1);
+    CHECK(f.driver.scansStarted == 2);
+  }
+}
+
+static void testOwnDisconnectDoesNotRejoin() {
+  puts("reason 8 is logged but does not start a new join");
+  JoiningFixture f;
+  f.fail(8);
+  f.wait(5000);
+  CHECK(f.driver.logged("reason 8"));
+  CHECK(f.driver.joins == 1);
+  CHECK(f.wifi.status().state == WifiState::Connecting);
+}
+
+static void testTimeoutWithoutAddress() {
+  puts("a timeout without a reason tells whether the board had joined");
+  JoiningFixture f;
+  f.driver.associated = true;
+  f.wait(WifiManager::kConnectTimeoutMs + 1);
+  CHECK(f.driver.logged("joins 1, last reason none, joined but no IP address"));
+}
+
+static void testKeepsLateConnection() {
+  puts("a join that finishes just after the timeout is kept");
+  JoiningFixture f;
+  f.wait(WifiManager::kConnectTimeoutMs + 1);
+  CHECK(f.wifi.status().state == WifiState::Disconnected);
+  f.driver.connected = true;
+  f.wait(WifiManager::kMinRetryMs);
+  CHECK(f.wifi.isConnected());
+  CHECK(f.driver.connected);
+  CHECK(f.driver.scansStarted == 1);
+}
+
+static void testLogsWhyConnectionWasLost() {
+  puts("a lost connection is logged with its reason");
+  Fixture f;
+  f.driver.air = {{"home", -55}};
+  f.wifi.setNetworks({{"home", "hp"}});
+  f.wifi.begin();
+  f.wifi.update();
+  f.wifi.update();
+  CHECK(f.wifi.isConnected());
+  f.driver.connected = false;
+  f.driver.failure = {200, true};
+  f.wifi.update();
+  CHECK(f.driver.logged("WiFi: connection lost, reason 200 (NAME200)"));
+}
+
 void runWifiTests() {
+  testJoinsStrongestAccessPoint();
+  testRejoinsAfterReportedFailure();
+  testRejoinsStayWithinTheAttempt();
+  testLeavesLibraryRetryAlone();
+  testWrongPasswordEndsEarly();
+  testOwnDisconnectDoesNotRejoin();
+  testTimeoutWithoutAddress();
+  testKeepsLateConnection();
+  testLogsWhyConnectionWasLost();
   testConnectsToStrongestKnown();
   testWaitsForScan();
   testBackoffDoublesToMax();

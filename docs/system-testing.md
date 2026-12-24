@@ -35,6 +35,30 @@ Logic is covered by mock tests (#94). The checks below need a real radio and rou
 | Fallback to `secrets.h` | Set no networks, define `WIFI_SSID` and `WIFI_PASSWORD` | It connects with those credentials |
 | Build without `secrets.h` | Remove `include/secrets.h` and build | Build succeeds and the firmware runs |
 | `WifiManager::status()` | Print `status()` to serial in each situation above | State, SSID, RSSI and reconnect count match reality |
+| First connect after a restart (#226) | Press RESET five times with the router on, wait for the connection each time and keep the serial log | Connected within the first attempt every time, no `connect timed out`. Every failed join logs `WiFi: join N failed after N ms, reason N (NAME)`. |
+| First connect after flashing (#226) | Flash the board twice with the router on | Same as above |
+| Long power off (#226) | Leave the board without power for 10 minutes, then switch it on. Compare with the RESET test. | Connected within the first attempt. Fewer failed joins than after RESET point to a session that the router still remembered. |
+| Wrong password (#226) | Change the password of the profile, reset the board | Two joins per attempt (reason 15, 202 or 204), then the backoff. `Geen wifi` after three attempts, not later than before (about 50 s). With another reason, such as 2, joins repeat until the 15 s are over. |
+| Lost connection (#226) | Switch the router off while connected | `WiFi: connection lost`, usually with a reason such as 200 (BEACON_TIMEOUT) |
+
+What is known about the slow first connect (#226), from the source of Arduino core 2.0.17:
+
+- Proven: the chip tries to join only once per `esp_wifi_connect()`. The core repeats that once after the first failure since boot, and after that never, because auto reconnect is off. Before #226 the board did nothing after a failed join until the 15 s were over. It now joins again 1 s after the chip reports a failure.
+- Proven: without a BSSID the core uses `WIFI_FAST_SCAN`, so on a network with several access points the board joined the first one found, not the strongest. The first join now asks for the strongest one from our own scan. Later joins in the same attempt leave the choice open.
+- Proven: a connection that came up just after the timeout was broken by the next scan. It is now kept.
+- Not proven: why the join itself fails. The reason in the log decides:
+
+| Log | Points to |
+|---|---|
+| Reason 2, 4, 203, 208 or 209, mostly after RESET and not after a long power off | The router still remembers the session from before the restart |
+| Reason 201, or a weak dBm value with several access points in range | The choice of access point or a weak signal |
+| Reason 15, 202 or 204 with the right password | The key exchange, for example by a weak signal |
+| `last reason none, joined but no IP address` | The router gives no IP address in time (DHCP), not the join |
+| `last reason none, not joined` | The chip reported nothing: look at the lines of the Wi-Fi library before it |
+
+Excluded: the core does not connect by itself at startup (it only sets power save at `STA_START`), so credentials that it saved in flash cannot race with our scan. It no longer saves them. The disconnect before the scan does nothing at startup, because there is no connection yet.
+
+Power save (modem sleep) is unchanged: it only works while the board is connected, so it is not a likely cause.
 
 ## First-time setup via phone (issues #24, #99)
 
@@ -602,6 +626,7 @@ On the board the sweep line sometimes broke into pieces: parts of the line lagge
 | Sweep in one piece | Watch the radar for a few minutes, in the day mode, with and without aircraft (80 km range at a busy time) | The sweep line and its fans stay one straight, connected shape; no part lags behind |
 | Rest of the screen | Swipe between radar, clock, weather and list, open the settings and a detail card | Everything draws as before: no stripes, no wrong colors, touch reacts as fast as before |
 | No shift (issue #173) | Leave the board on the radar for an hour | The picture never jumps sideways |
+| No shift while connecting (issue #226) | Press RESET five times and watch `Verbinden met wifi` until the radar appears. Also finish the setup on the phone once. Tracked in #92 (T04). | The picture stays still. If it still jumps, note the last serial line before the jump. |
 
 If the sweep still tears now and then: a redraw only stays in one piece when LVGL renders it within about one frame (23 ms). Note how often it happens and how many aircraft are in range.
 
