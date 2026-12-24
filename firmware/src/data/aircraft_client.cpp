@@ -165,9 +165,11 @@ void AircraftClient::run() {
         Serial.println("Aircraft: location or range changed during the fetch, list dropped");
         continue;
       }
-      Serial.printf("Aircraft: %u in %d km (%u in the answer), %lu ms, free heap %u\n",
+      Serial.printf("Aircraft: %u in %d km (%u in the answer), %lu ms, free heap %u, "
+                    "largest block %u\n",
                     (unsigned)work_.count, target.rangeKm, (unsigned)work_.total,
-                    (unsigned long)(millis() - start), (unsigned)ESP.getFreeHeap());
+                    (unsigned long)(millis() - start), (unsigned)ESP.getFreeHeap(),
+                    (unsigned)ESP.getMaxAllocHeap());
     } else {
       setState(answer, millis());
       Serial.printf("Aircraft: fetch failed (%s), retry in %lu s\n", fetchhealth::stateName(answer),

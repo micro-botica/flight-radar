@@ -10,6 +10,7 @@ Versie 6, 24 december 2026. Bron: canvas "Flight Radar display", pagina "Uitwerk
 - De zin over de titel van 7d in 19 px vervalt. De titel is bij alle meldingen 20 px.
 - Limiet zonder antwoord: 8 s in plaats van 20 s, voor de hele poging samen (verbinden, beveiligde verbinding en antwoord). Kan een poging niet op tijd worden afgebroken, dan toont het scherm na 8 s toch 7g.
 - 7f: "Dit duurt langer dan normaal" verschijnt na 4 s in plaats van 8 s.
+- 7f: verschijnt meteen, zonder eerst 0,8 s te wachten (bordtest van 24 december 2026: ophalen duurt altijd langer dan 1 s, dus de radar was onnodig leeg).
 
 ## Wat is er veranderd in versie 5 (ten opzichte van versie 4)
 
@@ -163,12 +164,12 @@ Drie meldingen onder het thuispunt. Ze staan op dezelfde plek en wisselen elkaar
 
 | Melding | Verschijnt | Verdwijnt |
 |---|---|---|
-| 7f Vliegtuigen zoeken | Er zijn nog geen gegevens: na het opstarten, na een andere locatie of ander bereik, of zolang de postcode wordt opgezocht. Pas na 0,8 s wachten | Zodra er gegevens zijn, maar minstens 1 s na het verschijnen |
+| 7f Vliegtuigen zoeken | Er zijn nog geen gegevens: na het opstarten, na een andere locatie of ander bereik, of zolang de postcode wordt opgezocht. Meteen, zonder wachttijd | Zodra er gegevens zijn, maar minstens 1 s na het verschijnen |
 | 7d Geen vliegtuigen in bereik | Ophalen gelukt, maar er vliegt niets binnen het bereik | Zodra er een vliegtuig in bereik is |
 | 7g Geen gegevens | Ophalen mislukt of 8 s geen antwoord (de hele poging samen: verbinden, beveiligde verbinding en antwoord; ook als de poging niet op tijd kan worden afgebroken), en er staan geen vliegtuigen (meer) op de radar | Zodra ophalen weer lukt |
 
 - Nooit meer dan één melding tegelijk. Volgorde: geen wifi (7c, eigen scherm), dan 7g, 7f, "Postcode niet gevonden" (het vlak van 7e) en als laatste 7d. De pil "Locatie geschat" bovenaan is een label en mag blijven staan.
-- Opflitsen voorkomen: in de eerste 0,8 s is de radar leeg zonder melding. Komen de gegevens in die tijd, dan verschijnt 7f niet. Staat 7f er wel, dan wachten de vliegtuigen tot die 1 s voorbij is.
+- Opflitsen voorkomen: 7f blijft minstens 1 s staan. Komen de gegevens eerder, dan wachten de vliegtuigen tot die 1 s voorbij is.
 - Andere locatie of ander bereik: de oude vliegtuigen verdwijnen meteen en 7f begint opnieuw.
 
 ### Vliegtuigen zonder nieuwe gegevens
