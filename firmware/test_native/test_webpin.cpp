@@ -175,6 +175,99 @@ static void testSessions() {
   CHECK(s.count() == 2);
 }
 
+static void testEasyPin() {
+  puts("a chosen PIN must not be six equal digits or a straight run");
+  for (const char* pin : {"000000", "777777", "999999", "123456", "012345", "456789", "654321",
+                          "543210", "987654", "567890", "098765"}) {
+    CHECK(webpin::isEasyPin(pin));
+  }
+  for (const char* pin : {"482913", "123457", "123465", "112233", "121212", "000001", "135790"}) {
+    CHECK(!webpin::isEasyPin(pin));
+  }
+  CHECK(!webpin::isEasyPin(""));
+  CHECK(!webpin::isEasyPin("11111"));
+}
+
+static void testCheckPin() {
+  puts("a typed PIN may have spaces, only a wrong one counts as an attempt");
+  using webpin::PinCheck;
+  webpin::AttemptLimiter l;
+  CHECK(webpin::checkPin(l, "482913", "482913", 1) == PinCheck::Ok);
+  CHECK(webpin::checkPin(l, "482913", " 482 913 ", 1) == PinCheck::Ok);
+  CHECK(webpin::checkPin(l, "482913", "48291", 1) == PinCheck::Invalid);
+  CHECK(webpin::checkPin(l, "482913", "", 1) == PinCheck::Invalid);
+  CHECK(l.failures() == 0);
+  CHECK(webpin::checkPin(l, "482913", "482914", 1) == PinCheck::Wrong);
+  CHECK(l.failures() == 1);
+  // Before begin() there is no PIN: nothing matches.
+  CHECK(webpin::checkPin(l, "", "", 1) == PinCheck::Invalid);
+}
+
+static void testPinChange() {
+  puts("change PIN: new PIN twice, not too easy, with the current PIN");
+  using webpin::PinChange;
+  const std::string pin = "482913";
+  webpin::AttemptLimiter l;
+  std::string out;
+  const auto change = [&](const char* current, const char* wanted, const char* repeated,
+                          uint32_t now) {
+    return webpin::checkPinChange(l, pin, current, wanted, repeated, now, out);
+  };
+  CHECK(change("482913", "", "", 1) == PinChange::NewInvalid);
+  CHECK(change("482913", "70518", "70518", 1) == PinChange::NewInvalid);
+  CHECK(change("482913", "70518a", "70518a", 1) == PinChange::NewInvalid);
+  CHECK(change("482913", "705182", "705183", 1) == PinChange::Different);
+  CHECK(change("482913", "123 456", "123456", 1) == PinChange::TooEasy);
+  CHECK(change("4829", "705182", "705182", 1) == PinChange::CurrentInvalid);
+  // A mistake in the new PIN says nothing about the current one and is not
+  // an attempt.
+  CHECK(change("111112", "705182", "705183", 1) == PinChange::Different);
+  CHECK(l.failures() == 0);
+  CHECK(out.empty());
+
+  CHECK(change("482 913", "705 182", "705182", 1) == PinChange::Ok);
+  CHECK(out == "705182");
+}
+
+static void testPinChangeLock() {
+  puts("wrong current PINs and wrong logins count for the same limit");
+  using webpin::PinChange;
+  using webpin::PinCheck;
+  const std::string pin = "482913";
+  webpin::AttemptLimiter l;
+  std::string out;
+  const uint32_t t = 1000;
+  for (int i = 0; i < 2; i++) CHECK(webpin::checkPin(l, pin, "111112", t) == PinCheck::Wrong);
+  for (int i = 0; i < 2; i++) {
+    CHECK(webpin::checkPinChange(l, pin, "111112", "705182", "705182", t, out) ==
+          PinChange::CurrentWrong);
+  }
+  CHECK(webpin::checkPinChange(l, pin, "111112", "705182", "705182", t, out) ==
+        PinChange::Locked);
+  // Now the right PIN is refused too, on both pages.
+  CHECK(webpin::checkPinChange(l, pin, pin, "705182", "705182", t + 1, out) == PinChange::Locked);
+  CHECK(webpin::checkPin(l, pin, pin, t + 1) == PinCheck::Locked);
+  CHECK(out.empty());
+  CHECK(webpin::checkPinChange(l, pin, pin, "705182", "705182", t + webpin::kLockMs, out) ==
+        PinChange::Ok);
+  CHECK(l.failures() == 0);
+}
+
+static void testClearSessions() {
+  puts("after a change only the new login is left");
+  const std::string a(webpin::kTokenLength, 'a');
+  const std::string b(webpin::kTokenLength, 'b');
+  const std::string c(webpin::kTokenLength, 'c');
+  webpin::SessionTable s;
+  s.add(a, 100);
+  s.add(b, 200);
+  s.clear();
+  CHECK(s.count() == 0);
+  s.add(c, 300);
+  CHECK(!s.valid(a, 300) && !s.valid(b, 300));
+  CHECK(s.valid(c, 300));
+}
+
 void runWebPinTests() {
   testPinFormat();
   testCompare();
@@ -184,4 +277,9 @@ void runWebPinTests() {
   testNextPath();
   testLimiter();
   testSessions();
+  testEasyPin();
+  testCheckPin();
+  testPinChange();
+  testPinChangeLock();
+  testClearSessions();
 }

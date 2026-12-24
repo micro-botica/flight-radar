@@ -121,6 +121,23 @@ The PIN format, random PINs and session tokens, the limit on wrong attempts, the
 
 Choices: logins live in RAM, at most four browsers at once (a fifth login replaces the oldest), 30 days or until the board restarts. One counter for wrong PINs for all browsers, so switching phones gives no extra tries. The PIN is shown on the clock until the settings screen (#58) exists; it then moves there. Not covered: the page runs over plain HTTP on the home network, so someone who can read the Wi-Fi traffic could copy the cookie.
 
+### Choosing your own PIN (issue #238)
+
+The rules for the new PIN, the check of the current PIN with the shared limit on wrong attempts, and ending all logins are covered by native tests (`test_webpin.cpp`). The firmware builds with `pio run`. The page, the storage in NVS and the cookies have not run on the board. Tracked in #117 (T07).
+
+| Check | How | Expected |
+|---|---|---|
+| Change | Log in, tap Change PIN at the bottom of the overview, enter the current PIN and a new one twice | "PIN changed." on the overview, without logging in again |
+| Works at once | Hold a finger on the clock. Log in on another browser | The clock shows the new PIN. The new PIN works, the old one gives "That PIN is not right." |
+| Other browsers | Log in on two browsers, change the PIN in one, reload the other | The other one asks for the PIN |
+| Restart | Reset the board, hold a finger on the clock | Still the new PIN |
+| Refused | Try 000000, 123456, 654321, five digits, and two different PINs | A message on an empty form each time. The old PIN still works |
+| Wrong current PIN | Enter a wrong current PIN five times with a good new PIN | "The current PIN is not right.", after the fifth "Too many wrong PINs." with the seconds left. The login page on another browser shows the same wait |
+| Not logged in | Open `/pin` in a private window | The PIN page to log in, no form to change it |
+| Stays secret | Watch the serial log and the address bar during a change | `Web PIN: PIN changed, other browsers logged out`, no digits. No digits in the address either |
+
+Choices: the form asks for the current PIN, because a login lasts 30 days and a phone that lies around or a copied cookie should not be enough to take over the PIN. Who is at home can always read it on the clock. Wrong ones count for the same limit as the login page. The browser that changed the PIN gets a new cookie, so a copy of the old one stops working too. Other sites cannot send the form: the session cookie is `SameSite=Strict`, as for the other actions, and they do not know the current PIN. Not covered, as for the login page: over plain HTTP someone who can read the Wi-Fi traffic can read the PIN, so it should not be a code that is used elsewhere.
+
 ## Postcode lookup (issue #70)
 
 The request path and the parsing of the PDOK answer are covered by native tests (`geocoder_core.h`). `geocoder.cpp` and its use in `profile_web.cpp` and `main.cpp` were not compiled or run: no `pio` and no board or network were available. Tracked in #109 (T08).

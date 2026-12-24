@@ -14,6 +14,8 @@ const WebPin* instance = nullptr;
 
 uint32_t hardwareRandom() { return esp_random(); }
 
+void logLocked() { Serial.println("Web PIN: too many wrong PINs, waiting 60 s"); }
+
 }  // namespace
 
 void WebPin::begin() {
@@ -54,29 +56,52 @@ bool WebPin::authorized(WebServer& server) const {
   return sessions_.valid(token, millis());
 }
 
-WebPin::Login WebPin::login(WebServer& server, const String& typed) {
-  const uint32_t now = millis();
-  if (limiter_.locked(now)) return Login::Locked;
-  std::string candidate = typed.c_str();
-  // Allow "482 913" as it is shown on the screen.
-  std::string digits;
-  for (char c : candidate) {
-    if (c != ' ') digits += c;
-  }
-  if (!webpin::isValidPin(digits)) return Login::Invalid;
-  if (!webpin::constantTimeEquals(digits, pin_)) {
-    if (limiter_.fail(now)) Serial.println("Web PIN: too many wrong PINs, waiting 60 s");
-    return limiter_.locked(now) ? Login::Locked : Login::Wrong;
-  }
-  limiter_.succeed();
+void WebPin::startSession(WebServer& server) {
   const std::string token = webpin::makeToken(hardwareRandom);
-  sessions_.add(token, now);
+  sessions_.add(token, millis());
   String cookie = String(webpin::kCookieName) + "=" + token.c_str() +
                   "; Max-Age=" + String((unsigned long)webpin::kSessionSeconds) +
                   "; Path=/; HttpOnly; SameSite=Strict";
   server.sendHeader("Set-Cookie", cookie);
-  Serial.println("Web PIN: browser logged in");
-  return Login::Ok;
+}
+
+WebPin::Login WebPin::login(WebServer& server, const String& typed) {
+  const uint32_t now = millis();
+  const bool wasLocked = limiter_.locked(now);
+  const Login result = webpin::checkPin(limiter_, pin_, typed.c_str(), now);
+  if (result == Login::Locked && !wasLocked) logLocked();
+  if (result == Login::Ok) {
+    startSession(server);
+    Serial.println("Web PIN: browser logged in");
+  }
+  return result;
+}
+
+webpin::PinChange WebPin::change(WebServer& server, const String& current, const String& wanted,
+                                 const String& repeated) {
+  const uint32_t now = millis();
+  const bool wasLocked = limiter_.locked(now);
+  std::string newPin;
+  const webpin::PinChange result = webpin::checkPinChange(
+      limiter_, pin_, current.c_str(), wanted.c_str(), repeated.c_str(), now, newPin);
+  if (result == webpin::PinChange::Locked && !wasLocked) logLocked();
+  if (result != webpin::PinChange::Ok) return result;
+
+  // Flash first: when that fails the old PIN stays, also after a restart.
+  Preferences prefs;
+  const bool stored = prefs.begin(kNamespace, false) &&
+                      prefs.putString(kPinKey, newPin.c_str()) == webpin::kPinLength;
+  prefs.end();
+  if (!stored) {
+    Serial.println("Web PIN: could not store the new PIN");
+    return webpin::PinChange::NotStored;
+  }
+  pin_ = newPin;
+  // A new token for this browser too, so a copy of its old cookie is useless.
+  sessions_.clear();
+  startSession(server);
+  Serial.println("Web PIN: PIN changed, other browsers logged out");
+  return result;
 }
 
 void WebPin::logout(WebServer& server) {

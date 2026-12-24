@@ -43,6 +43,27 @@ inline bool isValidPin(const std::string& pin) {
   return true;
 }
 
+// The PIN without spaces: "482 913" is how the screen shows it.
+inline std::string withoutSpaces(const std::string& typed) {
+  std::string out;
+  for (char c : typed) {
+    if (c != ' ') out += c;
+  }
+  return out;
+}
+
+// A PIN that people try first: six equal digits, or a straight run up or down
+// such as 123456 and 654321. A run may pass 9 and 0, as in 567890.
+inline bool isEasyPin(const std::string& pin) {
+  if (!isValidPin(pin)) return false;
+  const int step = (pin[1] - pin[0] + 10) % 10;
+  if (step != 0 && step != 1 && step != 9) return false;
+  for (size_t i = 2; i < pin.size(); i++) {
+    if ((pin[i] - pin[i - 1] + 10) % 10 != step) return false;
+  }
+  return true;
+}
+
 // Compares two strings in a time that does not depend on where they differ,
 // so the answer time gives away nothing about the PIN or a token.
 inline bool constantTimeEquals(const std::string& a, const std::string& b) {
@@ -167,6 +188,63 @@ class AttemptLimiter {
   uint32_t lockedAt_ = 0;  // 0 when not locked
 };
 
+// Result of a PIN typed on a web page.
+enum class PinCheck {
+  Ok,
+  Wrong,
+  Locked,   // too many wrong PINs, also when this attempt was the last one
+  Invalid,  // not six digits: can never be right, so it is not an attempt
+};
+
+// Compares a typed PIN with the real one and counts wrong attempts. Every page
+// that asks for the PIN uses this with the same limiter.
+inline PinCheck checkPin(AttemptLimiter& limiter, const std::string& pin,
+                         const std::string& typed, uint32_t nowMs) {
+  if (limiter.locked(nowMs)) return PinCheck::Locked;
+  const std::string digits = withoutSpaces(typed);
+  if (!isValidPin(digits)) return PinCheck::Invalid;
+  if (!constantTimeEquals(digits, pin)) {
+    limiter.fail(nowMs);
+    return limiter.locked(nowMs) ? PinCheck::Locked : PinCheck::Wrong;
+  }
+  limiter.succeed();
+  return PinCheck::Ok;
+}
+
+// Result of the "Change PIN" form (issue #238).
+enum class PinChange {
+  Ok,
+  NewInvalid,      // the new PIN is not six digits
+  Different,       // the two new PINs are not the same
+  TooEasy,         // see isEasyPin()
+  CurrentInvalid,  // the current PIN is not six digits
+  CurrentWrong,
+  Locked,
+  NotStored,  // writing to flash failed, the old PIN still works
+};
+
+// Checks the form. The new PIN comes first: a typing mistake there does not
+// cost an attempt, and its message says nothing about the current PIN. On Ok
+// newPin holds the six digits to store.
+inline PinChange checkPinChange(AttemptLimiter& limiter, const std::string& pin,
+                                const std::string& current, const std::string& wanted,
+                                const std::string& repeated, uint32_t nowMs,
+                                std::string& newPin) {
+  if (limiter.locked(nowMs)) return PinChange::Locked;
+  const std::string digits = withoutSpaces(wanted);
+  if (!isValidPin(digits)) return PinChange::NewInvalid;
+  if (digits != withoutSpaces(repeated)) return PinChange::Different;
+  if (isEasyPin(digits)) return PinChange::TooEasy;
+  switch (checkPin(limiter, pin, current, nowMs)) {
+    case PinCheck::Ok: break;
+    case PinCheck::Wrong: return PinChange::CurrentWrong;
+    case PinCheck::Locked: return PinChange::Locked;
+    case PinCheck::Invalid: return PinChange::CurrentInvalid;
+  }
+  newPin = digits;
+  return PinChange::Ok;
+}
+
 // Logged-in browsers, by session token. Kept in RAM only.
 class SessionTable {
  public:
@@ -209,6 +287,11 @@ class SessionTable {
     for (Slot& s : slots_) {
       if (s.used && constantTimeEquals(s.token, token)) s = Slot();
     }
+  }
+
+  // Ends every login.
+  void clear() {
+    for (Slot& s : slots_) s = Slot();
   }
 
   size_t count() const {
