@@ -26,6 +26,7 @@ struct Aircraft {
   char callsign[9];      // up to 8 characters
   char registration[11]; // e.g. "PH-BXA"
   char type[5];          // ICAO type code, e.g. "B738"
+  char typeName[24];     // Type in words, e.g. "Boeing 737-800", empty when unknown
   char airline[32];      // operator name, empty when unknown
 
   // Position and movement, from the data source.

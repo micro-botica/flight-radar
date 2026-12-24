@@ -13,7 +13,7 @@ namespace {
 // Only these fields are kept from each aircraft. The answer has about 50
 // fields per aircraft; filtering keeps the parsed document small.
 const char* const kFields[] = {
-    "hex", "flight", "r", "t", "ownOp", "alt_baro", "baro_rate", "geom_rate",
+    "hex", "flight", "r", "t", "desc", "ownOp", "alt_baro", "baro_rate", "geom_rate",
     "gs", "track", "true_heading", "lat", "lon",
 };
 
@@ -32,6 +32,49 @@ void copyText(const char* text, char* out, size_t size, bool upper = false) {
     out[i] = upper ? static_cast<char>(toupper(static_cast<unsigned char>(c))) : c;
   }
   out[n] = '\0';
+}
+
+// The data source writes type names in capitals ("BOEING 737-800"). Words
+// of only letters and longer than three get a capital and small letters
+// ("Boeing 737-800"); short words and codes such as "ERJ-190" stay as they
+// are, because those are usually abbreviations.
+void titleCase(char* text) {
+  char* word = text;
+  while (*word != '\0') {
+    while (*word == ' ') word++;
+    char* end = word;
+    bool letters = true;
+    while (*end != '\0' && *end != ' ') {
+      if (!isalpha(static_cast<unsigned char>(*end))) letters = false;
+      end++;
+    }
+    if (letters && end - word > 3) {
+      for (char* c = word + 1; c < end; c++) {
+        *c = static_cast<char>(tolower(static_cast<unsigned char>(*c)));
+      }
+    }
+    word = end;
+  }
+}
+
+// Type name from "desc" in at most size - 1 characters: without a part in
+// brackets ("EMBRAER ERJ-170-200 (long wing)"), cut at a space when it is
+// too long, and in title case.
+void copyTypeName(const char* desc, char* out, size_t size) {
+  char text[48];
+  copyText(desc, text, sizeof(text));
+  char* bracket = strchr(text, '(');
+  if (bracket != nullptr) *bracket = '\0';
+  size_t n = strlen(text);
+  if (n > size - 1) {
+    n = size - 1;
+    size_t space = n;
+    while (space > 0 && text[space] != ' ') space--;
+    if (space > 0) n = space;
+    text[n] = '\0';
+  }
+  copyText(text, out, size);  // Also drops spaces left at the end
+  titleCase(out);
 }
 
 int32_t clampInt(float value, int32_t low, int32_t high) {
@@ -60,6 +103,7 @@ void fill(JsonObjectConst src, float profileLat, float profileLon, Aircraft& a) 
   copyText(src["flight"].as<const char*>(), a.callsign, sizeof(a.callsign));
   copyText(src["r"].as<const char*>(), a.registration, sizeof(a.registration));
   copyText(src["t"].as<const char*>(), a.type, sizeof(a.type));
+  copyTypeName(src["desc"].as<const char*>(), a.typeName, sizeof(a.typeName));
   copyText(src["ownOp"].as<const char*>(), a.airline, sizeof(a.airline));
 
   float lat = 0.0f, lon = 0.0f;

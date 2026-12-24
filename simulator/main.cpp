@@ -20,6 +20,7 @@
 #include "data/wifi_manager.h"
 #include "sim_tick.h"
 #include "ui/clock_screen.h"
+#include "ui/detail_card.h"
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
 #include "ui/radar_no_data_logic.h"
@@ -221,6 +222,30 @@ constexpr float kMaxAdvanceS = 600.0f;  // Stop after 10 min without new data
 bool noAircraft = false;
 int rangeKm = kRadarDefaultRangeKm;
 
+// Mock type names for the detail card (#20). On the board adsb.fi sends the
+// type in words ("desc"); the recording and the live adsb.lol data of the
+// preview do not, so the common types get a name here.
+void addMockTypeNames(AircraftList& list) {
+  static const char* const kTypes[][2] = {
+      {"A20N", "Airbus A-320neo"},  {"A21N", "Airbus A-321neo"}, {"A319", "Airbus A-319"},
+      {"A320", "Airbus A-320"},     {"A321", "Airbus A-321"},    {"A333", "Airbus A-330-300"},
+      {"A359", "Airbus A-350-900"}, {"B38M", "Boeing 737 MAX 8"}, {"B738", "Boeing 737-800"},
+      {"B739", "Boeing 737-900"},   {"B77W", "Boeing 777-300ER"}, {"B789", "Boeing 787-9"},
+      {"E190", "Embraer ERJ-190-100"}, {"E290", "Embraer ERJ-190-400"},
+      {"E75L", "Embraer ERJ-170-200"},
+  };
+  for (size_t i = 0; i < list.count; i++) {
+    Aircraft& a = list.items[i];
+    if (a.typeName[0] != '\0') continue;
+    for (const auto& t : kTypes) {
+      if (std::strcmp(a.type, t[0]) == 0) {
+        std::snprintf(a.typeName, sizeof(a.typeName), "%s", t[1]);
+        break;
+      }
+    }
+  }
+}
+
 // Notices on the radar (#174, #14): which data the simulated fetch delivers.
 // Chosen with the "Data" buttons under the preview, or natively with
 // SIM_DATA=searching|postcode|nointernet|noanswer|busy|stops.
@@ -269,6 +294,13 @@ fetchhealth::State simFailState() {
   }
 }
 
+// No new data for a while: grey on the radar, in the list and on the card.
+void setStale(bool stale) {
+  radarSetStale(stale);
+  listScreenSetStale(stale);
+  detailCardSetStale(stale);
+}
+
 // Empties the radar as the board does for a new place or range, and holds
 // the data back for `delayMs`.
 void startSearch(uint32_t delayMs) {
@@ -276,6 +308,7 @@ void startSearch(uint32_t delayMs) {
   aircraftList.count = 0;
   aircraftList.total = 0;
   radarSetAircraft(aircraftList.items, 0);
+  detailCardSetAircraft(aircraftList.items, 0, rangeKm);  // Closes the card
   radarSetHasData(false);
   listScreenClear();
   aircraftInRange = -1;
@@ -294,6 +327,10 @@ uint32_t busyStartMs = 0;
 void showAircraft(const AircraftList& list) {
   radarSetAircraft(list.items, static_cast<int>(list.count));
   listScreenSetAircraft(list.items, static_cast<int>(list.count), rangeKm);
+  static AircraftList named;
+  named = list;
+  addMockTypeNames(named);
+  detailCardSetAircraft(named.items, static_cast<int>(named.count), rangeKm);
   radarSetHasData(true);
   aircraftInRange = radarCountAircraft(list.items, static_cast<int>(list.count), rangeKm);
 }
@@ -323,7 +360,8 @@ void setSimData(SimData data) {
   simState = fetchhealth::State::Ok;
   simAttempting = false;
   radarSetNoData(false, "", RadarNoticeButton::None);
-  radarSetStale(false);
+  listScreenSetNoData(false);
+  setStale(false);
   if (data == SimData::Stops) {
     // The aircraft on the radar are the last list that came in.
     simSchedule.fetched(now, kSimLat, kSimLon, rangeKm, fetchhealth::State::Ok);
@@ -357,15 +395,17 @@ void updateFailingFetch(uint32_t now) {
   fetch.retryInMs = simSchedule.retryInMs(now);
   const RadarNoDataView view = radarNoDataView(fetch);
   radarSetNoData(view.failing, view.line, view.button);
+  listScreenSetNoData(view.failing);
   if (view.failing) radarSetHasData(false);  // No "Geen vliegtuigen in bereik"
   const RadarAircraftAge age =
       radarAircraftAge(simHaveList, now - lastDataMs, aircraftfetch::kIntervalMs);
-  radarSetStale(age == RadarAircraftAge::Grey);
+  setStale(age == RadarAircraftAge::Grey);
   if (age == RadarAircraftAge::Gone) {
     simHaveList = false;
     aircraftList.count = 0;
     aircraftList.total = 0;
     radarSetAircraft(aircraftList.items, 0);
+    detailCardSetAircraft(aircraftList.items, 0, rangeKm);  // Closes the card
     listScreenClear();
     aircraftInRange = -1;
   }

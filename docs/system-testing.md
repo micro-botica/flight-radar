@@ -312,7 +312,7 @@ The text and layout rules are covered by native tests (`radar_edge_logic.h` in `
 
 ## Aircraft list (issue #53)
 
-The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): which aircraft are listed (the same ones as the radar: flying, with a position, inside the range, nearest first), the count next to the title, the altitude text ("1.600 m", rounded to 100 m), the distance text ("17 km", below 10 km "4,5 km"), the row texts and color band, and the length and position of the arc-shaped scroll bar. The firmware builds with `pio run`; the screen is only checked in the browser preview, with the live or recorded aircraft of the simulator. Tapping a row does nothing yet: the detail card (#20) does not exist, the hook `listOnSelect()` is ready for it. Scrolling and swipes are tracked in #104 (T03), the look in #102 (T02).
+The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): which aircraft are listed (the same ones as the radar: flying, with a position, inside the range, nearest first), the count next to the title, the altitude text ("1.600 m", rounded to 100 m), the distance text ("17 km", below 10 km "4,5 km"), the row texts and color band, the length and position of the arc-shaped scroll bar, and when the count is unknown (no number, because a 0 means that really nothing flies). The firmware builds with `pio run`; the screen is only checked in the browser preview, with the live or recorded aircraft of the simulator. Tapping a row opens the detail card (#20, see "Detail card"). Scrolling and swipes are tracked in #104 (T03), the look in #102 (T02).
 
 | Check | How | Expected |
 |---|---|---|
@@ -324,7 +324,27 @@ The list rules are covered by native tests (`list_logic.h`, `test_list.cpp`): wh
 | Close | Tap the X; open again and swipe down at the top of the list | Both go back to the radar. A swipe down while scrolled further down scrolls the list instead. |
 | Updates | Keep the list open for a minute | Distances and altitudes update without flicker; rows do not jump while you are not touching the screen, apart from aircraft changing order |
 | Empty | Use a moment or range without aircraft | "Geen vliegtuigen in de buurt" in grey and the count 0, but not before the first aircraft data has arrived |
+| No data in the list | Pull the internet cable out of the router with the list open and wait about a minute | After about 30 s the icons, callsigns and the count turn grey. After about 60 s the rows go, the list shows "Geen gegevens" in grey and there is no number next to the title. Cable back: the rows and the number return in their colors |
 | Speed | 40 or more aircraft at the 80 km range | Opening and scrolling stay smooth. At most 40 rows are listed; the count shows the real number. |
+
+## Detail card (issue #20)
+
+A tap on an aircraft on the radar or on a row in the list opens the detail card (design: `docs/design/schermen/detail.png`). The rules are covered by native tests (`detail_logic.h`, `airlines.h`, `test_detail.cpp`): the airline name from the callsign (a built-in table of common airlines; unknown codes show no name), the texts of the card (altitude in 100 m steps with climbing or descending, speed in km/h and knots, distance with the compass direction seen from home, the direction of flight), leaving out missing type or registration, "x van y" with "dichtstbij" for the nearest, paging round at the ends, and which aircraft a tap picks where touch areas overlap (the one nearest to the finger). The type in words ("Boeing 737-800") comes from the `desc` field of adsb.fi and is tested in `test_aircraft.cpp`; the preview gets mock type names, because its data has none. The firmware builds with `pio run`; the card itself is only checked in the browser preview. The look is tracked in #102 (T02), taps and paging in #104 (T03).
+
+| Check | How | Expected |
+|---|---|---|
+| Open from the radar | Tap an aircraft icon | The card covers the whole screen, the page dots are gone. Where two icons overlap, the one nearest to your finger opens. |
+| Open from the list | Swipe up, tap a row | The card of that aircraft opens; closing it goes back to the list |
+| Layout | Compare with the design | X button at the top in the middle, a short arc in the altitude color along the top edge with a gap for the X, plane icon and big callsign, airline in white, type and registration in grey, four tiles of 153 x 92 px, arrow buttons left and right, "1 van 12 · dichtstbij" at the bottom. Nothing is cut off by the round edge. |
+| Tiles | Compare with the radar and the list | Hoogte in meters with "Stijgend" or "Dalend" in the altitude color ("Horizontaal" in grey), Snelheid in km/u with knots below, Afstand in km with the direction from home, Richting in degrees with an arrow and the compass name |
+| Missing data | Open a small aircraft without callsign or type | Registration or address as the title, no empty dashes, the airline line stays empty |
+| Paging | Tap the arrows, swipe left and right on the card | The previous or next aircraft by distance, going round at the ends; "x van y" follows. With one aircraft there are no arrows. |
+| Following | Keep the card open for a minute | The values update without flicker and the card stays on the same aircraft, also when the order by distance changes |
+| Aircraft gone | Keep the card open on an aircraft that leaves the range or lands | The card closes by itself and the screen below shows again |
+| No new data | Open the card and pull the internet cable out of the router (Wi-Fi stays up) | After about 30 s the arc, icon, callsign and "Stijgend" or "Dalend" turn grey; after about 60 s the card closes by itself and "Geen gegevens" shows on the radar |
+| Notices | Tap "Opnieuw", "Bereik vergroten" and the "Locatie geschat" card with its text | The buttons do their own work and no detail card opens, also not for an aircraft under the "Locatie geschat" card |
+| Close | Tap the X | Back to the radar or the list, swipes work again |
+| Smooth | Open the card on the radar with many aircraft | The sweep stops while the card is open and continues when it closes; the card does not flicker (#173) |
 
 ## Radar projection (issue #15)
 
@@ -503,7 +523,7 @@ A recording of real adsb.lol data around the center of Zaandam (7 frames, 10 s a
 
 ## Aircraft JSON parser (issue #12)
 
-The parser for the adsb.lol and adsb.fi answers is covered by native tests, which run in CI: a real adsb.lol aircraft, an aircraft on the ground, one without a position, missing fields, the adsb.fi list name, an empty list, broken JSON and an answer with more aircraft than fit in the list. On the board it runs inside the aircraft fetch (#11). Tracked in #137 (T11, see "Aircraft fetch").
+The parser for the adsb.lol and adsb.fi answers is covered by native tests, which run in CI: a real adsb.lol aircraft, an aircraft on the ground, one without a position, missing fields, the adsb.fi list name, an empty list, broken JSON, an answer with more aircraft than fit in the list and the type in words from `desc` (without the part in brackets, cut at a space, "Boeing 737-800" instead of capitals). On the board it runs inside the aircraft fetch (#11). Tracked in #137 (T11, see "Aircraft fetch").
 
 | Check | How | Expected |
 |---|---|---|

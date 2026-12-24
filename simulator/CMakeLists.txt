@@ -38,6 +38,7 @@ file(GLOB FONT_SOURCES ${FIRMWARE_DIR}/src/ui/fonts/*.c)
 # UI files that run in the simulator. They must not use Arduino.
 set(UI_SOURCES
   ${FIRMWARE_DIR}/src/ui/clock_screen.cpp
+  ${FIRMWARE_DIR}/src/ui/detail_card.cpp
   ${FIRMWARE_DIR}/src/ui/icons.cpp
   ${FIRMWARE_DIR}/src/ui/list_screen.cpp
   ${FIRMWARE_DIR}/src/ui/navigation.cpp

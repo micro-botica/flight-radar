@@ -1,6 +1,7 @@
 #include "navigation.h"
 
 #include "clock_screen.h"
+#include "detail_card.h"
 #include "list_screen.h"
 #include "radar_screen.h"
 #include "theme.h"
@@ -342,6 +343,12 @@ void hookPointer() {
 void navInit() {
   createScreens();
   createDots();
+
+  // Detail card (#20): above the page dots, below the status layer. A tap on
+  // the radar or in the list opens it.
+  detailCardCreate(lv_layer_top());
+  radarOnSelect(detailCardOpen);
+  listOnSelect(detailCardOpen);
 
   // Created last so it covers the dots. Clickable, so it swallows touches.
   statusLayer = lv_obj_create(lv_layer_top());
