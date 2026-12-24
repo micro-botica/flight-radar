@@ -98,6 +98,17 @@ void radarOnRetry(RadarRetryCallback callback);
 using RadarRangeRequestCallback = void (*)(int nextRangeKm);
 void radarOnRangeRequest(RadarRangeRequestCallback callback);
 
+// Called with the aircraft that was tapped on the radar. Where touch areas
+// overlap, the aircraft nearest to the finger is picked. Opens the detail
+// card (issue #20); without a callback a tap does nothing.
+using RadarSelectCallback = void (*)(const Aircraft& aircraft);
+void radarOnSelect(RadarSelectCallback callback);
+
+// Stops the turning sweep while something covers the whole radar (the
+// detail card), so the hidden radar is not redrawn 25 times a second. On
+// resume the sweep jumps to where it would be by now.
+void radarSetSweepPaused(bool paused);
+
 // "Locatie geschat" (#71): the location comes from the IP address because no
 // profile has a postcode location. Shows the pill "Locatie geschat" at the
 // place of "40 km" (that ring label is hidden), the home point in Let op with

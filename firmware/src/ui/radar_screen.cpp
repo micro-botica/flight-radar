@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "detail_logic.h"
 #include "icons.h"
 #include "lv_util.h"
 #include "radar_edge_logic.h"
@@ -53,6 +54,15 @@ lv_obj_t* icons[kRadarMaxAircraft] = {};
 IconState iconStates[kRadarMaxAircraft] = {};
 lv_obj_t* callsigns[kRadarMaxLabels] = {};
 char callsignIcao[kRadarMaxLabels][sizeof(Aircraft::icao)] = {};  // Shown by each label
+
+// Where each aircraft on the radar sits after the last update, so a tap can
+// pick the nearest one (detailPickNearest()), whichever icon was touched.
+int tapX[kRadarMaxAircraft] = {};
+int tapY[kRadarMaxAircraft] = {};
+int tapAircraft[kRadarMaxAircraft] = {};  // Index into `aircraft`
+int tapCount = 0;
+RadarSelectCallback selectCallback = nullptr;
+bool sweepPaused = false;
 
 // Sweep: one object that draws the line and fans itself, and a timer that
 // turns it. `sweepDeg` is the compass angle of the line as last drawn.
@@ -314,7 +324,7 @@ void invalidateSweep(const RadarRect& r) {
 // the new line is redrawn, not the whole screen. LVGL skips this when the
 // radar screen is not shown.
 void sweepTick(lv_timer_t*) {
-  if (sweep == nullptr) return;
+  if (sweep == nullptr || sweepPaused) return;
   const bool night = sweepNight();
   const int next = sweepAngleDeg(lv_tick_get(), sweepPeriodMs(night));
   if (next == sweepDeg) return;
@@ -348,6 +358,20 @@ void drawIcon(lv_event_t* e) {
                    (area.y1 + area.y2 + 1) / 2, state.size, state.headingDeg, state.color);
 }
 
+// A tap on an aircraft. Touch areas of 48 x 48 px can overlap, so the
+// aircraft nearest to the finger wins, not the icon that happens to be on top.
+void onIconClicked(lv_event_t*) {
+  lv_indev_t* indev = lv_indev_get_act();
+  if (indev == nullptr || selectCallback == nullptr) return;
+  lv_point_t p;
+  lv_indev_get_point(indev, &p);
+  lv_area_t origin;  // The aircraft positions are relative to the radar
+  lv_obj_get_coords(radarLayer(RadarLayer::Aircraft), &origin);
+  const int k = detailPickNearest(tapX, tapY, tapCount, p.x - origin.x1, p.y - origin.y1,
+                                  theme::kMinTouchSize / 2);
+  if (k >= 0) selectCallback(aircraft[tapAircraft[k]]);
+}
+
 void createAircraftPool() {
   lv_obj_t* iconLayer = radarLayer(RadarLayer::Aircraft);
   for (int i = 0; i < kRadarMaxAircraft; i++) {
@@ -355,11 +379,12 @@ void createAircraftPool() {
     lv_obj_remove_style_all(obj);
     lv_obj_set_size(obj, theme::kMinTouchSize, theme::kMinTouchSize);
     passTouches(obj);
-    // A 48 x 48 touch area for the detail card later (#20). Swipes that
+    // A 48 x 48 touch area that opens the detail card (#20). Swipes that
     // start on an icon still bubble up to the screen.
     lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_user_data(obj, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
     lv_obj_add_event_cb(obj, drawIcon, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_add_event_cb(obj, onIconClicked, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
     icons[i] = obj;
   }
@@ -563,6 +588,9 @@ void createLocationEstimated(lv_obj_t* parent) {
                         LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(noticeCard, theme::kEstimatedNoticeGap, 0);
   passTouches(noticeCard);
+  // The card swallows taps, so a tap on its text does not open an aircraft
+  // that lies hidden under it. Swipes still bubble up to the screen.
+  lv_obj_add_flag(noticeCard, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(noticeCard, LV_OBJ_FLAG_HIDDEN);
 
   const int textWidth = theme::kEstimatedNoticeWidth - 2 * theme::kEstimatedNoticePadX;
@@ -723,6 +751,12 @@ void updateAircraft() {
                                    obstacleCount, hints, blips, kRadarMaxAircraft);
   shownCount = n;
   refreshNotices();
+  tapCount = search.holding() ? 0 : n;  // Aircraft that wait for 7f cannot be tapped
+  for (int i = 0; i < n; i++) {
+    tapX[i] = blips[i].x;
+    tapY[i] = blips[i].y;
+    tapAircraft[i] = blips[i].index;
+  }
   lastLabelCount = 0;
   for (int i = 0; i < n && lastLabelCount < kRadarMaxLabels; i++) {
     if (!blips[i].labeled) continue;
@@ -917,6 +951,10 @@ int radarRingLabelAreas(RadarRect* out, int max) {
   }
   return count;
 }
+
+void radarOnSelect(RadarSelectCallback callback) { selectCallback = callback; }
+
+void radarSetSweepPaused(bool paused) { sweepPaused = paused; }
 
 void radarSetClock(const ClockData& data) {
   clocklogic::formatTime(data, timeText, sizeof(timeText));

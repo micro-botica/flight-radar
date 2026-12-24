@@ -24,6 +24,7 @@
 #include "fw_version.h"
 #include "setup/setup_portal.h"
 #include "ui/clock_screen.h"
+#include "ui/detail_card.h"
 #include "ui/display.h"
 #include "ui/list_screen.h"
 #include "ui/navigation.h"
@@ -235,6 +236,14 @@ static void updateClock() {
 }
 
 #if !defined(FAKE_AIRCRAFT)
+// No new aircraft data for a while: grey on the radar, in the list and on the
+// detail card (style guide, "Vliegtuigen zonder nieuwe gegevens").
+static void setAircraftStale(bool stale) {
+  radarSetStale(stale);
+  listScreenSetStale(stale);
+  detailCardSetStale(stale);
+}
+
 // Empties the radar and the count on the clock, for example when the active
 // profile moves to another place. The count reads "unknown" until the first
 // list of the new place arrives.
@@ -242,8 +251,9 @@ static void clearAircraft() {
   aircraftList.count = 0;
   aircraftList.total = 0;
   radarSetAircraft(aircraftList.items, 0);
+  detailCardSetAircraft(aircraftList.items, 0, activeRangeKm());  // Closes the card
   radarSetHasData(false);  // No "no aircraft" message while the new list loads.
-  radarSetStale(false);
+  setAircraftStale(false);
   listScreenClear();
   aircraftInRange = -1;
 }
@@ -308,6 +318,7 @@ static void updateAircraft() {
   fetch.retryInMs = status.retryInMs;
   const RadarNoDataView noData = radarNoDataView(fetch);
   radarSetNoData(noData.failing, noData.line, noData.button);
+  listScreenSetNoData(noData.failing);  // An empty list then means "unknown", not 0
   static bool failing = false;  // Fetching fails (see below)
   if (!gotList) {
     // Fetching fails (no internet, no answer, rate limited, or 8 s without
@@ -323,7 +334,7 @@ static void updateAircraft() {
     // guide, "Vliegtuigen zonder nieuwe gegevens").
     const RadarAircraftAge age = radarAircraftAge(
         aircraftHealth.everOk(), aircraftHealth.ageMs(millis()), aircraftfetch::kIntervalMs);
-    radarSetStale(age == RadarAircraftAge::Grey);
+    setAircraftStale(age == RadarAircraftAge::Grey);
     if (age == RadarAircraftAge::Gone) {
       Serial.printf("Aircraft: no new list for %lu s (%s), radar cleared\n",
                     (unsigned long)(radarGoneAfterMs(aircraftfetch::kIntervalMs) / 1000),
@@ -334,12 +345,13 @@ static void updateAircraft() {
     return;
   }
   aircraftHealth.set(fetchhealth::State::Ok, millis());
-  radarSetStale(false);
+  setAircraftStale(false);
   failing = noData.failing;
   hasData = aircraftfetch::radarHasData(true, status.state);
 #endif
   radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
   listScreenSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
+  detailCardSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
   radarSetHasData(hasData);
   aircraftInRange =
       radarCountAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);

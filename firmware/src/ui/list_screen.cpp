@@ -21,6 +21,7 @@ using ui::setText;
 struct IconState {
   int headingDeg;
   int band;
+  bool stale;
 };
 
 // Data, kept also before the screen exists.
@@ -28,10 +29,13 @@ Aircraft rowData[kListMaxRows] = {};
 int rowCount = 0;
 int totalCount = 0;
 bool hasData = false;  // Like the radar: no "nothing here" before the first list
+bool failing = false;  // Fetching fails: an empty list means "unknown"
+bool stale = false;    // Icons, callsigns and count in Gedempt
 ListSelectFn selectFn = nullptr;
 
 // Objects. Rows are created when first needed and then reused.
 lv_obj_t* view = nullptr;  // Scrolling area with the rows
+lv_obj_t* countBadge = nullptr;  // Hidden while the count is unknown
 lv_obj_t* countLabel = nullptr;
 lv_obj_t* emptyLabel = nullptr;
 lv_obj_t* arcObj = nullptr;
@@ -80,7 +84,7 @@ void onDrawIcon(lv_event_t* e) {
   lv_obj_get_coords(obj, &a);
   iconDrawAircraft(lv_event_get_draw_ctx(e), (a.x1 + a.x2 + 1) / 2, (a.y1 + a.y2 + 1) / 2,
                    theme::kListIconSize, static_cast<float>(s.headingDeg),
-                   theme::color(theme::kAltitudeDay[s.band]));
+                   theme::color(s.stale ? theme::kMuted : theme::kAltitudeDay[s.band]));
 }
 
 // Scroll bar: the track in Lijn and the thumb in Accent, around the screen
@@ -186,7 +190,7 @@ void createRow(int i) {
   callsigns[i] = callsign;
   details[i] = detail;
   distances[i] = distance;
-  iconStates[i] = {-1, -1};  // Forces the first draw
+  iconStates[i] = {-1, -1, false};  // Forces the first draw
 }
 
 // Puts the stored data on the screen, touching only what changed.
@@ -195,7 +199,11 @@ void refresh() {
   char count[8];
   snprintf(count, sizeof(count), "%d", totalCount);
   setText(countLabel, count);
-  setHidden(emptyLabel, rowCount > 0 || !hasData);
+  ui::setTextColor(countLabel, theme::color(stale ? theme::kMuted : theme::kText2));
+  setHidden(countBadge, !listCountKnown(hasData, totalCount, failing));
+  const char* emptyText = listEmptyText(hasData, failing);
+  if (emptyText != nullptr) setText(emptyLabel, emptyText);
+  setHidden(emptyLabel, rowCount > 0 || emptyText == nullptr);
 
   for (int i = 0; i < kListMaxRows; i++) {
     if (i >= rowCount) {
@@ -208,12 +216,14 @@ void refresh() {
     ListRow r;
     listRowFor(rowData[i], r);
     setText(callsigns[i], r.callsign);
+    ui::setTextColor(callsigns[i], theme::color(stale ? theme::kMuted : theme::kText));
     setText(details[i], r.detail);
     setText(distances[i], r.distance);
     IconState& s = iconStates[i];
-    if (s.headingDeg != r.headingDeg || s.band != r.band) {
+    if (s.headingDeg != r.headingDeg || s.band != r.band || s.stale != stale) {
       s.headingDeg = r.headingDeg;
       s.band = r.band;
+      s.stale = stale;
       lv_obj_invalidate(circles[i]);
     }
   }
@@ -258,6 +268,7 @@ void listScreenCreate(lv_obj_t* screen) {
   lv_label_set_text(title, "In de buurt");
 
   lv_obj_t* badge = lv_obj_create(titleRow);
+  countBadge = badge;
   lv_obj_remove_style_all(badge);
   lv_obj_set_size(badge, LV_SIZE_CONTENT, theme::kListTitleHeight);
   lv_obj_set_style_min_width(badge, theme::kListTitleHeight, 0);
@@ -283,7 +294,6 @@ void listScreenCreate(lv_obj_t* screen) {
   lv_obj_add_event_cb(view, onScroll, LV_EVENT_SCROLL, nullptr);
 
   emptyLabel = createLabel(view, theme::kFontSmall, theme::kMuted);
-  lv_label_set_text(emptyLabel, "Geen vliegtuigen in de buurt");
   lv_obj_align(emptyLabel, LV_ALIGN_TOP_MID, 0, kListRowHeight);
 
   // Scroll bar arc. Covers only the right edge and is not clickable, so
@@ -317,6 +327,20 @@ void listScreenClear() {
   rowCount = 0;
   totalCount = 0;
   hasData = false;
+  refresh();
+}
+
+void listScreenSetNoData(bool value) {
+  if (value == failing) return;  // Called every loop by the firmware
+  failing = value;
+  // An old empty list says nothing anymore: wait for a new one.
+  if (failing && totalCount == 0) hasData = false;
+  refresh();
+}
+
+void listScreenSetStale(bool value) {
+  if (value == stale) return;  // Called every loop by the firmware
+  stale = value;
   refresh();
 }
 
