@@ -190,7 +190,7 @@ The navigation rules are covered by native tests (`navigation_logic.h`). `ui/nav
 | Firmware builds | `cd firmware && pio run` | Build succeeds |
 | Horizontal swipe | Swipe left and right on each screen | Radar, clock and weather follow each other, the screen follows the finger (see Swipe follows the finger). Past the first and last screen it only gives a little and springs back. |
 | Page dots | Look at the bottom while switching, tap each dot | The active dot is a white pill, the others small grey dots. Tapping a dot slides to that screen. Touch targets are 48 x 48 px. |
-| Vertical swipe | On the radar swipe up, then down, then down again, then up | Up opens the list, down returns. Down opens settings, up returns. Clock and weather ignore vertical swipes. |
+| Vertical swipe | On the radar swipe up, then down, then down again, then up | Up opens the list, down returns. Down opens settings, up returns. On clock and weather a swipe down opens settings too (#58) and a swipe up does nothing. |
 | Dots hidden | Open the list and settings | No page dots on those screens |
 | Status layer | Call `navShowStatus(true)` from `main.cpp` temporarily | A full-screen layer covers screen and dots, and swipes and dot taps do nothing. `navShowStatus(false)` brings the screen back. |
 | Swipe reliability | Swipe quickly and from different spots | Gestures are recognised reliably and do not trigger on taps |
@@ -233,7 +233,7 @@ The sweep math is covered by native tests (`sweep_logic.h`): angle from the cloc
 | Draw order | Watch the line pass the ring labels, aircraft and callsigns | The line and fans pass under the ring labels, aircraft, callsigns and the N; the rings stay visible through the fans |
 | Smooth | Watch for a minute | The line turns evenly, without jumps, stalls or leftover streaks of the old fan |
 | Speed with traffic | 20 or more aircraft in range (80 km range at a busy time) | The sweep stays smooth and aircraft updates and swipes are not slowed down. If it stutters, note the number of aircraft. |
-| Night | Once night mode exists: switch to night | Only the line, in `#1D3A4A`, no fans, one revolution in 14 s |
+| Night | Between 23:00 and 7:00, with night mode on (#23) | Only the line, in `#1D3A4A`, no fans, one revolution in 14 s |
 | Other screens | Swipe to the clock and back | The clock and weather screens are not slowed down; the sweep continues where it should be when you return |
 
 ## Aircraft on the radar (issues #17 and #22)
@@ -252,7 +252,7 @@ The placement rules are covered by native tests (`radarPlaceAircraft()` in `rada
 
 ## Busy radar (issue #81)
 
-With 20 or more aircraft the radar stays readable: at most 4 callsigns by day (3 at night), for the nearest aircraft whose callsign fits; a callsign that would touch a ring label, the home point, another callsign or any icon is not shown and its place goes to the next aircraft. The rules were already in `radarPlaceAircraft()` (#17, #22, #140); night mode does not exist yet, so the night count (`kRadarMaxLabelsNight`, 3) is passed as a parameter and used as soon as the radar is switched to `RadarLabelMode::Night`. Icons stay tappable: callsigns and the other layers above the icons do not take touches, and where two 48 x 48 touch areas overlap the nearer aircraft is on top. To keep the redraws small (#173), an update only redraws an icon that moved, turned or changed color or size, and a callsign keeps its label object, so a callsign is only redrawn when its text, place or visibility changes.
+With 20 or more aircraft the radar stays readable: at most 4 callsigns by day (3 at night), for the nearest aircraft whose callsign fits; a callsign that would touch a ring label, the home point, another callsign or any icon is not shown and its place goes to the next aircraft. The rules were already in `radarPlaceAircraft()` (#17, #22, #140); the night count (`kRadarMaxLabelsNight`, 3) is used while night mode is on (#23). Icons stay tappable: callsigns and the other layers above the icons do not take touches, and where two 48 x 48 touch areas overlap the nearer aircraft is on top. To keep the redraws small (#173), an update only redraws an icon that moved, turned or changed color or size, and a callsign keeps its label object, so a callsign is only redrawn when its text, place or visibility changes.
 
 A made-up busy sky (`data/fake_busy_sky.h`, 28 aircraft that keep flying through the 40 km range) is shown by the "Busy sky" button in the browser preview, by `SIM_BUSY_SKY=1` on the native simulator and on the board by the build `pio run -d firmware -e waveshare_s3_lcd_21_busy -t upload`. Native tests (`test_radar.cpp`) run the placement on that sky at many moments, by day, with the callsigns of the previous update and at night: always 20 or more aircraft on the radar, at most 4 (3) callsigns, none touching a ring label, the home point, another callsign or any icon, none past the round edge. The label reuse (`radarAssignLabelSlots()`) is tested too. All three board builds build with `pio run`; the screen was only checked in the browser preview, not on the board. Tracked in #102 (T02).
 
@@ -294,7 +294,7 @@ The rules are covered by native tests (`radar_notice_logic.h` in `test_radar.cpp
 | Bigger range | Tap "Bereik vergroten" on "Geen vliegtuigen in bereik" | The radar shows "Vliegtuigen zoeken" with "Binnen 80 km" for a moment, then the aircraft or "Geen vliegtuigen in bereik" with 80 km |
 | Postcode | Set up a new profile with a postcode and watch the radar after connecting | "Vliegtuigen zoeken" with "Postcode opzoeken" until the postcode is found |
 | Slow | Block internet on the router, restart the board | "Vliegtuigen zoeken", after 4 s "Dit duurt langer dan normaal", then "Geen gegevens" as soon as the first attempt fails (at the latest after 8 s) |
-| Night | Switch on night mode (once it exists) | The same notice in the night colors: black panel, grey title and aircraft, grey tail, moving half as fast |
+| Night | Between 23:00 and 7:00, with night mode on (#23) | The same notice in the night colors: black panel, grey title and aircraft, grey tail, moving half as fast |
 
 ## Edge info on the radar (issue #80)
 
@@ -308,7 +308,7 @@ The text and layout rules are covered by native tests (`radar_edge_logic.h` in `
 | Same as the clock | Compare the count with the button on the clock screen | The radar shows the same number as `X in de buurt` |
 | Before data | Restart the board and watch the radar | Only a grey aircraft icon until the first aircraft data arrives, then the light grey icon and the number. The time reads "--:--" until the time is known. |
 | Time | Look at the radar | Top right the time, the same as on the clock screen; it changes with the minute, without flicker elsewhere on the radar |
-| Night | Switch on night mode (once it exists) | A small grey moon top left instead of the icon and number; the time in the darker night color |
+| Night | Between 23:00 and 7:00, with night mode on (#23) | A small grey moon top left instead of the icon and number; the time in the darker night color |
 
 ## Aircraft list (issue #53)
 
@@ -345,6 +345,38 @@ A tap on an aircraft on the radar or on a row in the list opens the detail card 
 | Notices | Tap "Opnieuw", "Bereik vergroten" and the "Locatie geschat" card with its text | The buttons do their own work and no detail card opens, also not for an aircraft under the "Locatie geschat" card |
 | Close | Tap the X | Back to the radar or the list, swipes work again |
 | Smooth | Open the card on the radar with many aircraft | The sweep stops while the card is open and continues when it closes; the card does not flicker (#173) |
+
+## Settings screen (issues #58 and #21)
+
+The rules are covered by native tests (`settings_logic.h`, `model/device_settings.h`, `test_settings.cpp`): brightness steps of 10% between 10% and 100%, the profile arrows wrapping around for any number of profiles, the range per profile (20, 40 or 80 km, anything else falls back to 40), the texts ("1 van 3", "70%", "Van 23:00 tot 7:00"), cutting long profile names at a whole character, which changes need saving, the stored format of brightness and night mode, opening from every main screen and that every row stays inside the round edge. The screen is checked in the browser preview, with three mock profiles; there the brightness dims the preview. What night mode does is in the next section. Swipes and taps are tracked in #104 (T03), the look in #102 (T02), saving in #116 (T06).
+
+| Check | How | Expected |
+|---|---|---|
+| Open and close | Swipe down on radar, clock and weather. Close with "Gereed", and once with a swipe up | Settings slide in from above and go back to the screen they came from, both ways |
+| Layout | Compare with `docs/design/schermen/instellingen.png` | Title, profile with arrows and the name in an accent pill, "1 van 3", the range in one dark pill with the chosen one light, minus, bar and plus with the percentage, night mode with its switch and "Gereed". Nothing is cut off by the round edge. |
+| Profile | With two or more profiles, tap the arrows, then "Gereed" | The name and "1 van N" change and wrap around. After "Gereed" clock, weather and radar show the chosen place. With one profile there are no arrows; without profiles it says "Geen profiel". |
+| Range | Choose 20, then 80 km for the active profile, then "Gereed" | The ring labels read 10, 15, 20 km and then 40, 60, 80 km; aircraft sit at the right distance. Each profile keeps its own range. |
+| Brightness | Tap minus and plus | The backlight changes at once in steps of 10%, not below 10%; the bar and percentage follow |
+| Night mode switch | Tap the row | The switch turns accent (on) or grey (off). After "Gereed" between 23:00 and 7:00 the radar follows at once (#23). |
+| After "Bereik vergroten" | Tap "Bereik vergroten" on an empty radar, open the settings, choose the range the profile had before, tap "Gereed" | The settings open with the larger range chosen. After "Gereed" the radar uses the range you chose. |
+| Saved after a reboot | Change profile, range, brightness and night mode, tap "Gereed", reset the board | Everything is as chosen; the board starts at the saved brightness. Serial shows `Settings: brightness ..`. |
+| No needless writes | Open settings and close without changing anything, or change a value and change it back | No `Settings: saved` and no `Profiles` save in the serial log, and the picture does not jump (#173) |
+| Writes on change | Change only the brightness and tap "Gereed" | One `Settings: saved` line; the profiles are not written |
+
+## Night mode (issue #23)
+
+Between 23:00 and 7:00 local time the radar switches to its night version by itself, when "Nachtmodus" is on in the settings (the default). The time comes from the RTC or NTP; while it is unknown the radar stays in day mode. The look follows the style guide, "Nachtmodus", and `docs/design/schermen/nacht.png`: black background, only the rings and labels of 20 and 40 km (at the 40 km range), a grey N without the arrow, a grey home dot without its ring, only the sweep line at 14 s per revolution, 22 px icons in the night altitude colors, 3 callsigns, a moon instead of the count and dimmed page dots. The notices on the radar have their own night colors; "Locatie geschat" uses the same ones. The clock, weather, list and settings screens keep their day colors, because the style guide has no night version of them, and the backlight stays at the chosen brightness.
+
+The time window, the switch, the unknown time and which rings show are covered by native tests (`nightModeActive()` in `settings_logic.h`, `radarRingVisible()` in `radar_logic.h`, `test_settings.cpp`). In the browser preview "Night (23:48)" shows it. The look is tracked in #102 (T02), switching on time in #111 (T09).
+
+| Check | How | Expected |
+|---|---|---|
+| Look | Open the radar after 23:00 | As `docs/design/schermen/nacht.png`: calm and dark, two rings, no arrow, moon top left, dimmed dots. Rings and text are still just readable in a dark room at a low brightness. |
+| Switches on | Watch the radar when the clock goes from 22:59 to 23:00 | It turns to night within a second, without a flash or a restart of the aircraft |
+| Switches off | Watch the radar when the clock goes from 6:59 to 7:00 | It turns back to day: four rings, arrow, fans, count |
+| Without Wi-Fi | Between 23:00 and 7:00, reset the board with the router off | The radar starts in night mode, with the time from the RTC |
+| Switched off | Between 23:00 and 7:00 switch "Nachtmodus" off and tap "Gereed", then on again | The radar goes to day at once, and back to night |
+| Notices | At night, use a quiet moment or block internet on the router | The notice under the home point is black and grey (warnings dark yellow), nothing bright |
 
 ## Radar projection (issue #15)
 
@@ -470,7 +502,7 @@ When fetching the aircraft fails and no aircraft are left on the radar, the rada
 
 Aircraft without new data stay as they are for 30 s, then the aircraft, their callsigns and the count top left turn grey (Gedempt, at night `#4A5462`), and after 60 s they go; then "Geen gegevens" shows. Should the firmware ever fetch less often than once per 15 s, these limits become 2 and 4 times that interval.
 
-The rules (reason, line, countdown, button, failing after 8 s, grey and gone) are in `ui/radar_no_data_logic.h` and covered by native tests (`test_no_data.cpp`); the retry steps, "Opnieuw" and the 2 min after a 429 in `test_aircraft.cpp`. The firmware builds with `pio run`. The look and the countdown were checked in the browser preview (buttons "No internet", "No answer", "Too busy", "Data stops" and "Day" / "Night"). Nothing of this has run on the board. Tracked in #137 (T11).
+The rules (reason, line, countdown, button, failing after 8 s, grey and gone) are in `ui/radar_no_data_logic.h` and covered by native tests (`test_no_data.cpp`); the retry steps, "Opnieuw" and the 2 min after a 429 in `test_aircraft.cpp`. The firmware builds with `pio run`. The look and the countdown were checked in the browser preview (buttons "No internet", "No answer", "Too busy", "Data stops" and the night button). Nothing of this has run on the board. Tracked in #137 (T11).
 
 | Check | How | Expected |
 |---|---|---|
@@ -481,7 +513,7 @@ The rules (reason, line, countdown, button, failing after 8 s, grey and gone) ar
 | 8 s limit | Watch an attempt while the internet is out | "Geen gegevens" shows at the latest 8 s after an attempt started, also when the log shows the attempt itself took longer (slow DNS) |
 | Back online | Put the cable back | At the next attempt (or after "Opnieuw") the notice goes and the aircraft come back in their colors |
 | Too busy | Only if adsb.fi answers 429 (log `Aircraft: HTTP 429`) | "Te druk, opnieuw over 2 min" without a button (or the time from `Retry-After`) |
-| Night | Switch on night mode (once it exists, #193) | Title and triangle in dark yellow, black panel, grey line and button border; grey aircraft in `#4A5462` |
+| Night | Between 23:00 and 7:00, with night mode on (#23) | Title and triangle in dark yellow, black panel, grey line and button border; grey aircraft in `#4A5462` |
 | Countdown smooth | Watch the countdown for 20 s | One step per second, no skipped or doubled seconds, no flicker of the panel |
 
 ## Fetching in the background (issue #190)

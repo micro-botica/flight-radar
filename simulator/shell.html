@@ -59,15 +59,17 @@
     <button type="button" data-data="5" aria-pressed="false">Too busy</button>
     <button type="button" data-data="6" aria-pressed="false">Data stops</button>
   </div>
-  <div class="places" role="group" aria-label="Day or night">
-    <button type="button" data-night="0" aria-pressed="true">Day</button>
-    <button type="button" data-night="1" aria-pressed="false">Night</button>
+  <div class="places" role="group" aria-label="Time">
+    <button type="button" data-time="0" aria-pressed="true">Time now</button>
+    <button type="button" data-time="1" aria-pressed="false">Day (14:32)</button>
+    <button type="button" data-time="2" aria-pressed="false">Night (23:48)</button>
   </div>
   <p id="source">Loading aircraft...</p>
   <p>Drag with the mouse to swipe: left and right between radar, clock and weather, up for the list, down for settings. Click the dots to jump. Click an aircraft on the radar or a row in the list for the detail card; drag left or right on the card for the next one.</p>
   <p>Status screens: switch the router off and the radar shows "Verbinden met wifi" after 10 seconds, then "Geen wifi" after three failed attempts. Switch it on or tap "Opnieuw" and they go away by themselves. "Instellen" shows the QR code; "Finish setup" plays the phone part.</p>
   <p>"Location estimated" plays a profile whose postcode was not found: the radar shows the yellow "Locatie geschat" pill and home point, and for 20 seconds a card with the explanation. Tap the pill to show the card again.</p>
-  <p>Notices on the radar: the preview opens with "Vliegtuigen zoeken" until the first aircraft arrive, and shows it again for a moment after another place or "Bereik vergroten". "Never arrives" keeps searching (after 4 seconds: "Dit duurt langer dan normaal"), "Postcode lookup" shows "Postcode opzoeken", "No internet", "No answer" and "Too busy" make every fetch fail: "Geen gegevens" with the reason and the same countdown as the board (10 s, 30 s, 60 s, then every 2 minutes; "Too busy" has no button). "Opnieuw" tries again at once. "Data stops" keeps the aircraft without new data: grey after 30 seconds, gone after 60, then "Geen gegevens". "Night" shows the radar in the night colors.</p>
+  <p>Notices on the radar: the preview opens with "Vliegtuigen zoeken" until the first aircraft arrive, and shows it again for a moment after another place or "Bereik vergroten". "Never arrives" keeps searching (after 4 seconds: "Dit duurt langer dan normaal"), "Postcode lookup" shows "Postcode opzoeken", "No internet", "No answer" and "Too busy" make every fetch fail: "Geen gegevens" with the reason and the same countdown as the board (10 s, 30 s, 60 s, then every 2 minutes; "Too busy" has no button). "Opnieuw" tries again at once. "Data stops" keeps the aircraft without new data: grey after 30 seconds, gone after 60, then "Geen gegevens".</p>
+  <p>Night mode: "Night (23:48)" shows the radar as between 23:00 and 7:00, in dark colors and with less on it. "Nachtmodus" in the settings switches it off. With "Time now" it follows the clock of your computer, as on the board.</p>
   <p id="status">Loading...</p>
   <script>
     var Module = {
@@ -196,10 +198,10 @@
           });
         });
       });
-      document.querySelectorAll('[data-night]').forEach(function (button) {
+      document.querySelectorAll('[data-time]').forEach(function (button) {
         button.addEventListener('click', function () {
-          Module._sim_night(Number(button.dataset.night));
-          document.querySelectorAll('[data-night]').forEach(function (b) {
+          Module._sim_time(Number(button.dataset.time));
+          document.querySelectorAll('[data-time]').forEach(function (b) {
             b.setAttribute('aria-pressed', String(b === button));
           });
         });

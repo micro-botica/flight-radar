@@ -470,7 +470,7 @@ static void testRadarBusySky() {
 static void testRadarLabelSlots() {
   puts("radar: callsigns keep their label object");
   const char* slots[kRadarMaxLabels] = {"AAA111", "BBB222", "", "CCC333"};
-  int slotOf[kRadarMaxLabels];
+  int slotOf[kRadarMaxLabels + 1];  // One more than there are labels, see the last case
   // BBB222 and CCC333 stay, DDD444 takes a free label (the first one free).
   const char* wanted[] = {"CCC333", "DDD444", "BBB222"};
   radarAssignLabelSlots(slots, kRadarMaxLabels, wanted, 3, slotOf);

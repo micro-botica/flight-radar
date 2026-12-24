@@ -3,7 +3,9 @@
 // Pure screen navigation rules, free of LVGL so they can be tested on a PC.
 //
 // Layout: radar, clock and weather sit in a row (swipe left and right). The
-// list is reached by swiping up on the radar, settings by swiping down.
+// list is reached by swiping up on the radar. Settings open by swiping down
+// on any of the three main screens and close back to the screen they came
+// from (navAfterSettings()).
 
 enum class Screen { Radar, Clock, Weather, List, Settings };
 
@@ -23,9 +25,12 @@ constexpr Screen navTarget(Screen current, Swipe swipe) {
     case Screen::Clock:
       return swipe == Swipe::Left    ? Screen::Weather
              : swipe == Swipe::Right ? Screen::Radar
+             : swipe == Swipe::Down  ? Screen::Settings
                                      : current;
     case Screen::Weather:
-      return swipe == Swipe::Right ? Screen::Clock : current;
+      return swipe == Swipe::Right  ? Screen::Clock
+             : swipe == Swipe::Down ? Screen::Settings
+                                    : current;
     case Screen::List:
       return swipe == Swipe::Down ? Screen::Radar : current;
     case Screen::Settings:
@@ -132,4 +137,10 @@ constexpr int navPillCenter(int pos, int spacing) {
   const int last = navPagePos(kPageCount - 1);
   const int p = pos < 0 ? 0 : pos > last ? last : pos;
   return spacing / 2 + p * spacing / kPageWidth;
+}
+
+// Where the settings screen goes back to ("Gereed" or a swipe up): the main
+// screen it was opened from, or the radar when that is unknown.
+constexpr Screen navAfterSettings(Screen openedFrom) {
+  return navPageIndex(openedFrom) >= 0 ? openedFrom : Screen::Radar;
 }
