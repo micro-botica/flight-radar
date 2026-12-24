@@ -13,6 +13,7 @@
 
 #include "scanout_logic.h"
 #include "st7701_init.h"
+#include "touch_feel.h"
 
 namespace {
 
@@ -429,6 +430,7 @@ bool displayInit() {
   lv_indev_drv_init(&indevDrv);
   indevDrv.type = LV_INDEV_TYPE_POINTER;
   indevDrv.read_cb = readTouch;
+  ui::applyTouchFeel(&indevDrv);  // Glide after a flick, see touch_feel.h.
   lv_indev_drv_register(&indevDrv);
 
   return true;
