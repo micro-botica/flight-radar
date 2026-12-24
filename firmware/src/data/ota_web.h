@@ -43,11 +43,15 @@ class OtaWeb : public RequestHandler {
   void sendPage(WebServer& server);
   // Handles the whole body of the upload. False: refused, see refuse().
   bool receive(WebServer& server, HTTPRaw& raw);
-  // Writes the body to flash. Returns an empty text when it is installed.
+  // Writes the body to flash. Returns an empty text when it is installed. `left`
+  // is what still has to come in, 0 when the sender stopped.
   String install(WiFiClient& client, size_t size, uint8_t* buffer, size_t bufferSize,
                  size_t& left);
   // Reads the next piece of the body, 0 when the sender stopped.
   size_t readSome(WiFiClient& client, uint8_t* buffer, size_t size);
+  // Takes in the rest of the body, otherwise the browser shows a broken
+  // connection instead of the reason for a refusal.
+  void drain(WiFiClient& client, uint8_t* buffer, size_t bufferSize, size_t left);
   bool refuse(int code, const String& message);
 
   std::function<void()> begin_;

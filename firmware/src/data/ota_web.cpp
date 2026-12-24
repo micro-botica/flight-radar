@@ -137,18 +137,20 @@ size_t OtaWeb::readSome(WiFiClient& client, uint8_t* buffer, size_t size) {
   return 0;
 }
 
+void OtaWeb::drain(WiFiClient& client, uint8_t* buffer, size_t bufferSize, size_t left) {
+  while (left > 0) {
+    const size_t n = readSome(client, buffer, min(left, bufferSize));
+    if (n == 0) return;
+    left -= n;
+  }
+}
+
 bool OtaWeb::receive(WebServer& server, HTTPRaw& raw) {
   // First of all, before anything of the body is read. The connection closes
   // after the answer, so nobody without the PIN can keep the board busy.
   if (!webPinAuthorized(server)) {
     Serial.println("OTA: upload without login refused");
     return refuse(401, "Log in first.");
-  }
-  if (setupActive_) return refuse(409, "Finish the setup on the board first.");
-  // The other partition still holds the version to go back to.
-  if (updateguard::pending()) {
-    return refuse(409, "The board is still checking the version it just got. Try again in two "
-                       "minutes.");
   }
   const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
   if (target == nullptr) return refuse(500, "This board has no room for an update.");
@@ -157,9 +159,20 @@ bool OtaWeb::receive(WebServer& server, HTTPRaw& raw) {
   const ota::Check check = ota::checkSize(size, target->size);
   if (check != ota::Check::Ok) return refuse(400, ota::errorText(check));
 
+  WiFiClient client = server.client();
+  if (setupActive_) {
+    drain(client, raw.buf, sizeof(raw.buf), size);
+    return refuse(409, "Finish the setup on the board first.");
+  }
+  // The other partition still holds the version to go back to.
+  if (updateguard::pending()) {
+    drain(client, raw.buf, sizeof(raw.buf), size);
+    return refuse(409, "The board is still checking the version it just got. Try again in two "
+                       "minutes.");
+  }
+
   Serial.printf("OTA: receiving %u bytes for %s\n", (unsigned)size, target->label);
   if (begin_) begin_();
-  WiFiClient client = server.client();
   size_t left = size;
   const String error = install(client, size, raw.buf, sizeof(raw.buf), left);
   if (error.length() == 0) {
@@ -171,13 +184,7 @@ bool OtaWeb::receive(WebServer& server, HTTPRaw& raw) {
   }
   if (Update.isRunning()) Update.abort();
   Serial.printf("OTA: upload refused: %s\n", error.c_str());
-  // Take in the rest of the file, otherwise the browser shows a broken
-  // connection instead of the reason.
-  while (left > 0) {
-    const size_t n = readSome(client, raw.buf, min(left, sizeof(raw.buf)));
-    if (n == 0) break;
-    left -= n;
-  }
+  drain(client, raw.buf, sizeof(raw.buf), left);
   if (failed_) failed_();
   return refuse(400, error + " The board keeps running " + FW_VERSION + ".");
 }
@@ -189,7 +196,10 @@ String OtaWeb::install(WiFiClient& client, size_t size, uint8_t* buffer, size_t 
   size_t have = 0;
   while (have < ota::kHeaderBytes) {
     const size_t n = readSome(client, buffer + have, min(left, bufferSize - have));
-    if (n == 0) return kInterrupted;
+    if (n == 0) {
+      left = 0;
+      return kInterrupted;
+    }
     have += n;
     left -= n;
   }
@@ -218,7 +228,10 @@ String OtaWeb::install(WiFiClient& client, size_t size, uint8_t* buffer, size_t 
     }
     if (left == 0) break;
     have = readSome(client, buffer, min(left, bufferSize));
-    if (have == 0) return kInterrupted;
+    if (have == 0) {
+      left = 0;
+      return kInterrupted;
+    }
     left -= have;
   }
   Serial.printf("OTA: lowest free heap %u\n", (unsigned)lowestHeap);
