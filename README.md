@@ -34,6 +34,7 @@ Planned for the first version:
 - Swipe between radar, clock and weather, with page dots. Swipe up on the radar for the aircraft list, down on any of them for settings
 - Settings on the device: location profile, range (20, 40 or 80 km) per profile, brightness and automatic night mode, kept after a restart
 - A QR code in the settings that opens the profile page on your phone
+- The version and build date of the firmware, behind the "i" button in the settings
 - Night mode between 23:00 and 7:00: a dark, calm radar with fewer rings, a slower sweep and fewer callsigns
 - List of nearby aircraft, nearest first, with type, altitude and distance, scrollable with an arc-shaped scroll bar
 - Clock, automatically synchronised over the internet
