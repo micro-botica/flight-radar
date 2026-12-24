@@ -105,38 +105,102 @@ static void testPortalCleanScan() {
   CHECK(portal::signalBars(-50) == 4 && portal::signalBars(-90) == 0);
 }
 
-static void testPortalPostcode() {
-  CHECK(portal::normalizePostcode("1234ab") == "1234 AB");
-  CHECK(portal::normalizePostcode(" 1234 AB ") == "1234 AB");
-  CHECK(portal::normalizePostcode("0123 AB").empty());
-  CHECK(portal::normalizePostcode("12345").empty());
-  CHECK(portal::normalizePostcode("1234 A1").empty());
+static void testPostcode() {
+  puts("setup: a postcode may hold spaces and invisible characters");
+  using postcode::normalize;
+  CHECK(normalize("1234ab") == "1234 AB");
+  CHECK(normalize(" 1234 AB ") == "1234 AB");
+  CHECK(normalize("9999 ZZ") == "9999 ZZ");
+  CHECK(normalize("1234  AB\t\r\n") == "1234 AB");
+  CHECK(normalize("1234\xC2\xA0" "AB") == "1234 AB");                 // No-break space
+  CHECK(normalize("1234\xE2\x80\xAF" "AB") == "1234 AB");             // Narrow one
+  CHECK(normalize("\xE2\x80\x8B" "1234 AB\xE2\x80\x8D") == "1234 AB");  // Zero width
+  CHECK(normalize("\xE2\x80\xAA" "1234 AB\xE2\x80\xAC") == "1234 AB");  // Direction
+  CHECK(normalize("\xEF\xBB\xBF" "1234\xC2\xAD" "AB") == "1234 AB");  // BOM, soft hyphen
+  for (const char* bad :
+       {"", " ", "0123 AB", "12345", "1234", "1234 A", "1234 A1", "1234 ABC", "12a4 AB",
+        "1234-AB", "1234 \xC3\x84" "B", "\xEF\xBC\x91" "234 AB", "1234 AB\xF0\x9F\x99\x82",
+        // Broken UTF-8.
+        "1234 AB\xC2", "1234 AB\xE2\x80", "1234 AB\xA0", "\xC2" "1234 AB"}) {
+    CHECK(normalize(bad).empty());
+  }
 }
 
 static void testPortalValidate() {
+  using portal::Field;
   SetupResult out;
-  CHECK(portal::validate({"Net", "password1", "1234ab", ""}, out).empty());
+  CHECK(portal::validate({"Net", "password1", "1234\xC2\xA0" "ab", ""}, out).ok());
   CHECK(out.postcode == "1234 AB" && out.profileName == "Home");
-  CHECK(portal::validate({"", "", "1234 AB", "x"}, out) != "");
-  CHECK(portal::validate({"Net", "short", "1234 AB", "x"}, out) != "");
-  CHECK(portal::validate({"Net", "", "1234 AB", "x"}, out).empty());  // open
-  CHECK(portal::validate({"Net", "", "nope", "x"}, out) != "");
+  CHECK(portal::validate({"", "", "1234 AB", "x"}, out).field == Field::Network);
+  CHECK(portal::validate({"Net", "short", "1234 AB", "x"}, out).field == Field::Password);
+  CHECK(portal::validate({"Net", "", "1234 AB", "x"}, out).ok());  // open
+  const auto error = portal::validate({"Net", "", "nope", "x"}, out);
+  CHECK(error.field == Field::Postcode && error.message == portal::kPostcodeError);
+  CHECK(portal::validate({"Net", "", "1234 AB", std::string(25, 'x')}, out).field == Field::Name);
 }
 
 static void testPortalPageEscapes() {
-  std::string page = portal::setupPage({{"<b>\"x", -50}}, "");
+  std::string page = portal::setupPage({{"<b>\"x", -50}});
   CHECK(page.find("<b>\"x") == std::string::npos);
   CHECK(page.find("&lt;b&gt;&quot;x") != std::string::npos);
   CHECK(portal::donePage("A&B").find("A&amp;B") != std::string::npos);
 }
 
+static void testPortalPageKeepsInput() {
+  puts("setup: after a mistake the page keeps the input and opens at that step");
+  using portal::Field;
+  auto has = [](const std::string& page, const char* text) {
+    return page.find(text) != std::string::npos;
+  };
+  const std::vector<PortalNetwork> list = {{"Cafe", -50}, {"Home", -60}};
+
+  const std::string fresh = portal::setupPage(list);
+  CHECK(has(fresh, "class=\"step on\" id=\"s1\"") && has(fresh, "again=false"));
+  CHECK(!has(fresh, " checked>") && !has(fresh, "your choice"));
+  CHECK(has(fresh, "value=\"Home\" maxlength=\"24\"") && has(fresh, "<p id=\"note\"></p>"));
+
+  const portal::FormError postcode{Field::Postcode, portal::kPostcodeError};
+  std::string page =
+      portal::setupPage(list, postcode, {"Home", "topsecret1", "12\"><i>", "Mum & 'me'"});
+  CHECK(has(page, "class=\"step\" id=\"s1\"") && has(page, "class=\"step on\" id=\"s3\""));
+  CHECK(has(page, "value=\"Home\" checked>") && !has(page, "value=\"Cafe\" checked>"));
+  CHECK(has(page, "value=\"12&quot;&gt;&lt;i&gt;\"") && !has(page, "<i>"));
+  CHECK(has(page, "value=\"Mum &amp; &#39;me&#39;\""));
+  CHECK(has(page, "id=\"e3\">Enter a valid postcode") && has(page, "id=\"e2\"></p>"));
+  // The password itself is never in the page; the page asks for it again.
+  CHECK(!has(page, "topsecret1"));
+  CHECK(has(page, "again=true") && has(page, "type the Wi-Fi password again"));
+
+  // An open network has no password to type again.
+  page = portal::setupPage(list, postcode, {"Home", "", "x", ""});
+  CHECK(has(page, "again=false") && has(page, "<p id=\"note\"></p>"));
+  CHECK(has(page, "value=\"Home\" maxlength=\"24\""));
+
+  page = portal::setupPage(list, {Field::Password, portal::kPasswordError},
+                           {"Home", "short77", "1234 AB", "x"});
+  CHECK(has(page, "class=\"step on\" id=\"s2\"") && !has(page, "short77"));
+  CHECK(has(page, "id=\"e2\">The password must"));
+  page = portal::setupPage(list, {Field::Name, portal::kNameError}, {"Home", "", "1234 AB", "x"});
+  CHECK(has(page, "class=\"step on\" id=\"s3\"") && has(page, "id=\"e4\">The profile name"));
+  page = portal::setupPage(list, {Field::Network, "Choose."}, {"", "", "1234 AB", "x"});
+  CHECK(has(page, "class=\"step on\" id=\"s1\"") && has(page, "id=\"e1\">Choose."));
+  CHECK(!has(page, "your choice") && !has(page, " checked>"));
+
+  // A chosen network that is gone from the list stays, escaped and chosen.
+  for (const auto& networks : {list, std::vector<PortalNetwork>{}}) {
+    page = portal::setupPage(networks, postcode, {"A<b>&\"", "", "x", "x"});
+    CHECK(has(page, "value=\"A&lt;b&gt;&amp;&quot;\" checked>") && has(page, "your choice"));
+    CHECK(has(page, "chosen()\">Next") && !has(page, "No networks found."));
+  }
+}
+
 static void testPortalPageNetworks() {
   puts("setup: Next needs a network, Scan again is always there");
-  const std::string empty = portal::setupPage({}, "");
+  const std::string empty = portal::setupPage({});
   CHECK(empty.find("No networks found.") != std::string::npos);
   CHECK(empty.find("chosen()\">Next") == std::string::npos);
   CHECK(empty.find("/?rescan=1") != std::string::npos);
-  const std::string list = portal::setupPage({{"Home", -50}}, "");
+  const std::string list = portal::setupPage({{"Home", -50}});
   CHECK(list.find("No networks found.") == std::string::npos);
   CHECK(list.find("chosen()\">Next") != std::string::npos);
   CHECK(list.find("/?rescan=1") != std::string::npos);
@@ -230,9 +294,10 @@ void runSetupTests() {
   testPortalQrPayload();
   testPortalPassword();
   testPortalCleanScan();
-  testPortalPostcode();
+  testPostcode();
   testPortalValidate();
   testPortalPageEscapes();
+  testPortalPageKeepsInput();
   testPortalPageNetworks();
   testPortalScan();
   testPortalAddress();

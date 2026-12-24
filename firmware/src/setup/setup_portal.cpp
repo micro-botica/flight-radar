@@ -105,16 +105,16 @@ void SetupPortal::handleRoot() {
     server.send(303);
     return;
   }
-  sendPage(200, scan.active() ? portal::scanPage(apName_) : portal::setupPage(lastScan, ""));
+  sendPage(200, scan.active() ? portal::scanPage(apName_) : portal::setupPage(lastScan));
 }
 
 void SetupPortal::handleSave() {
   SetupResult in{server.arg("ssid").c_str(), server.arg("password").c_str(),
                  server.arg("postcode").c_str(), server.arg("name").c_str()};
   SetupResult clean;
-  std::string error = portal::validate(in, clean);
-  if (!error.empty()) {
-    sendPage(400, portal::setupPage(lastScan, error));
+  const portal::FormError error = portal::validate(in, clean);
+  if (!error.ok()) {
+    sendPage(400, portal::setupPage(lastScan, error, in));
     return;
   }
   server.send(200, "text/html", portal::donePage(clean.ssid).c_str());

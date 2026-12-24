@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "../data/postcode.h"
+
 struct PortalNetwork {
   std::string ssid;
   int rssi = -100;
@@ -230,44 +232,38 @@ inline std::string trim(const std::string& s) {
   return s.substr(b, e - b + 1);
 }
 
-// Dutch postcode: 4 digits (not starting with 0), optional space, 2 letters.
-// Returns the normalised form "1234 AB", or "" when invalid.
-inline std::string normalizePostcode(const std::string& raw) {
-  std::string s;
-  for (char c : raw) {
-    if (c != ' ') s += c;
-  }
-  if (s.size() != 6) return "";
-  if (s[0] < '1' || s[0] > '9') return "";
-  for (int i = 1; i < 4; i++) {
-    if (s[i] < '0' || s[i] > '9') return "";
-  }
-  std::string letters;
-  for (int i = 4; i < 6; i++) {
-    char c = s[i];
-    if (c >= 'a' && c <= 'z') c = c - 'a' + 'A';
-    if (c < 'A' || c > 'Z') return "";
-    letters += c;
-  }
-  return s.substr(0, 4) + " " + letters;
-}
+// Messages for the user. The setup page checks the same things in the browser
+// and shows the same text, so no quotes in these.
+constexpr const char* kPasswordError = "The password must be 8 to 63 characters.";
+constexpr const char* kPostcodeError = "Enter a valid postcode, like 1234 AB.";
+constexpr const char* kNameError = "The profile name is too long.";
 
-// Validates the submitted form. Returns "" when fine, else a short error
-// message for the user. On success `out` holds the cleaned values.
-inline std::string validate(const SetupResult& in, SetupResult& out) {
+// The field of the setup form a message belongs to.
+enum class Field { None, Network, Password, Postcode, Name };
+
+struct FormError {
+  Field field = Field::None;
+  std::string message;
+  bool ok() const { return field == Field::None; }
+};
+
+// Validates the submitted form. On success `out` holds the cleaned values.
+inline FormError validate(const SetupResult& in, SetupResult& out) {
   out = in;
   out.ssid = trim(in.ssid);
   out.profileName = trim(in.profileName);
-  if (out.ssid.empty() || out.ssid.size() > 32) return "Choose a Wi-Fi network.";
+  if (out.ssid.empty() || out.ssid.size() > 32) {
+    return {Field::Network, "Choose a Wi-Fi network."};
+  }
   if (!out.password.empty() &&
       (out.password.size() < 8 || out.password.size() > 63)) {
-    return "The password must be 8 to 63 characters.";
+    return {Field::Password, kPasswordError};
   }
-  out.postcode = normalizePostcode(in.postcode);
-  if (out.postcode.empty()) return "Enter a valid postcode, like 1234 AB.";
+  out.postcode = postcode::normalize(in.postcode);
+  if (out.postcode.empty()) return {Field::Postcode, kPostcodeError};
   if (out.profileName.empty()) out.profileName = "Home";
-  if (out.profileName.size() > 24) return "The profile name is too long.";
-  return "";
+  if (out.profileName.size() > 24) return {Field::Name, kNameError};
+  return {};
 }
 
 }  // namespace portal
