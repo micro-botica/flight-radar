@@ -26,6 +26,7 @@
 #include "data/weather_client.h"
 #include "data/wifi_manager.h"
 #include "fw_version.h"
+#include "model/list_memory.h"
 #include "setup/setup_portal.h"
 #include "ui/clock_screen.h"
 #include "ui/detail_card.h"
@@ -52,7 +53,8 @@ static TimeSync timeSync;
 static BackgroundFetcher backgroundFetcher;
 static WeatherClient weatherClient(backgroundFetcher);
 static AircraftClient aircraftClient;
-static AircraftList aircraftList;  // Newest list, nearest first
+// Newest list, nearest first. In PSRAM (#231), set once in setup().
+static AircraftList* aircraftList = nullptr;
 static int aircraftInRange = -1;  // -1 until the first list arrives
 // Range chosen with "Bereik vergroten" on the radar (#82), 0 when the active
 // profile's range applies. Only for this session: it is not saved, and a
@@ -78,10 +80,12 @@ static void setAircraftStale(bool stale) {
 // "Vliegtuigen zoeken" and the count reads "unknown" until the first list for
 // the new place and range arrives.
 static void clearAircraft() {
-  aircraftList.count = 0;
-  aircraftList.total = 0;
-  radarSetAircraft(aircraftList.items, 0);
-  detailCardSetAircraft(aircraftList.items, 0, activeRangeKm());  // Closes the card
+  if (aircraftList != nullptr) {
+    aircraftList->count = 0;
+    aircraftList->total = 0;
+  }
+  radarSetAircraft(nullptr, 0);
+  detailCardSetAircraft(nullptr, 0, activeRangeKm());  // Closes the card
   radarSetHasData(false);  // No "no aircraft" message while the new list loads.
   setAircraftStale(false);
   listScreenClear();
@@ -343,6 +347,7 @@ static void onRetryAircraft() {
 // Aircraft around the active profile. The fetch runs in its own task; here we
 // only tell it where to look and hand new lists to the radar.
 static void updateAircraft() {
+  if (aircraftList == nullptr) return;  // No memory, logged in setup()
   const int rangeKm = activeRangeKm();
   bool hasData = true;
 #if defined(FAKE_BUSY_SKY)
@@ -355,12 +360,12 @@ static void updateAircraft() {
   busyStarted = true;
   lastBusy = nowMs;
   fakeBusySky(FakeAircraftSource::kLat, FakeAircraftSource::kLon,
-              static_cast<float>(nowMs) / 1000.0f, aircraftList);
+              static_cast<float>(nowMs) / 1000.0f, *aircraftList);
 #elif defined(FAKE_AIRCRAFT)
   // Build flag FAKE_AIRCRAFT (env waveshare_s3_lcd_21_fake): play back the
   // recording around its own center, without network.
   static FakeAircraftSource fake;
-  if (!fake.update(millis(), FakeAircraftSource::kLat, FakeAircraftSource::kLon, aircraftList)) {
+  if (!fake.update(millis(), FakeAircraftSource::kLat, FakeAircraftSource::kLon, *aircraftList)) {
     if (fake.failedFrame() >= 0) {
       Serial.printf("Fake aircraft: frame %d of the recording could not be read\n",
                     fake.failedFrame());
@@ -381,7 +386,7 @@ static void updateAircraft() {
   // from what the fetch task reports (rules in radar_no_data_logic.h). The
   // radar shows it once no aircraft are left. The list is taken first: a
   // list and its state "ok" are set together, so they always agree here.
-  const bool gotList = aircraftClient.takeList(aircraftList);
+  const bool gotList = aircraftClient.takeList(*aircraftList);
   const AircraftClient::Status status = aircraftClient.status();
   RadarFetchStatus fetch;
   fetch.state = status.state;
@@ -421,12 +426,12 @@ static void updateAircraft() {
   failing = noData.failing;
   hasData = aircraftfetch::radarHasData(true, status.state);
 #endif
-  radarSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count));
-  listScreenSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
-  detailCardSetAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
+  radarSetAircraft(aircraftList->items, static_cast<int>(aircraftList->count));
+  listScreenSetAircraft(aircraftList->items, static_cast<int>(aircraftList->count), rangeKm);
+  detailCardSetAircraft(aircraftList->items, static_cast<int>(aircraftList->count), rangeKm);
   radarSetHasData(hasData);
   aircraftInRange =
-      radarCountAircraft(aircraftList.items, static_cast<int>(aircraftList.count), rangeKm);
+      radarCountAircraft(aircraftList->items, static_cast<int>(aircraftList->count), rangeKm);
 }
 
 // Weather for the active profile, once its postcode has coordinates, and the
@@ -458,6 +463,8 @@ void setup() {
   }
 
   tlsReserveMemory();
+  aircraftList = allocateList<AircraftList>(1);
+  if (aircraftList == nullptr) Serial.println("Aircraft: no memory for the list");
 
   // Known networks come from the location profiles. With no profiles,
   // begin() falls back to secrets.h.

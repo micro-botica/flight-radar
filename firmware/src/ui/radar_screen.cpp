@@ -6,6 +6,7 @@
 #include "detail_logic.h"
 #include "icons.h"
 #include "lv_util.h"
+#include "model/list_memory.h"
 #include "radar_edge_logic.h"
 #include "radar_logic.h"
 #include "radar_notice.h"
@@ -51,7 +52,9 @@ struct IconState {
   lv_color_t color;
   int size;
 };
-Aircraft aircraft[kRadarMaxAircraft] = {};
+// Only used when something changes, not while the sweep turns, so the list sits
+// in PSRAM (#231). nullptr until the first aircraft; aircraftCount is 0 then.
+Aircraft* aircraft = nullptr;
 int aircraftCount = 0;
 lv_obj_t* icons[kRadarMaxAircraft] = {};
 IconState iconStates[kRadarMaxAircraft] = {};
@@ -933,6 +936,10 @@ void radarSetLabelMode(RadarLabelMode mode) {
 
 void radarSetAircraft(const Aircraft* list, int count) {
   aircraftCount = count < 0 ? 0 : (count > kRadarMaxAircraft ? kRadarMaxAircraft : count);
+  if (aircraft == nullptr && aircraftCount > 0) {
+    aircraft = allocateList<Aircraft>(kRadarMaxAircraft);
+    if (aircraft == nullptr) aircraftCount = 0;  // Tried again on the next list
+  }
   for (int i = 0; i < aircraftCount; i++) aircraft[i] = list[i];
   updateAircraft();
 }

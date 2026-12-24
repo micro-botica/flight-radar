@@ -8,6 +8,7 @@
 #include "icons.h"
 #include "list_logic.h"
 #include "lv_util.h"
+#include "model/list_memory.h"
 #include "radar_screen.h"
 #include "theme.h"
 
@@ -25,8 +26,10 @@ using ui::setTextColor;
 enum Tile { kTileAltitude, kTileSpeed, kTileDistance, kTileTrack, kTileCount };
 
 // Data, kept also before the card exists: the aircraft the radar shows,
-// nearest first, and the ICAO address of the one on the card.
-Aircraft items[kDetailMaxAircraft] = {};
+// nearest first, and the ICAO address of the one on the card. The list is only
+// used when new aircraft arrive and when the card opens or pages, so it sits in
+// PSRAM (#231). nullptr until the first aircraft; itemCount is 0 then.
+Aircraft* items = nullptr;
 int itemCount = 0;
 char selected[sizeof(Aircraft::icao)] = {};
 int selectedIndex = -1;
@@ -390,6 +393,10 @@ void detailCardSetAircraft(const Aircraft* list, int count, int rangeKm) {
   int idx[kDetailMaxAircraft];
   const int total = listCollect(list, count, rangeKm, idx, kDetailMaxAircraft);
   itemCount = total < kDetailMaxAircraft ? total : kDetailMaxAircraft;
+  if (items == nullptr && itemCount > 0) {
+    items = allocateList<Aircraft>(kDetailMaxAircraft);
+    if (items == nullptr) itemCount = 0;  // No card for now, tried again on the next list
+  }
   for (int i = 0; i < itemCount; i++) items[i] = list[idx[i]];
   refresh();
 }
