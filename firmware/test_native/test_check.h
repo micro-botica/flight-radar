@@ -25,3 +25,10 @@ void runAircraftTests();  // test_aircraft.cpp
 void runStatusTests();  // test_status.cpp
 void runListTests();  // test_list.cpp
 void runSettingsTests();  // test_settings.cpp
+void runProfileTests();  // test_profile.cpp
+void runWebPinTests();  // test_webpin.cpp
+void runDisplayTests();  // test_display.cpp
+void runLocationTests();  // test_location.cpp
+void runFetchHealthTests();  // test_fetch_health.cpp
+void runBackgroundTests();  // test_background.cpp
+void runNoDataTests();  // test_no_data.cpp

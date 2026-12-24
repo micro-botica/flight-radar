@@ -88,9 +88,53 @@ inline std::string escapeWifiField(const std::string& in) {
   return out;
 }
 
-// Payload of the QR code that makes a phone join our open access point.
-inline std::string wifiQrPayload(const std::string& ssid) {
-  return "WIFI:T:nopass;S:" + escapeWifiField(ssid) + ";;";
+// Payload of the QR code that makes a phone join our access point: WPA with
+// the given password, or an open network when the password is empty.
+inline std::string wifiQrPayload(const std::string& ssid, const std::string& password) {
+  if (password.empty()) return "WIFI:T:nopass;S:" + escapeWifiField(ssid) + ";;";
+  return "WIFI:T:WPA;S:" + escapeWifiField(ssid) + ";P:" + escapeWifiField(password) + ";;";
+}
+
+// Password of the setup access point. Only lower case letters, so it is easy
+// to type on a phone, and without i, l and o, which look like 1, I and 0.
+// 23 letters, so 8 of them give about 36 bits of randomness: enough for a
+// network that is only on for the few minutes of the setup.
+constexpr const char* kApPasswordAlphabet = "abcdefghjkmnpqrstuvwxyz";
+constexpr size_t kApPasswordLength = 8;
+
+// Makes a password of `length` characters from `alphabet`, using `next`, a
+// function that returns uniformly random 32-bit values (esp_random() on the
+// board). Values that would make some characters more likely than others
+// are drawn again. WPA2 needs 8 to 63 characters, so the length is kept in
+// that range. Returns "" when the alphabet is empty.
+template <typename Random>
+std::string makePassword(Random&& next, size_t length = kApPasswordLength,
+                         const char* alphabet = kApPasswordAlphabet) {
+  const size_t n = alphabet == nullptr ? 0 : std::char_traits<char>::length(alphabet);
+  if (n == 0) return "";
+  if (length < 8) length = 8;
+  if (length > 63) length = 63;
+  // Largest multiple of n that fits in 32 bits: values from there up are
+  // drawn again, so every character is equally likely.
+  const uint64_t limit = (uint64_t{1} << 32) / n * n;
+  std::string out;
+  while (out.size() < length) {
+    const uint64_t r = static_cast<uint32_t>(next());
+    if (r >= limit) continue;
+    out += alphabet[r % n];
+  }
+  return out;
+}
+
+// The password as shown on the screen: groups of four letters with a space
+// between them, which is easier to read. The space is not typed.
+inline std::string displayPassword(const std::string& password) {
+  std::string out;
+  for (size_t i = 0; i < password.size(); ++i) {
+    if (i > 0 && i % 4 == 0) out += ' ';
+    out += password[i];
+  }
+  return out;
 }
 
 // Signal bars 0..4 for the scan list.
